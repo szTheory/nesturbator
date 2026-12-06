@@ -18,10 +18,17 @@ Read the semantic version from the installed
 `NESTURBATOR_VERSION_MAJOR`, `NESTURBATOR_VERSION_MINOR` and
 `NESTURBATOR_VERSION_PATCH` macros and the `Version` field in
 `lib/pkgconfig/nesturbator.pc`; they must agree. For a published package,
-confirm that version against its Release Please tag, then use
-[`provider-ntsc-release.json`](provider-ntsc-release.json) to bind that tag to
-its exact source, archives and publisher evidence. This avoids a manually
-maintained version claim in prose. The profile's `candidate-only`/`pending`
+confirm that version against its Release Please tag, download the
+`provider-ntsc-release.json` asset from that same GitHub release, and verify
+its release source, archive identities, provider profile, DABG scenario, rights
+and passing exact-candidate, resulting-main, Release Please PR and
+release-source CI identities. Candidate and Release Please records bind the
+actual PR merge ref and successful latest run attempt, including job timings
+that prove the attempt completed before merge.
+Pin the receipt asset's SHA-256 from the
+release metadata alongside the library archive digest. The asset is attached
+before publication and is part of the immutable release; it is not a file in
+the source tag or component archive. The profile's `candidate-only`/`pending`
 fields record its prepublication qualification and remain unchanged in the
 package. The separate receipt is the publisher binding.
 

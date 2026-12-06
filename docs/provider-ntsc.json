@@ -3,7 +3,7 @@
   "provider": "Nesturbator",
   "qualification": {
     "status": "candidate-only",
-    "published_receipt": "docs/provider-ntsc-release.json",
+    "published_receipt": "provider-ntsc-release.json",
     "release_binding": "pending"
   },
   "compatibility": {
