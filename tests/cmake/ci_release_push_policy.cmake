@@ -162,14 +162,57 @@ function(check_policy ci_source release_source nightly_source out_errors)
   foreach(fragment IN ITEMS
       "  ci:\n    needs: release-please\n    if: needs.release-please.outputs.release_created == 'true'\n    uses: ./.github/workflows/ci.yml"
       "  publish:\n    needs: [release-please, ci]\n    if: needs.release-please.outputs.release_created == 'true'"
+      "ref: \${{ needs.release-please.outputs.tag_name }}"
       "pattern: archives-*"
       "name: Exactly the 18 archives"
       "name: Write SHA256SUMS"
       "uses: actions/attest@"
       "gh attestation verify \"$zip\" --repo \"$GITHUB_REPOSITORY\""
+      "name: Generate the release-bound provider receipt"
+      "MODE=release-asset"
+      "name: Attest provider receipt"
+      "subject-path: dist/provider-ntsc-release.json"
+      "gh attestation verify dist/provider-ntsc-release.json"
+      "name: Upload the provider receipt asset"
+      "gh release upload \"$TAG\" dist/provider-ntsc-release.json"
+      "name: Verify draft release metadata"
+      ".draft == true"
+      "unique | length == 20"
+      ".immutable == true"
+      "digest=$(sha256sum \"$file\" | awk '{print $1}')"
+      "uploaded_digest=$(printf '%s' \"$release\" | jq -r --arg name \"$name\" '.assets[] | select(.name == $name) | .digest')"
+      "if [ \"$uploaded_digest\" != \"sha256:$digest\" ]; then"
       "gh attestation verify \"$copy\" --repo \"$GITHUB_REPOSITORY\"")
     require_fragment("${release}" "${fragment}" "release-validation-and-publication" missing)
     string(APPEND errors "${missing}")
+  endforeach()
+
+  set(release_steps
+    "name: Upload to the draft release"
+    "name: Each archive verifies"
+    "name: Generate the release-bound provider receipt"
+    "name: Attest provider receipt"
+    "name: Verify provider receipt attestation"
+    "name: Upload the provider receipt asset"
+    "name: Verify draft release metadata"
+    "name: Publish the release")
+  set(previous_step_position -1)
+  foreach(step IN LISTS release_steps)
+    string(FIND "${release}" "${step}" step_position)
+    if(step_position LESS 0 OR step_position LESS_EQUAL previous_step_position)
+      string(APPEND errors "release-receipt-order: ${step} must follow the prior draft/receipt step and precede publication\n")
+    endif()
+    set(previous_step_position "${step_position}")
+  endforeach()
+  string(FIND "${release}" "name: Verify draft release metadata" draft_verify_position)
+  string(FIND "${release}" "digest=$(sha256sum \"$file\" | awk '{print $1}')" draft_digest_position)
+  string(FIND "${release}" "uploaded_digest=$(printf '%s' \"$release\" | jq -r --arg name \"$name\" '.assets[] | select(.name == $name) | .digest')" uploaded_digest_position)
+  string(FIND "${release}" "if [ \"$uploaded_digest\" != \"sha256:$digest\" ]; then" draft_compare_position)
+  string(FIND "${release}" "name: Publish the release" publish_position)
+  foreach(position IN ITEMS draft_digest_position uploaded_digest_position draft_compare_position)
+    if(${${position}} LESS_EQUAL draft_verify_position OR ${${position}} GREATER_EQUAL publish_position)
+      string(APPEND errors "release-draft-digest-order: SHA-256 comparison must remain inside draft verification before publication\n")
+    endif()
   endforeach()
 
   require_fragment("${nightly}" "name: Nightly" "nightly-workflow-name" missing)
@@ -521,6 +564,17 @@ function(run_selftest ci_source release_source nightly_source)
   replace_job_if("${mutated_release}" publish "" mutated_release)
   expect_rejected_release("publish release condition removed" "${ci_source}" "${release_source}"
     "${mutated_release}" "${nightly_source}" "release-validation-and-publication")
+  set(mutated_release "${release_source}")
+  string(REPLACE "if [ \"$uploaded_digest\" != \"sha256:$digest\" ]; then" "if false; then"
+    mutated_release "${mutated_release}")
+  expect_rejected_release("draft asset digest comparison removed" "${ci_source}" "${release_source}"
+    "${mutated_release}" "${nightly_source}" "release-validation-and-publication")
+  set(mutated_release "${release_source}")
+  set(draft_digest_guard "if [ \"$uploaded_digest\" != \"sha256:$digest\" ]; then")
+  string(REPLACE "${draft_digest_guard}" "" mutated_release "${mutated_release}")
+  string(APPEND mutated_release "\n${draft_digest_guard}\n")
+  expect_rejected_release("draft digest check moved after publication" "${ci_source}" "${release_source}"
+    "${mutated_release}" "${nightly_source}" "release-draft-digest-order:")
   set(mutated_ci "${ci_source}")
   string(REPLACE "path: build/\${{ matrix.preset }}/packages/*.zip" "path: build/wrong/packages/*.zip" mutated_ci "${mutated_ci}")
   expect_rejected("archive path changed" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-required-and-artifacts")

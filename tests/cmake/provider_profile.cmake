@@ -372,7 +372,7 @@ function(provider_validate source_dir profile_path runtime_report out_error)
       "schema_version;1"
       "provider;Nesturbator"
       "qualification.status;candidate-only"
-      "qualification.published_receipt;docs/provider-ntsc-release.json"
+      "qualification.published_receipt;provider-ntsc-release.json"
       "qualification.release_binding;pending")
     list(GET pair 0 field)
     list(GET pair 1 expected)

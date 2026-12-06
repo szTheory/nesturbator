@@ -181,15 +181,25 @@ remain under `tests/roms/` in the matching tag. Verify the archive checksums
 and attestations as described above before using these files as release
 evidence.
 
-The publisher receipt is a separate source overlay at
-`docs/provider-ntsc-release.json` in the exact published source tag. It is not
-inside a component archive or the fixed release asset set. The overlay binds
-the tag, source, profile, both guides, DABG ROM identity and rights evidence to
-the published archive checksums, attestations, native replay and required CI
-runs. Its `attempt` object identifies the fresh publishing invocation, and its
-`scope` limits the result to the Nesturbator NTSC provider and the existing
-DABG route. LibFuturo installed-consumer, NES-host, gameplay and Playstead
-acceptance remain downstream-owned.
+The publisher receipt is the `provider-ntsc-release.json` asset attached to
+the exact GitHub release. The workflow generates and attests it while the
+release is still a draft, then uploads it before publication makes the release
+immutable. The receipt binds the tag and source commit to the release's 18
+package assets and `SHA256SUMS`, including their GitHub asset IDs, sizes and
+SHA-256 digests. It also binds the profile and guides, DABG scenario and pinned
+source/ROM identity, Zlib rights and notice digests, plus complete passing CI
+records for the exact profile candidate PR, its resulting-main commit, the
+Release Please PR and the release-source run. Candidate and Release Please
+records retain the actual `refs/remotes/pull/<number>/merge` checkout SHA, CI
+run attempt, job IDs and job timings; the successful attempt and its jobs must
+complete before the PR merge. The Release Please record also binds the exact
+version-bump PR head and merge commit. The release-source record retains the
+real Release attempt and its passing platform-build and `CI required` job IDs.
+The workflow verifies all 20 uploaded draft asset names and digests before it
+makes the release immutable. The receipt does not contain its own digest;
+obtain and pin that digest from the release asset metadata. LibFuturo
+installed-consumer, NES-host, gameplay and Playstead acceptance remain
+downstream-owned.
 
 ## Version markers and release policy
 
@@ -366,16 +376,22 @@ real platform jobs are required evidence. Skipped ordinary CI jobs on a
 generated release push cannot stand in for either main or release-source
 execution.
 
-`MODE=published` uses the recorded hosted evidence, verifies the observed
-non-draft tag and source, downloads all release archives, checks sums and
-attestations, and runs the native relocated package checks before creating
-`docs/provider-ntsc-release.json`. `MODE=verify-published` checks that existing
-receipt against current hosted release identity and its recorded structure; it
-does not replace the receipt, download archives or repeat native gameplay.
-Keep the local acceptance source, candidate PR head, candidate test merge,
-resulting implementation-main commit, release PR head, release PR test merge
-and release source as distinct fields even when observed commits happen to be
-the same.
+The normal publisher uses `MODE=release-asset` from a checkout of the exact
+Release Please tag. After the six-platform CI succeeds and the 18 package
+archives plus sums are attached to the draft, it identifies the merged PR that
+last changed the provider profile and reads that exact candidate run plus its
+resulting-main CI run. It requires their complete passing CI job sets and
+records the observed candidate checkout from the CI job log. The publisher then
+reads the live Release run and release asset records, checks package bytes
+against the draft asset IDs and checksums, validates the profile, DABG fixture
+provenance and required notices, and writes only
+`dist/provider-ntsc-release.json`. The preceding release step
+verifies each archive attestation; the workflow separately attests and uploads
+the receipt before making the release public. The final API check requires the
+exact 20 assets, their GitHub digests and an immutable release. It never writes
+a receipt into the tag or a component archive. Schema-2 `MODE=published` source
+overlays are retained only for historical phase evidence and are not the
+delivery path for future releases.
 
 The offline `hygiene.ci_release_push_policy` and its `.selftest` verify this
 workflow routing, the Release publication gates, and the Nightly trigger. They
@@ -385,14 +401,14 @@ published assets require their own GitHub run evidence.
 The publish job downloads the six-platform build artifacts and requires the
 exact 18 archives: library, runner and libretro components for Linux, macOS
 and Windows on x64 and arm64. It writes `SHA256SUMS` in `sha256sum -a 256`
-format, uses those checksums to identify the archive subjects for
-build-provenance attestations,
-uploads the archives and sums to the draft, and verifies each archive's
-attestation. It also flips a byte in a copy and requires that copy's
-attestation verification to fail. Only after these checks does it publish
-the release, then verify the published tag, asset names and nonempty asset
-sizes. `release.nonbehavioral_policy` checks that only the gated publish job
-can make the release public.
+format, attests the checksums, uploads those 19 files to the draft and verifies
+each archive's attestation before generating the receipt. It also flips a byte
+in a copy and requires that copy's attestation verification to fail. The
+receipt gets a separate build-provenance attestation and is uploaded as the
+20th release asset. Only after these checks does the job publish the release;
+the final API check verifies the tag, all asset names and digests, and release
+immutability. `release.nonbehavioral_policy` checks that only the gated
+publish job can make the release public.
 
 To verify a downloaded release asset against the repository's attestation:
 
@@ -400,10 +416,11 @@ To verify a downloaded release asset against the repository's attestation:
 gh attestation verify FILE --repo szTheory/nesturbator
 ```
 
-## Historical D-42 published provider receipt
+## Historical source-overlay receipt path
 
-The following D-42 command is retained as historical evidence; use the D-44
-route above for a new package handoff.
+The following D-42 and D-44 commands are retained as historical evidence.
+Future releases use the `MODE=release-asset` flow above; do not run the
+post-publication overlay path for a new release.
 
 The provider profile stays candidate-only until the normal shipping step checks
 the exact public release. Run the receipt driver from a clean checkout at the
@@ -430,7 +447,7 @@ verified attestation's source and subject digest. The existing archive checker
 then verifies the contents and libretro metadata for each of the six OS and
 architecture groups.
 
-Published receipts use schema version 2. Their `scenario` object binds the
+Historical source-overlay receipts use schema version 2. Their `scenario` object binds the
 DABG source URL and commit to the ROM digest. Its `rights` object records SPDX
 `Zlib`, the pinned commit's `LICENSE.txt` URL and source commit, the exact
 license text digest, permitted uses, restrictions, and the required standalone
@@ -459,23 +476,24 @@ source, and retain the unmodified notice in source distributions. Any downstream
 distribution that includes the ROM must carry the same notice. This repository
 does not modify downstream distributions.
 
-The exact component archive allowlists omit both `tests/roms/dabg.nes` and the
-standalone DABG notice; the notice index in the libretro archive does not place
-the ROM or standalone notice there. The fixed release asset inventory also
-omits `docs/provider-ntsc-release.json`, which remains only in the source
-checkout as the post-publication evidence overlay. The archive checker rejects
-extra files, and the published receipt still requires the exact existing asset,
-checksum, attestation, CI, and native replay gates.
+The historical D-42 component archive allowlists omit both
+`tests/roms/dabg.nes` and the standalone DABG notice; the notice index in the
+libretro archive does not place the ROM or standalone notice there. That
+historical release asset inventory omitted `docs/provider-ntsc-release.json`,
+which was then a post-publication source overlay. The current release-asset
+receipt keeps the ROM out of component archives and is attached separately as
+the final immutable release asset.
 
 On a matching native target, the gate extracts the published library, runner
 and libretro packages. It runs the installed consumer from a moved prefix with
 a fresh build and replays the DABG gameplay and refusal controls, checks the
 installed header/runtime profile, runs the published runner's `--version` and
 the bounded `--frames 110 --hash-frame 110 --hash-audio` probe against the permitted ROM, and records the libretro core-member hash.
-Only a successful full run writes `docs/provider-ntsc-release.json`. The
-attestation authenticates archive bytes; extracted member hashes are separate
-evidence. Build-tree archives, a draft release, or the previously published
-v0.1.12 baseline cannot stand in for this current exact-package receipt.
+Only a successful historical full run wrote `docs/provider-ntsc-release.json`.
+The normal release-asset workflow now verifies archive attestations before
+publication and attests the receipt separately. Build-tree archives, a draft
+release, or an earlier published release cannot stand in for the next
+release's receipt.
 
 This is a one-time shipping/closeout check. Phase execution prepares the
 contract and checker and records publication as pending; it does not publish or
