@@ -1549,8 +1549,10 @@ passes. The version comes from the Conventional Commit titles alone: before
 one-time `release-as` pin from staying behind in
 `release-please-config.json`. `.github/workflows/release.yml` then runs the full CI on that exact
 commit and publishes the release with 18 archives (library, runner and
-libretro for six platforms) and `SHA256SUMS`. `SHA256SUMS` carries a
-build-provenance attestation that covers every archive. To check a download:
+libretro for six platforms), `SHA256SUMS`, and the release-bound NTSC provider
+receipt asset. The checksums carry build-provenance attestations for every
+archive; the receipt asset receives its own attestation. The immutable release
+contains 20 assets. To check a download:
 
 On a generated release merge, the ordinary direct CI jobs skip to avoid
 repeating Release's validation. The reusable Release CI still creates the

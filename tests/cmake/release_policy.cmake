@@ -265,8 +265,8 @@ if(SELFTEST)
   expect_rejected("continue-on-error in publish" "${config}" "${m}")
 
   mutate(m "second publisher"
-    "did not expose the exact 18 archives and SHA256SUMS\"\n          exit 1\n"
-    "did not expose the exact 18 archives and SHA256SUMS\"\n          exit 1\n  publish-again:\n${publish_gate}    runs-on: ubuntu-24.04\n    steps:\n      - run: gh release edit \"$TAG\" --draft=false\n")
+    "did not expose the exact 18 archives, SHA256SUMS, and provider receipt as immutable assets\"\n          exit 1\n"
+    "did not expose the exact 18 archives, SHA256SUMS, and provider receipt as immutable assets\"\n          exit 1\n  publish-again:\n${publish_gate}    runs-on: ubuntu-24.04\n    steps:\n      - run: gh release edit \"$TAG\" --draft=false\n")
   expect_rejected("a second job that publishes the release" "${config}" "${m}")
 
   mutate(m "gate in comments" "${publish_gate}"
