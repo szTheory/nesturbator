@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.18](https://github.com/szTheory/nesturbator/compare/v0.1.17...v0.1.18) (2026-12-07)
+
+
+### Bug Fixes
+
+* **docs:** include pinned DABG license URL ([#83](https://github.com/szTheory/nesturbator/issues/83)) ([b9b671e](https://github.com/szTheory/nesturbator/commit/b9b671e664ca61f0069aeb6ac1c72c6afac89959))
+
 ## [0.1.17](https://github.com/szTheory/nesturbator/compare/v0.1.16...v0.1.17) (2026-12-07)
 
 
