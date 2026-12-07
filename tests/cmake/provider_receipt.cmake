@@ -10185,6 +10185,12 @@ function(pr_release_asset_ci_control_records candidate_head candidate_checkout m
 endfunction()
 
 function(pr_release_asset_controls)
+  file(READ "${SOURCE_DIR}/THIRD-PARTY-NOTICES.md" notice_index)
+  string(FIND "${notice_index}" "${DABG_LICENSE_URL}" pinned_license_url_index)
+  if(pinned_license_url_index LESS 0)
+    message(FATAL_ERROR "provider receipt notice control: THIRD-PARTY-NOTICES.md must identify the pinned raw DABG license URL")
+  endif()
+
   set(releases "[{\"id\":71,\"tag_name\":\"v0.1.15\",\"draft\":false},{\"id\":72,\"tag_name\":\"v0.1.16\",\"draft\":true}]")
   pr_select_draft_release("${releases}" v0.1.16 selected_draft select_error)
   string(JSON selected_id ERROR_VARIABLE selected_id_error GET "${selected_draft}" id)

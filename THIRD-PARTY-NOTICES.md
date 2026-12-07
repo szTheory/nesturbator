@@ -177,6 +177,8 @@ SOFTWARE.
 `eca79b9d0b546e96c1bc73099e239539fb9c7773ff10a431bb3a9cd6763208ca`.
 
 The upstream declares the [Zlib License](https://github.com/NovaSquirrel/DABG/blob/5ecc60b6af3f726851bfeb1c2555388c5953e0c0/LICENSE.txt).
+The verbatim bytes are also available from the
+[pinned raw license file](https://raw.githubusercontent.com/NovaSquirrel/DABG/5ecc60b6af3f726851bfeb1c2555388c5953e0c0/LICENSE.txt).
 The exact license text is preserved in
 [`tests/roms/licenses/DABG-ZLIB-LICENSE.txt`](tests/roms/licenses/DABG-ZLIB-LICENSE.txt)
 (SHA-256 `06fa223afb2949c20e030910d7010af2100a9e42ffa3d3f3c1c0307ec2903fdc`).
