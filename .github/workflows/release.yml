@@ -177,7 +177,12 @@ jobs:
               echo provider-ntsc-release.json
             } | LC_ALL=C sort
           )
-          release=$(gh api "repos/$REPOSITORY/releases/tags/$EXPECTED_TAG")
+          releases=$(gh api "repos/$REPOSITORY/releases?per_page=100")
+          release=$(printf '%s' "$releases" | jq -ce --arg tag "$EXPECTED_TAG" '
+            [.[] | select(.tag_name == $tag)] as $matches |
+            if ($matches | length) == 1 and $matches[0].draft == true then $matches[0]
+            else error("expected exactly one matching draft release") end
+          ')
           if ! printf '%s' "$release" | jq -e --arg tag "$EXPECTED_TAG" '
             .tag_name == $tag and .draft == true and
             all(.assets[]; .size > 0 and (.digest | type == "string")) and
