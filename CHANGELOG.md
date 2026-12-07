@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.17](https://github.com/szTheory/nesturbator/compare/v0.1.16...v0.1.17) (2026-12-07)
+
+
+### Bug Fixes
+
+* **release:** find unpublished draft from release inventory ([950fff0](https://github.com/szTheory/nesturbator/commit/950fff0b487aee332af41d93cae4befcb4a6643d))
+
 ## [0.1.16](https://github.com/szTheory/nesturbator/compare/v0.1.15...v0.1.16) (2026-12-06)
 
 
