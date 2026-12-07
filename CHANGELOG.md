@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.16](https://github.com/szTheory/nesturbator/compare/v0.1.15...v0.1.16) (2026-12-06)
+
+
+### Bug Fixes
+
+* **release:** attach provider receipt to next release ([#79](https://github.com/szTheory/nesturbator/issues/79)) ([4b27ada](https://github.com/szTheory/nesturbator/commit/4b27ada709cd63da157dbd84679462d75c284aa1))
+
 ## [0.1.15](https://github.com/szTheory/nesturbator/compare/v0.1.14...v0.1.15) (2026-11-20)
 
 
