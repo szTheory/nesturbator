@@ -34,6 +34,7 @@ set(DABG_ROM_SHA256 "eca79b9d0b546e96c1bc73099e239539fb9c7773ff10a431bb3a9cd6763
 set(DABG_LICENSE_URL "https://raw.githubusercontent.com/NovaSquirrel/DABG/5ecc60b6af3f726851bfeb1c2555388c5953e0c0/LICENSE.txt")
 set(DABG_LICENSE_TEXT_SHA256 "06fa223afb2949c20e030910d7010af2100a9e42ffa3d3f3c1c0307ec2903fdc")
 set(DABG_NOTICE_PATH "tests/roms/licenses/DABG-ZLIB-LICENSE.txt")
+set(DABG_NOTICE_DISTRIBUTION_PATH "docs/licenses/DABG-ZLIB-LICENSE.txt")
 set(DABG_PERMITTED_USES any-purpose commercial-use alteration redistribution)
 set(DABG_RESTRICTIONS preserve-origin-and-authorship mark-altered-source
   retain-unmodified-source-notice downstream-rom-carries-notice)
@@ -464,6 +465,18 @@ function(pr_add_rights_fields json out_json)
   pr_json_set("${updated}" scenario.rights.restrictions "[\"${restriction_json_values}\"]" updated)
   pr_json_set("${updated}" distribution.rom_in_component_archives false updated)
   pr_json_set("${updated}" distribution.receipt_delivery "\"${receipt_delivery}\"" updated)
+  set(${out_json} "${updated}" PARENT_SCOPE)
+endfunction()
+
+function(pr_release_asset_scenario_fields json manifest_sha out_json)
+  set(updated "${json}")
+  pr_add_rights_fields("${updated}" with_rights release-asset)
+  set(updated "${with_rights}")
+  pr_json_set("${updated}" scenario.manifest_entry_sha256 "\"${manifest_sha}\"" updated)
+  pr_json_set("${updated}" scenario.rights.required_notice.distribution_path
+    "\"${DABG_NOTICE_DISTRIBUTION_PATH}\"" updated)
+  pr_json_set("${updated}" scenario.verification_tests
+    "[\"install.gameplay\",\"provider.profile\",\"provider.receipt.controls\"]" updated)
   set(${out_json} "${updated}" PARENT_SCOPE)
 endfunction()
 
@@ -9702,7 +9715,8 @@ function(pr_validate_release_asset_receipt json tag source release_id version pr
       "scenario.rom;tests/roms/dabg.nes" "scenario.rom_sha256;${rom_sha}"
       "scenario.guide;docs/nrom-gameplay.md" "scenario.guide_sha256;${gameplay_guide_sha}"
       "scenario.source_url;${DABG_SOURCE_URL}" "scenario.source_commit;${DABG_SOURCE_COMMIT}"
-      "scenario.manifest_entry_sha256;${manifest_sha}")
+      "scenario.manifest_entry_sha256;${manifest_sha}"
+      "scenario.rights.required_notice.distribution_path;${DABG_NOTICE_DISTRIBUTION_PATH}")
     list(GET pair 0 field)
     list(GET pair 1 expected)
     if(field STREQUAL "schema_version" OR field STREQUAL "release.id" OR
@@ -10081,10 +10095,7 @@ function(pr_create_release_asset)
   pr_json_set("${receipt}" compatibility.behaviour_revision "${behaviour}" receipt)
   pr_json_set("${receipt}" compatibility.state_format "${state}" receipt)
   pr_json_set("${receipt}" scenario "${scenario}" receipt)
-  pr_json_set("${receipt}" scenario.manifest_entry_sha256 "\"${manifest_sha}\"" receipt)
-  pr_json_set("${receipt}" scenario.rights.required_notice.distribution_path "\"docs/licenses/DABG-ZLIB-LICENSE.txt\"" receipt)
-  pr_json_set("${receipt}" scenario.verification_tests "[\"install.gameplay\",\"provider.profile\",\"provider.receipt.controls\"]" receipt)
-  pr_add_rights_fields("${receipt}" receipt release-asset)
+  pr_release_asset_scenario_fields("${receipt}" "${manifest_sha}" receipt)
   pr_json_set("${receipt}" linked_ci.exact_candidate "${candidate_ci}" receipt)
   pr_json_set("${receipt}" linked_ci.main "${main_ci}" receipt)
   pr_json_set("${receipt}" linked_ci.release_pr "${release_pr_ci}" receipt)
@@ -10371,8 +10382,7 @@ function(pr_release_asset_controls)
   pr_json_set("${receipt}" scenario.rom_sha256 "\"${DABG_ROM_SHA256}\"" receipt)
   pr_json_set("${receipt}" scenario.guide "\"docs/nrom-gameplay.md\"" receipt)
   pr_json_set("${receipt}" scenario.guide_sha256 "\"${digest}\"" receipt)
-  pr_json_set("${receipt}" scenario.manifest_entry_sha256 "\"${digest}\"" receipt)
-  pr_add_rights_fields("${receipt}" receipt release-asset)
+  pr_release_asset_scenario_fields("${receipt}" "${digest}" receipt)
   pr_json_set("${receipt}" linked_ci.exact_candidate "${candidate_ci}" receipt)
   pr_json_set("${receipt}" linked_ci.main "${main_ci}" receipt)
   pr_json_set("${receipt}" linked_ci.release_pr "${release_pr_ci}" receipt)
