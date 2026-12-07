@@ -176,6 +176,9 @@ function(check_policy ci_source release_source nightly_source out_errors)
       "name: Upload the provider receipt asset"
       "gh release upload \"$TAG\" dist/provider-ntsc-release.json"
       "name: Verify draft release metadata"
+      "releases?per_page=100"
+      "[.[] | select(.tag_name == \$tag)] as \$matches"
+      "(\$matches | length) == 1 and \$matches[0].draft == true"
       ".draft == true"
       "unique | length == 20"
       ".immutable == true"
@@ -214,6 +217,36 @@ function(check_policy ci_source release_source nightly_source out_errors)
       string(APPEND errors "release-draft-digest-order: SHA-256 comparison must remain inside draft verification before publication\n")
     endif()
   endforeach()
+
+  string(FIND "${release}" "gh api \"repos/\$REPOSITORY/releases?per_page=100\"" draft_inventory_position)
+  string(FIND "${release}" "name: Verify draft release metadata" draft_verify_position)
+  string(FIND "${release}" "gh api \"repos/\$REPOSITORY/releases/tags/\$EXPECTED_TAG\"" published_lookup_position)
+  string(FIND "${release}" "name: Publish the release" publish_position)
+  if(draft_inventory_position LESS draft_verify_position OR
+     draft_inventory_position GREATER_EQUAL publish_position OR
+     published_lookup_position LESS publish_position)
+    string(APPEND errors "release-draft-publication-route: unpublished draft must come from the release inventory and published tag lookup must remain after publication\n")
+  endif()
+  if(draft_verify_position LESS 0)
+    string(APPEND errors "release-draft-publication-route: cannot find the draft verification step\n")
+  else()
+    string(SUBSTRING "${release}" ${draft_verify_position} -1 draft_tail)
+    string(REGEX MATCH "\n      - name: [^\n]+" next_step "${draft_tail}")
+    if(next_step STREQUAL "")
+      string(APPEND errors "release-draft-publication-route: draft verification has no next-step boundary\n")
+    else()
+      string(FIND "${draft_tail}" "${next_step}" next_step_position)
+      string(SUBSTRING "${draft_tail}" 0 ${next_step_position} draft_step)
+      foreach(fragment IN ITEMS
+          "gh api \"repos/\$REPOSITORY/releases?per_page=100\""
+          "[.[] | select(.tag_name == \$tag)] as \$matches"
+          "(\$matches | length) == 1 and \$matches[0].draft == true"
+          "if [ \"\$uploaded_digest\" != \"sha256:\$digest\" ]; then")
+        require_fragment("${draft_step}" "${fragment}" "release-draft-step" missing)
+        string(APPEND errors "${missing}")
+      endforeach()
+    endif()
+  endif()
 
   require_fragment("${nightly}" "name: Nightly" "nightly-workflow-name" missing)
   string(APPEND errors "${missing}")
@@ -575,6 +608,12 @@ function(run_selftest ci_source release_source nightly_source)
   string(APPEND mutated_release "\n${draft_digest_guard}\n")
   expect_rejected_release("draft digest check moved after publication" "${ci_source}" "${release_source}"
     "${mutated_release}" "${nightly_source}" "release-draft-digest-order:")
+  set(mutated_release "${release_source}")
+  string(REPLACE "      - name: Verify draft release metadata\n"
+    "      - name: Verify draft release metadata\n      - name: Bypass draft-step boundary\n"
+    mutated_release "${mutated_release}")
+  expect_rejected_release("draft checks moved to a following step" "${ci_source}" "${release_source}"
+    "${mutated_release}" "${nightly_source}" "release-draft-step:")
   set(mutated_ci "${ci_source}")
   string(REPLACE "path: build/\${{ matrix.preset }}/packages/*.zip" "path: build/wrong/packages/*.zip" mutated_ci "${mutated_ci}")
   expect_rejected("archive path changed" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-required-and-artifacts")

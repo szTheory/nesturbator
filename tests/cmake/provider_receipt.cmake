@@ -3622,6 +3622,56 @@ function(pr_release_pr_list_controls)
   pr_expect_release_pr_list_rejected("missing tested merge SHA" "${missing_tested_merge}" "${expected_base}")
 endfunction()
 
+function(pr_select_draft_release releases_json expected_tag out_release out_error)
+  string(JSON inventory_type ERROR_VARIABLE inventory_error TYPE "${releases_json}")
+  string(JSON inventory_count ERROR_VARIABLE count_error LENGTH "${releases_json}")
+  if(inventory_error OR count_error OR NOT inventory_type STREQUAL "ARRAY")
+    set(${out_error} "release-draft-malformed: authenticated release inventory must be a JSON array" PARENT_SCOPE)
+    return()
+  endif()
+  set(match_count 0)
+  if(inventory_count GREATER 0)
+    math(EXPR last_index "${inventory_count} - 1")
+    foreach(index RANGE 0 ${last_index})
+      string(JSON entry_type ERROR_VARIABLE entry_error TYPE "${releases_json}" ${index})
+      string(JSON tag_type ERROR_VARIABLE tag_type_error TYPE "${releases_json}" ${index} tag_name)
+      string(JSON draft_type ERROR_VARIABLE draft_type_error TYPE "${releases_json}" ${index} draft)
+      if(entry_error OR tag_type_error OR draft_type_error OR
+         NOT entry_type STREQUAL "OBJECT" OR NOT tag_type STREQUAL "STRING" OR
+         NOT draft_type STREQUAL "BOOLEAN")
+        set(${out_error} "release-draft-malformed: release inventory entry ${index} lacks typed tag_name/draft fields" PARENT_SCOPE)
+        return()
+      endif()
+      string(JSON tag GET "${releases_json}" ${index} tag_name)
+      if(tag STREQUAL expected_tag)
+        string(JSON draft GET "${releases_json}" ${index} draft)
+        if(NOT draft)
+          set(${out_error} "release-draft-not-draft: ${expected_tag} is present but already published" PARENT_SCOPE)
+          return()
+        endif()
+        math(EXPR match_count "${match_count} + 1")
+        if(match_count GREATER 1)
+          set(${out_error} "release-draft-ambiguous: ${expected_tag} appears more than once in the release inventory" PARENT_SCOPE)
+          return()
+        endif()
+        string(JSON id_type ERROR_VARIABLE id_type_error TYPE "${releases_json}" ${index} id)
+        string(JSON id ERROR_VARIABLE id_error GET "${releases_json}" ${index} id)
+        if(id_type_error OR id_error OR NOT id_type STREQUAL "NUMBER" OR NOT id MATCHES "^[1-9][0-9]*$")
+          set(${out_error} "release-draft-malformed: ${expected_tag} lacks a numeric release ID" PARENT_SCOPE)
+          return()
+        endif()
+        string(JSON selected GET "${releases_json}" ${index})
+      endif()
+    endforeach()
+  endif()
+  if(match_count EQUAL 0)
+    set(${out_error} "release-draft-missing: no draft release matches ${expected_tag}" PARENT_SCOPE)
+    return()
+  endif()
+  set(${out_release} "${selected}" PARENT_SCOPE)
+  set(${out_error} "" PARENT_SCOPE)
+endfunction()
+
 function(pr_live_release_info release_json out_tag out_draft out_error)
   string(JSON object_type ERROR_VARIABLE object_error TYPE "${release_json}")
   string(JSON tag_type ERROR_VARIABLE tag_error TYPE "${release_json}" tag_name)
@@ -9635,10 +9685,12 @@ function(pr_validate_release_source_record json expected_source out_error)
   set(${out_error} "" PARENT_SCOPE)
 endfunction()
 
-function(pr_validate_release_asset_receipt json tag source version profile_sha provider_guide_sha gameplay_guide_sha rom_sha license_sha notice_index_sha manifest_sha abi behaviour state candidate_main candidate_pr candidate_head out_error)
+function(pr_validate_release_asset_receipt json tag source release_id version profile_sha provider_guide_sha gameplay_guide_sha rom_sha license_sha notice_index_sha manifest_sha abi behaviour state candidate_main candidate_pr candidate_head out_error)
   foreach(pair IN ITEMS
       "schema_version;3" "receipt_kind;provider-release-asset"
-      "release.tag;${tag}" "release.source_commit;${source}" "release.version;${version}"
+      "release.id;${release_id}" "release.tag;${tag}"
+      "release.url;https://github.com/${REPOSITORY}/releases/tag/${tag}"
+      "release.source_commit;${source}" "release.version;${version}"
       "release.implementation_main_commit;${candidate_main}"
       "release.candidate_pr_head_sha;${candidate_head}"
       "release.receipt_asset_name;provider-ntsc-release.json"
@@ -9653,7 +9705,8 @@ function(pr_validate_release_asset_receipt json tag source version profile_sha p
       "scenario.manifest_entry_sha256;${manifest_sha}")
     list(GET pair 0 field)
     list(GET pair 1 expected)
-    if(field STREQUAL "schema_version" OR field MATCHES "^compatibility\\.")
+    if(field STREQUAL "schema_version" OR field STREQUAL "release.id" OR
+       field MATCHES "^compatibility\\.")
       set(expected_type NUMBER)
     else()
       set(expected_type STRING)
@@ -9791,11 +9844,15 @@ function(pr_create_release_asset)
      NOT version STREQUAL source_version)
     message(FATAL_ERROR "release-asset checkout does not match the exact Release Please tag: ${head_error}${tag_error}")
   endif()
-  pr_gh_api("repos/${REPOSITORY}/releases/tags/${TAG}" release api_error)
+  pr_gh_api("repos/${REPOSITORY}/releases?per_page=100" releases api_error)
   pr_gh_api("repos/${REPOSITORY}/actions/runs/${RUN_ID}" run run_error)
   pr_gh_api("repos/${REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100" jobs jobs_error)
   if(api_error OR run_error OR jobs_error)
-    message(FATAL_ERROR "release-asset cannot read live release or CI evidence: ${api_error}${run_error}${jobs_error}")
+    message(FATAL_ERROR "release-asset cannot read the live release inventory or CI evidence: ${api_error}${run_error}${jobs_error}")
+  endif()
+  pr_select_draft_release("${releases}" "${TAG}" release release_error)
+  if(release_error)
+    message(FATAL_ERROR "${release_error}")
   endif()
   pr_validate_release_ci_evidence("${run}" "${jobs}" "${RUN_ID}" "${RUN_ATTEMPT}"
     "${source}" ci_record ci_error)
@@ -9816,9 +9873,8 @@ function(pr_create_release_asset)
   string(JSON draft GET "${release}" draft)
   string(JSON release_tag GET "${release}" tag_name)
   string(JSON release_id GET "${release}" id)
-  string(JSON release_url GET "${release}" html_url)
-  if(NOT draft OR NOT release_tag STREQUAL TAG OR NOT release_id MATCHES "^[0-9]+$" OR
-     NOT release_url MATCHES "^https://github\\.com/")
+  set(release_url "https://github.com/${REPOSITORY}/releases/tag/${TAG}")
+  if(NOT draft OR NOT release_tag STREQUAL TAG OR NOT release_id MATCHES "^[0-9]+$")
     message(FATAL_ERROR "release-asset requires the matching draft release before publication")
   endif()
 
@@ -10035,7 +10091,7 @@ function(pr_create_release_asset)
   pr_json_set("${receipt}" linked_ci.release_source "${ci_record}" receipt)
   pr_json_set("${receipt}" verification.command "\"cmake --workflow --preset ci-build\"" receipt)
   pr_json_set("${receipt}" verification.capture_point "\"after required CI and before release publication\"" receipt)
-  pr_validate_release_asset_receipt("${receipt}" "${TAG}" "${source}" "${version}"
+  pr_validate_release_asset_receipt("${receipt}" "${TAG}" "${source}" "${release_id}" "${version}"
     "${profile_sha}" "${provider_guide_sha}" "${gameplay_guide_sha}" "${rom_sha}"
     "${license_sha}" "${notice_index_sha}" "${manifest_sha}" "${abi}" "${behaviour}" "${state}"
     "${candidate_main}" "${candidate_pr}" "${candidate_head}" receipt_error)
@@ -10129,6 +10185,42 @@ function(pr_release_asset_ci_control_records candidate_head candidate_checkout m
 endfunction()
 
 function(pr_release_asset_controls)
+  set(releases "[{\"id\":71,\"tag_name\":\"v0.1.15\",\"draft\":false},{\"id\":72,\"tag_name\":\"v0.1.16\",\"draft\":true}]")
+  pr_select_draft_release("${releases}" v0.1.16 selected_draft select_error)
+  string(JSON selected_id ERROR_VARIABLE selected_id_error GET "${selected_draft}" id)
+  if(select_error OR selected_id_error OR NOT selected_id EQUAL 72)
+    message(FATAL_ERROR "provider receipt draft selector rejected the unique matching draft: ${select_error}/${selected_id_error}")
+  endif()
+
+  pr_select_draft_release("[{\"id\":71,\"tag_name\":\"v0.1.15\",\"draft\":false}]" v0.1.16 ignored_draft select_error)
+  if(NOT select_error MATCHES "^release-draft-missing:")
+    message(FATAL_ERROR "provider receipt draft selector accepted a missing tag: ${select_error}")
+  endif()
+  pr_select_draft_release("[{\"id\":72,\"tag_name\":\"v0.1.16\",\"draft\":false}]" v0.1.16 ignored_draft select_error)
+  if(NOT select_error MATCHES "^release-draft-not-draft:")
+    message(FATAL_ERROR "provider receipt draft selector accepted an already-published tag: ${select_error}")
+  endif()
+  pr_select_draft_release("[{\"id\":72,\"tag_name\":\"v0.1.16\",\"draft\":true},{\"id\":73,\"tag_name\":\"v0.1.16\",\"draft\":true}]" v0.1.16 ignored_draft select_error)
+  if(NOT select_error MATCHES "^release-draft-ambiguous:")
+    message(FATAL_ERROR "provider receipt draft selector accepted duplicate tag entries: ${select_error}")
+  endif()
+  pr_select_draft_release("[{\"id\":\"72\",\"tag_name\":\"v0.1.16\",\"draft\":true}]" v0.1.16 ignored_draft select_error)
+  if(NOT select_error MATCHES "^release-draft-malformed:")
+    message(FATAL_ERROR "provider receipt draft selector accepted a release with a string ID: ${select_error}")
+  endif()
+  pr_select_draft_release("[{\"id\":72,\"tag_name\":\"v0.1.16\"}]" v0.1.16 ignored_draft select_error)
+  if(NOT select_error MATCHES "^release-draft-malformed:")
+    message(FATAL_ERROR "provider receipt draft selector accepted a matching entry without a draft field: ${select_error}")
+  endif()
+  pr_select_draft_release("[{\"id\":72,\"tag_name\":\"v0.1.16\",\"draft\":\"true\"}]" v0.1.16 ignored_draft select_error)
+  if(NOT select_error MATCHES "^release-draft-malformed:")
+    message(FATAL_ERROR "provider receipt draft selector accepted a string draft field: ${select_error}")
+  endif()
+  pr_select_draft_release("{}" v0.1.16 ignored_draft select_error)
+  if(NOT select_error MATCHES "^release-draft-malformed:")
+    message(FATAL_ERROR "provider receipt draft selector accepted a non-array response: ${select_error}")
+  endif()
+
   set(source "0123456789012345678901234567890123456789")
   set(run "{\"id\":73,\"run_attempt\":2,\"name\":\"Release\",\"path\":\".github/workflows/release.yml\",\"event\":\"push\",\"status\":\"in_progress\",\"head_sha\":\"${source}\",\"html_url\":\"https://github.com/${REPOSITORY}/actions/runs/73\"}")
   set(names
@@ -10222,6 +10314,8 @@ function(pr_release_asset_controls)
   endforeach()
   pr_json_set("${receipt}" schema_version 3 receipt)
   pr_json_set("${receipt}" receipt_kind "\"provider-release-asset\"" receipt)
+  pr_json_set("${receipt}" release.id 72 receipt)
+  pr_json_set("${receipt}" release.url "\"https://github.com/${REPOSITORY}/releases/tag/v0.1.16\"" receipt)
   pr_json_set("${receipt}" release.tag "\"v0.1.16\"" receipt)
   pr_json_set("${receipt}" release.source_commit "\"${source}\"" receipt)
   pr_json_set("${receipt}" release.version "\"0.1.16\"" receipt)
@@ -10277,11 +10371,41 @@ function(pr_release_asset_controls)
   pr_json_set("${receipt}" linked_ci.main "${main_ci}" receipt)
   pr_json_set("${receipt}" linked_ci.release_pr "${release_pr_ci}" receipt)
   pr_json_set("${receipt}" linked_ci.release_source "${record}" receipt)
-  pr_validate_release_asset_receipt("${receipt}" v0.1.16 "${source}" 0.1.16
+  pr_validate_release_asset_receipt("${receipt}" v0.1.16 "${source}" 72 0.1.16
     "${digest}" "${digest}" "${digest}" "${DABG_ROM_SHA256}"
     "${digest}" "${digest}" "${digest}" 1 1 1 "${candidate_main}" 88 "${candidate_head}" error)
   if(error)
     message(FATAL_ERROR "provider receipt control rejected a complete release-asset receipt: ${error}")
+  endif()
+
+  pr_json_set("${receipt}" release.id 73 wrong_release_id)
+  pr_validate_release_asset_receipt("${wrong_release_id}" v0.1.16 "${source}" 72 0.1.16
+    "${digest}" "${digest}" "${digest}" "${DABG_ROM_SHA256}"
+    "${digest}" "${digest}" "${digest}" 1 1 1 "${candidate_main}" 88 "${candidate_head}" release_id_error)
+  if(NOT release_id_error MATCHES "^release-receipt-mismatch: release.id")
+    message(FATAL_ERROR "provider receipt control accepted a different release ID: ${release_id_error}")
+  endif()
+  pr_json_set("${receipt}" release.id "\"72\"" string_release_id)
+  pr_validate_release_asset_receipt("${string_release_id}" v0.1.16 "${source}" 72 0.1.16
+    "${digest}" "${digest}" "${digest}" "${DABG_ROM_SHA256}"
+    "${digest}" "${digest}" "${digest}" 1 1 1 "${candidate_main}" 88 "${candidate_head}" release_id_type_error)
+  if(NOT release_id_type_error MATCHES "^release-receipt-mismatch: release.id")
+    message(FATAL_ERROR "provider receipt control accepted a string release ID: ${release_id_type_error}")
+  endif()
+  string(JSON missing_release_id REMOVE "${receipt}" release id)
+  pr_validate_release_asset_receipt("${missing_release_id}" v0.1.16 "${source}" 72 0.1.16
+    "${digest}" "${digest}" "${digest}" "${DABG_ROM_SHA256}"
+    "${digest}" "${digest}" "${digest}" 1 1 1 "${candidate_main}" 88 "${candidate_head}" missing_release_id_error)
+  if(NOT missing_release_id_error MATCHES "^release-receipt-mismatch: release.id")
+    message(FATAL_ERROR "provider receipt control accepted a missing release ID: ${missing_release_id_error}")
+  endif()
+
+  pr_json_set("${receipt}" release.url "\"https://github.com/${REPOSITORY}/releases/tag/untagged-draft\"" wrong_draft_url)
+  pr_validate_release_asset_receipt("${wrong_draft_url}" v0.1.16 "${source}" 72 0.1.16
+    "${digest}" "${digest}" "${digest}" "${DABG_ROM_SHA256}"
+    "${digest}" "${digest}" "${digest}" 1 1 1 "${candidate_main}" 88 "${candidate_head}" url_error)
+  if(NOT url_error MATCHES "^release-receipt-mismatch: release.url")
+    message(FATAL_ERROR "provider receipt control accepted the draft-only untagged URL: ${url_error}")
   endif()
 
   pr_json_set("${candidate_ci}" attempt_completed_at "\"2026-11-03T00:00:01Z\"" late_candidate_ci)
@@ -10301,7 +10425,7 @@ function(pr_release_asset_controls)
     message(FATAL_ERROR "provider receipt control accepted a checkout ref for the wrong PR: ${checkout_ref_error}")
   endif()
   string(JSON missing_release_pr_receipt REMOVE "${receipt}" linked_ci release_pr)
-  pr_validate_release_asset_receipt("${missing_release_pr_receipt}" v0.1.16 "${source}" 0.1.16
+  pr_validate_release_asset_receipt("${missing_release_pr_receipt}" v0.1.16 "${source}" 72 0.1.16
     "${digest}" "${digest}" "${digest}" "${DABG_ROM_SHA256}"
     "${digest}" "${digest}" "${digest}" 1 1 1 "${candidate_main}" 88 "${candidate_head}" missing_release_pr_error)
   if(NOT missing_release_pr_error MATCHES "^candidate-main-ci-missing:")
