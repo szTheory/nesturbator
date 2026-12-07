@@ -35,6 +35,9 @@ set(DABG_LICENSE_URL "https://raw.githubusercontent.com/NovaSquirrel/DABG/5ecc60
 set(DABG_LICENSE_TEXT_SHA256 "06fa223afb2949c20e030910d7010af2100a9e42ffa3d3f3c1c0307ec2903fdc")
 set(DABG_NOTICE_PATH "tests/roms/licenses/DABG-ZLIB-LICENSE.txt")
 set(DABG_NOTICE_DISTRIBUTION_PATH "docs/licenses/DABG-ZLIB-LICENSE.txt")
+set(DABG_RELEASE_VERIFICATION_COMMAND "cmake --workflow --preset ci-build")
+set(DABG_RELEASE_VERIFICATION_CAPTURE_POINT "after required CI and before release publication")
+set(DABG_RELEASE_VERIFICATION_TESTS install.gameplay provider.profile provider.receipt.controls)
 set(DABG_PERMITTED_USES any-purpose commercial-use alteration redistribution)
 set(DABG_RESTRICTIONS preserve-origin-and-authorship mark-altered-source
   retain-unmodified-source-notice downstream-rom-carries-notice)
@@ -477,6 +480,18 @@ function(pr_release_asset_scenario_fields json manifest_sha out_json)
     "\"${DABG_NOTICE_DISTRIBUTION_PATH}\"" updated)
   pr_json_set("${updated}" scenario.verification_tests
     "[\"install.gameplay\",\"provider.profile\",\"provider.receipt.controls\"]" updated)
+  set(${out_json} "${updated}" PARENT_SCOPE)
+endfunction()
+
+function(pr_release_asset_verification_fields json out_json)
+  set(updated "${json}")
+  string(JSON verification_type ERROR_VARIABLE verification_error TYPE "${updated}" verification)
+  if(verification_error OR NOT verification_type STREQUAL "OBJECT")
+    string(JSON updated SET "${updated}" verification "{}")
+  endif()
+  pr_json_set("${updated}" verification.command "\"${DABG_RELEASE_VERIFICATION_COMMAND}\"" updated)
+  pr_json_set("${updated}" verification.capture_point
+    "\"${DABG_RELEASE_VERIFICATION_CAPTURE_POINT}\"" updated)
   set(${out_json} "${updated}" PARENT_SCOPE)
 endfunction()
 
@@ -9716,7 +9731,9 @@ function(pr_validate_release_asset_receipt json tag source release_id version pr
       "scenario.guide;docs/nrom-gameplay.md" "scenario.guide_sha256;${gameplay_guide_sha}"
       "scenario.source_url;${DABG_SOURCE_URL}" "scenario.source_commit;${DABG_SOURCE_COMMIT}"
       "scenario.manifest_entry_sha256;${manifest_sha}"
-      "scenario.rights.required_notice.distribution_path;${DABG_NOTICE_DISTRIBUTION_PATH}")
+      "scenario.rights.required_notice.distribution_path;${DABG_NOTICE_DISTRIBUTION_PATH}"
+      "verification.command;${DABG_RELEASE_VERIFICATION_COMMAND}"
+      "verification.capture_point;${DABG_RELEASE_VERIFICATION_CAPTURE_POINT}")
     list(GET pair 0 field)
     list(GET pair 1 expected)
     if(field STREQUAL "schema_version" OR field STREQUAL "release.id" OR
@@ -9736,6 +9753,12 @@ function(pr_validate_release_asset_receipt json tag source release_id version pr
   pr_validate_rights_structure("${json}" "${rom_sha}" rights_error)
   if(rights_error)
     set(${out_error} "${rights_error}" PARENT_SCOPE)
+    return()
+  endif()
+  pr_expect_string_array("${json}" "scenario.verification_tests"
+    "${DABG_RELEASE_VERIFICATION_TESTS}" release-verification-mismatch verification_error)
+  if(verification_error)
+    set(${out_error} "${verification_error}" PARENT_SCOPE)
     return()
   endif()
   pr_expect_boolean("${json}" "distribution.rom_in_component_archives" "false"
@@ -10100,8 +10123,7 @@ function(pr_create_release_asset)
   pr_json_set("${receipt}" linked_ci.main "${main_ci}" receipt)
   pr_json_set("${receipt}" linked_ci.release_pr "${release_pr_ci}" receipt)
   pr_json_set("${receipt}" linked_ci.release_source "${ci_record}" receipt)
-  pr_json_set("${receipt}" verification.command "\"cmake --workflow --preset ci-build\"" receipt)
-  pr_json_set("${receipt}" verification.capture_point "\"after required CI and before release publication\"" receipt)
+  pr_release_asset_verification_fields("${receipt}" receipt)
   pr_validate_release_asset_receipt("${receipt}" "${TAG}" "${source}" "${release_id}" "${version}"
     "${profile_sha}" "${provider_guide_sha}" "${gameplay_guide_sha}" "${rom_sha}"
     "${license_sha}" "${notice_index_sha}" "${manifest_sha}" "${abi}" "${behaviour}" "${state}"
@@ -10387,6 +10409,7 @@ function(pr_release_asset_controls)
   pr_json_set("${receipt}" linked_ci.main "${main_ci}" receipt)
   pr_json_set("${receipt}" linked_ci.release_pr "${release_pr_ci}" receipt)
   pr_json_set("${receipt}" linked_ci.release_source "${record}" receipt)
+  pr_release_asset_verification_fields("${receipt}" receipt)
   pr_validate_release_asset_receipt("${receipt}" v0.1.16 "${source}" 72 0.1.16
     "${digest}" "${digest}" "${digest}" "${DABG_ROM_SHA256}"
     "${digest}" "${digest}" "${digest}" 1 1 1 "${candidate_main}" 88 "${candidate_head}" error)
