@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.20](https://github.com/szTheory/nesturbator/compare/v0.1.19...v0.1.20) (2026-12-07)
+
+
+### Bug Fixes
+
+* **provider:** add verification receipt metadata ([#87](https://github.com/szTheory/nesturbator/issues/87)) ([da7bf3a](https://github.com/szTheory/nesturbator/commit/da7bf3adaf9d822ea8631e7aca746350b9c96d0d))
+
 ## [0.1.19](https://github.com/szTheory/nesturbator/compare/v0.1.18...v0.1.19) (2026-12-07)
 
 
