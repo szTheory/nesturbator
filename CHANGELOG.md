@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.19](https://github.com/szTheory/nesturbator/compare/v0.1.18...v0.1.19) (2026-12-07)
+
+
+### Bug Fixes
+
+* **provider:** create notice receipt parents before binding ([#85](https://github.com/szTheory/nesturbator/issues/85)) ([3549e7c](https://github.com/szTheory/nesturbator/commit/3549e7c98c28cb39eab89c8d83cb3c047cf7ee06))
+
 ## [0.1.18](https://github.com/szTheory/nesturbator/compare/v0.1.17...v0.1.18) (2026-12-07)
 
 
