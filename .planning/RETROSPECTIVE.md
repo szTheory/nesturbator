@@ -167,6 +167,39 @@
 
 ---
 
+## Milestone: v12 — Version-bound NTSC provider handoff
+
+**Shipped:** 2026-12-07
+**Phases:** 1 | **Plans:** 10 | **Tasks:** not tracked | **Release:** v0.1.20
+
+### What Was Built
+- Immutable v0.1.20 release with a provider receipt binding the exact source, release packages, NTSC profile, licensed DABG scenario, use/notice terms and successful required CI identities.
+- Bounded MMC2 metadata, current provider/gameplay guidance and a licensed provider scenario in the released package.
+- A documented downstream handoff. LibFuturo's separate Phase 12 package pin and player acceptance remain consumer-owned.
+
+### What Worked
+- The normal Release workflow generated and attached the receipt, and independent checks reconciled its asset records and archive checksums with the live immutable release.
+- Hosted candidate, resulting-main, Release PR and release-source CI all passed. CI timing review showed the longest platform and session-control jobs already run in parallel.
+- The owner accepted a clear closeout override for the one retained local-workflow provenance gap without rewriting the raw phase verifier or claiming a PR #79 local run.
+
+### What Was Inefficient
+- The local full-workflow records were bound to earlier candidates than the later receipt candidate. Record exact source identity in retained local evidence before the candidate advances, so the gap is visible before release closeout.
+- No safe coverage-preserving CI cut was found; avoid spending time on speculative cache or concurrency changes when jobs already run in parallel.
+
+### Patterns Established
+- A publisher receipt should directly bind release/source and package hashes, provider configuration, scenario rights/notices, and real hosted CI run identities.
+- Keep provider evidence separate from the consumer's installed package, host, gameplay and adoption acceptance.
+
+### Key Lessons
+1. Keep local and hosted run identities adjacent to the exact candidate they qualify; later hosted success cannot manufacture missing local provenance.
+2. A closeout override can preserve the useful release result and the remaining evidence gap together; do not rewrite a verifier to make the milestone appear fully verified.
+3. Refresh the downstream package URL and hash before execution; no source checkout or vendoring is needed when immutable release artifacts are available.
+
+### Cost Observations
+- Model mix: not tracked.
+- Sessions: not tracked.
+- Notable: required Release CI completed successfully; the longest platform and session-control jobs were 571s, 540s, 457s and 407s and were already parallel. No recurring CI change was justified.
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
@@ -177,6 +210,7 @@
 | v2 | — | 6 | Milestone audit before close-out; post-audit quick tasks; per-preset CI cost |
 | v3 | — | 5 | Measured timeouts with run IDs; claims tied to tests at configure time; per-PR perf gate |
 | v4 | — | 3 | Rolling product roadmap at both boundaries; loop recovery that binds acceptance to product behaviour |
+| v12 | — | 1 | Release-bound provider receipt; exact CI identities; explicit evidence override preserves local provenance gap |
 
 ### Cumulative Quality
 
@@ -186,6 +220,7 @@
 | v2 | 481 CTest tests in `ci` | not measured | all (only `libretro.h` vendored) |
 | v3 | 633 CTest tests in `ci` | not measured | all (only `libretro.h` vendored) |
 | v4 | 669 CTest tests in `ci` | 24 core functions beyond loader corpora (execution fuzz) | all (only `libretro.h` vendored) |
+| v12 | 702 CTest tests passed on retained earlier source-bound candidates; exact release CI passed | 5/6 requirements complete; 6/7 verification truths | all (only `libretro.h` vendored) |
 
 ### Top Lessons (Verified Across Milestones)
 

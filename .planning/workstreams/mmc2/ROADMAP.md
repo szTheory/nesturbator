@@ -2,89 +2,96 @@
 
 ## Milestones
 
-- ✅ **v10 Bounded MMC2 mapper 9** — Phase 29 is verified and archived. See the [roadmap](milestones/v10-ROADMAP.md), [requirements](milestones/v10-REQUIREMENTS.md), [audit](milestones/v10-MILESTONE-AUDIT.md) and [handoff](V10-HANDOFF.md). No v10 public package release is claimed.
-- 🚧 **v11 MMC2 mainline compatibility port** — Phase 30 carries the bounded capability onto live GitHub `main` and through the normal qualified delivery path.
-
-## v11 — MMC2 mainline compatibility port
-
-Deliver the already verified bounded MMC2 capability on the actual public
-mainline baseline. The [requirements](REQUIREMENTS.md) form one cohesive
-outcome: hosts can use the supported mapper through all three deliverables,
-restore its state deterministically, and identify the compatible published
-build. Implementation, compatibility, automated acceptance and delivery belong
-to the same phase; splitting them would leave an unusable partial port.
-
-The opening read-only review observed public `main` at
-[`8923b66`](https://github.com/szTheory/nesturbator/commit/8923b66cca16739c5b402643798515cf5537ae22),
-release 0.1.13, behavior revision 9, state format 3 and ABI 1. Local
-`origin/main` was stale. Revalidate the live identity during Phase 30 discussion
-and before source work. A changed base needs a recorded compatibility review;
-it never permits taking the entire Phase 29 branch or silently reusing its CI.
+- 🚧 **v13 Complete NTSC DMA accuracy** — Phase 32 approved and discussed; all seven requirements map to the phase. Planning is next.
+- ✅ **v10 Bounded MMC2 mapper 9** — Phase 29 delivered; see [v10 roadmap](milestones/v10-ROADMAP.md) and [handoff](V10-HANDOFF.md).
+- ✅ **v11 MMC2 mainline compatibility port** — Phase 30 shipped in v0.1.14; see [v11 archive](milestones/v11-ROADMAP.md) and [audit](milestones/v11-MILESTONE-AUDIT.md).
+- ✅ **v12 Version-bound NTSC provider handoff** — Phase 31 published immutable v0.1.20 with its release-bound provider receipt. Closed under an owner-accepted DELIVERY-01 override; the raw phase verification remains `human_needed` and DELIVERY-01 remains partial. See the [v12 archive](milestones/v12-ROADMAP.md), [requirements](milestones/v12-REQUIREMENTS.md), [audit](milestones/v12-MILESTONE-AUDIT.md), and [phase evidence](milestones/v12-phases/31-ntsc-provider-release-and-receipt/).
 
 ## Phases
 
-- [ ] **Phase 30: MMC2 mainline compatibility and delivery** — Hosts can use and restore the bounded mapper-9 profile from a qualified mainline build while existing supported behavior remains protected.
+- [ ] **Phase 32: Current-source NTSC DMA completion** — Correct the five selected DMA behaviors on current mainline, preserve state/regression contracts, and qualify the exact candidate through existing gates.
+
+<details>
+<summary>✅ v10 Bounded MMC2 mapper 9</summary>
+
+- [x] Phase 29: Bounded MMC2 mapper 9 profile — completed 2026-11-19.
+
+</details>
+
+<details>
+<summary>✅ v11 MMC2 mainline compatibility port</summary>
+
+- [x] Phase 30: MMC2 mainline compatibility and delivery — completed 2026-11-19; released in v0.1.14.
+
+</details>
+
+<details>
+<summary>✅ v12 Version-bound NTSC provider handoff — completed 2026-12-07</summary>
+
+- [x] Phase 31: NTSC provider release and receipt — 10/10 plans summarized; v0.1.20 receipt and release verified. DELIVERY-01 is partial under the recorded closeout override; the exact PR #79 local full-workflow run was not retained.
+
+</details>
+
+## v13 — Complete NTSC DMA accuracy
+
+**Roadmap status:** Owner-approved on 2026-12-07; Phase 32 discussion is complete, including the candidate acceptance path. Planning is next.
+
+The [seven requirements](REQUIREMENTS.md) complete RM-016 on current source.
+The v0.1.20 campaign still fails all five targets; the open PR #63 candidate's
+passing results do not qualify the current mainline. This is one cohesive phase:
+the DMA correction is incomplete without native continuation, regression
+protection and qualification. CI timing and relevant documentation review belong
+to that same deliverable and do not justify separate maintenance phases.
+
+The [product roadmap](../../PRODUCT-ROADMAP.md) retains OAM and other accuracy
+clusters as future proposals. LibFuturo owns its package refresh and consumer
+qualification. No consumer or broad title/hardware acceptance is added here.
 
 ## Phase Details
 
-### Phase 30: MMC2 mainline compatibility and delivery
+### Phase 32: Current-source NTSC DMA completion
 
-**Goal**: The supported MMC2 profile is available from the live mainline through the C library, runner and libretro adapter, with explicit state compatibility and verified delivery.
-**Depends on**: Completed v10 MMC2 implementation and owned fixtures; revalidated live-main source identity; existing mapper, state, CMake/CTest and release facilities.
-**Requirements**: MMC2-07, MMC2-08, MMC2-09, MMC2-10, MMC2-11, MMC2-12
+**Goal**: Hosts using the current-mainline core receive the five selected NTSC DMA behaviors with deterministic save/load, preserved existing accuracy, accurate compatibility documentation and qualification tied to the actual candidate.
+**Depends on**: Nothing
+**Requirements**: DMA-05, DMA-06, DMA-07, DMA-08, TUNE-11, DOC-01, QUAL-01
 **Success Criteria** (what must be TRUE):
-  1. The same bounded NES 2.0 mapper 9/submapper 0 profile exposes the expected PRG banks, mirroring and both CHR latch behaviors through actual pattern reads, with owned direct markers and matching exercised video/audio through the library, runner and libretro adapter. Unsupported variants retain transactional refusal.
-  2. Cold and restored executions continue identically with every MMC2 selector and latch preserved and derived mappings rebuilt. The reviewed baseline advances to behavior revision 10 and state format 4 while retaining ABI 1; incompatible prior formats are refused and the public documentation states the actual boundary.
-  3. Existing supported mapper behavior and protected output evidence remain intact. Necessary serialized-state hash changes have explicit reasons, and protected AccuracyCoin inputs, baselines, campaign evidence and acceptance rules are not re-anchored to make the port pass.
-  4. A source-bound preflight and focused controls pass before expensive acceptance. The standard full workflow then passes on that same candidate within existing limits and generates the library, runner and libretro packages; automated verification establishes the port without avoidable human UAT.
-  5. The port has a reviewed Conventional Commit PR, green required candidate checks before merge, and green resulting-main checks before publication. Release-worthy output is published through the existing release path with verified contents, checksums and exact source identity; no LibFuturo receipt or consumer acceptance is inferred.
-**Plans**: `30-01` core mapper/state → `30-02` deliverable parity/compatibility → `30-03` protected evidence, full acceptance and delivery. The plan set passed review; no plan has executed yet.
+  1. A complete AccuracyCoin campaign at the unchanged pin and input procedure identifies the tested source, classifies every scored row and passes `DMA Landing on Write`, `DMC DMA + OAM DMA`, `DMC DMA Bus Conflicts`, `Explicit DMA Abort` and `Implicit DMA Abort`. Candidate qualification is separate from immutable historical-report validation; non-target row changes are surfaced for disposition.
+  2. Each distinct correction has an owned cycle-level fixture that rejects its wrong model, with hardware sources, test expectations and core observations distinguishable. Every protected PASS key, including the three passing DMA guards, stays passing; cross-platform output remains deterministic, intentional hash changes are explained, and the existing performance limit passes.
+  3. A host can save and restore affected in-flight DMA state and get the same continuation. The compatibility identity is derived from revalidated current source, ABI 1 remains, incompatible prior states are refused without conversion, and README, public-header comments and relevant release-facing guidance accurately describe the result without unsupported claims.
+  4. The reviewed candidate has a passing full local CMake workflow and package checks within the 30-minute ceiling and stricter configured caps. The existing AccuracyCoin checks retain historical evidence validation and separately bind the fresh candidate report to the exact source, unchanged pin, complete row inventory, five target passes and protected PASS keys. Required hosted candidate, resulting-main and release checks identify the actual tested source/packages and pass before the normal release path proceeds.
+  5. Required local and hosted job/step timings identify the critical path. Any timing improvement has before/after evidence and preserves every required job, test, gate and cap; if none is safe, the record explains why no timing change was made.
+**Plans**: 4 of the original 6 complete; 32-05 halted at the AccuracyCoin
+- [x] 32-05-PLAN.md
 
-### Required discussion and execution order
+target gate (only DMC DMA Bus Conflicts passed). A recovery discussion
+(decisions R-01..R-05 in 32-CONTEXT.md) opened a bounded correction cycle:
+- [x] 32-01-PLAN.md
+- [x] 32-02-PLAN.md
+- [x] 32-03-PLAN.md
+- [x] 32-04-PLAN.md
+- [~] 32-05-PLAN.md — halted; preserved as historical evidence (`32-05-HALTED-SUMMARY.md`), superseded by 32-12
+- [ ] 32-06-PLAN.md — blocked until 32-12 requalifies
+- [x] 32-07-PLAN.md — DMA Landing on Write (0x26 sub-check 9), gap closure
+- [x] 32-08-PLAN.md — DMC DMA + OAM DMA (0x0a, 32-entry key), gap closure
+- [x] 32-09-PLAN.md — Explicit DMA Abort (0x0a, 16-entry key), gap closure
+- [x] 32-10-PLAN.md — Implicit DMA Abort (0x0a), gap closure
+- [x] 32-11-PLAN.md — final identity/pin alignment
+- [x] 32-12-PLAN.md — requalification and supersession of halted 32-05
 
-1. Run `$gsd-discuss-phase 30 --ws mmc2` before planning. Use bounded review of architecture/state compatibility, verification/release and consumer boundaries. Retain settled v10 hardware/profile decisions and their evidence tier. Recheck live-main identity and distinguish it from both the local primary branch and stale tracking refs.
-2. Plan the minimal MMC2 port in a clean, isolated phase worktree pinned to that exact live base. Record how selected workstream planning records reach that worktree so `--ws mmc2` resolves the correct state. Preserve unrelated dirty checkouts and use the configured GSD isolation route. Do not resolve conflicts by taking whole files from Phase 29.
-3. Compare compatibility fields, public/provider metadata, real test registrations, golden state outputs and protected AccuracyCoin bindings cheaply before consuming long acceptance. Port the existing owned behavior and fixtures; derive all compatibility changes from the target baseline. A moved base or protected mismatch must be diagnosed before execution.
-4. Run focused checks, then the existing source-bound full workflow under the reviewed plan and all current resource limits. Reuse the standard workflow rather than recovery wrappers. Keep each completed result bound to its own candidate and inspect available CI timing for safe, demonstrated reductions in duplicate work.
-5. Complete source/documentation review and same-candidate goal verification, then use the ordinary PR, main CI and release gates. Check project-owned worktree cleanliness, preserve unrelated dirty work, and resolve ownership before publication. Record delivery and refresh the rolling direction at milestone closeout.
+### Entry and scope boundaries
 
-### Boundaries and evidence limits
-
-The port retains v10's exact mapper profile: NES 2.0 mapper 9/submapper 0,
-128 KiB each of PRG and CHR ROM, with no declared RAM, trainer, battery or
-four-screen variant. The adopted MMC2 trigger rows remain secondary-reference
-evidence. No hardware, Punch-Out!!, broad mapper-9, MMC4 or commercial-title
-claim follows from marker or hash parity.
-
-The five inherited unverified-prohibition flags and v10 WR-01 remain visible
-in the [v10 audit](milestones/v10-MILESTONE-AUDIT.md). Scope-specific stale
-wording may be corrected in the port without rewriting its historical verdict.
-Phase 29 attempts 01–08, halted plans and completed CI remain terminal; do not
-restart them, create attempt-09 or import their recovery scaffolding. Phase 30
-has its own new-baseline acceptance scope, which downstream planning must
-specify concretely before runtime work.
-
-RM-017's provider receipt, profile/scenario and LibFuturo installed-consumer,
-NES-host and gameplay gates remain separate. The current [integration
-context](../../../docs/coordination/milestone-context-2026-11-03.md) records
-their ownership and stops. No receipt, performance-capture, retired APU route
-or interrupted campaign allowance is renewed by this milestone.
-
-Apply the [verification policy](../../VERIFICATION-POLICY.md) and [discussion
-policy](../../DISCUSSION-POLICY.md). Keep useful one-time consistency probes
-local. Add a dependency or maintained CI check/lane only for a demonstrated
-need and recurring value; no such addition is selected. Each full workflow
-keeps the 30-minute ceiling, the configured 1500-second gate and stricter
-existing per-test/resource limits. A concrete plan must name any material
-new authority or risk before execution rather than treating autonomy as a
-waiver.
+- Revalidate live main during discussion and before source work, then derive the exact current serialized layout and compatibility changes. The opening ABI 1 / behavior revision 10 / state format 4 is a baseline observation, not a prescribed final format.
+- Treat PR #63 and Phase 24 as diagnostic references only. Do not merge the stale branch wholesale or transfer its passing results or format decisions.
+- Use a clean isolated phase worktree and preserve unrelated work. Keep the AccuracyCoin pin, protected inputs, historical scoreboard/report/provenance, no-converter policy and every terminal historical stop intact. Add only the approved candidate acceptance path to existing checks; keep campaign input/run rules unchanged and surface non-target row changes for disposition.
+- Use cheap source consistency checks and focused controls before the full workflow. Apply the standing bounded local verification authority; it does not restart stopped hosted or historical campaigns.
+- OAM, PAL/Dendy, unrelated AccuracyCoin rows, new public APIs/dependencies, protected fixture bytes and consumer/title claims remain outside this phase.
 
 ## Progress
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 30. MMC2 mainline compatibility and delivery | 0/TBD | Not started — discussion pending | - |
+| 32. Current-source NTSC DMA completion | 11/12 | In Progress | — |
 
-**Coverage:** All six v11 requirements map exactly once to Phase 30; no
-orphaned or duplicate assignments. The [traceability table](REQUIREMENTS.md#traceability)
-records those mappings. The phase remains unimplemented and unverified.
+**Coverage:** Seven of seven requirements map to Phase 32 exactly once; zero unmapped requirements.
+
+Next: `$gsd-plan-phase 32 --skip-research --ws mmc2` to create the exact Phase 32 execution plan without broad research.

@@ -116,7 +116,7 @@ static void test_documented_channel_sequences(void)
     nesturbator__apu_write(nes, 0x4003u, 0x08u);
     nesturbator__apu_write(nes, 0x4001u, 0x89u); /* enable, negate, shift by one */
     nes->apu.frame_cycle = 14912u;
-    nesturbator__apu_clock(nes);
+    nesturbator__apu_clock(nes, 1u);
     CHECK_EQ_U64(nes->apu.pulse[0].env_decay, 15u);
     CHECK_EQ_U64(nes->apu.pulse[0].timer, 3u); /* channel one negate subtracts one extra */
     CHECK_EQ_U64(nes->apu.pulse[0].length, 253u);
@@ -128,7 +128,7 @@ static void test_documented_channel_sequences(void)
     nesturbator__apu_write(nes, 0x400bu, 0x08u);
     CHECK_EQ_U64(nesturbator__apu_channel_level(nes, 2u), 15u);
     nes->apu.triangle.counter = 0u;
-    nesturbator__apu_clock(nes);
+    nesturbator__apu_clock(nes, 1u);
     CHECK_EQ_U64(nesturbator__apu_channel_level(nes, 2u), 14u);
     nes->apu.triangle.timer = 1u;
     CHECK_EQ_U64(nesturbator__apu_channel_level(nes, 2u), 0u);
@@ -136,10 +136,10 @@ static void test_documented_channel_sequences(void)
     nesturbator__apu_write(nes, 0x4008u, 3u);
     nesturbator__apu_write(nes, 0x400bu, 0x08u);
     nes->apu.frame_cycle = 7456u;
-    nesturbator__apu_clock(nes);
+    nesturbator__apu_clock(nes, 1u);
     CHECK_EQ_U64(nes->apu.triangle.linear, 3u);
     nes->apu.frame_cycle = 7456u;
-    nesturbator__apu_clock(nes);
+    nesturbator__apu_clock(nes, 1u);
     CHECK_EQ_U64(nes->apu.triangle.linear, 2u);
 
     /* RP2A03G's measured LFSR starts at zero; its first clock shifts in 1. */
@@ -150,7 +150,7 @@ static void test_documented_channel_sequences(void)
     nes->apu.noise.counter = 0u;
     CHECK_EQ_U64(nes->apu.noise.lfsr, 0u);
     CHECK_EQ_U64(nesturbator__apu_channel_level(nes, 3u), 15u);
-    nesturbator__apu_clock(nes);
+    nesturbator__apu_clock(nes, 1u);
     CHECK_EQ_U64(nes->apu.noise.lfsr, 1u);
     CHECK_EQ_U64(nesturbator__apu_channel_level(nes, 3u), 0u);
 
@@ -161,7 +161,7 @@ static void test_documented_channel_sequences(void)
     nes->apu.dmc.bits = 1u;
     nes->apu.dmc.shift = 1u;
     nes->apu.pulse_clock_phase = 1u;
-    nesturbator__apu_clock(nes);
+    nesturbator__apu_clock(nes, 1u);
     CHECK_EQ_U64(nesturbator__apu_channel_level(nes, 4u), 66u);
     nesturbator__apu_write(nes, 0x4015u, 0u);
     CHECK_EQ_U64(nesturbator__apu_channel_level(nes, 0u), 0u);
@@ -187,9 +187,9 @@ static void test_dmc_fetch_from_mapper0(void)
     nesturbator__apu_write(nes, 0x4012u, 1u); /* $C040 in the DMC address map */
     nesturbator__apu_write(nes, 0x4013u, 0u); /* one byte */
     nesturbator__apu_write(nes, 0x4015u, 0x10u);
-    nesturbator__apu_clock(nes);
-    nesturbator__apu_clock(nes);
-    nesturbator__apu_clock(nes);
+    nesturbator__apu_clock(nes, 1u);
+    nesturbator__apu_clock(nes, 1u);
+    nesturbator__apu_clock(nes, 1u);
     (void)nesturbator__bus_read(nes, 0x8000u);
     CHECK_EQ_U64(nes->apu.dmc.sample_buffer, 0x5au);
     CHECK_EQ_U64(nes->apu.dmc.address, 0xc041u);
@@ -237,6 +237,13 @@ static void test_dmc_enable_waits_full_write_delay(void)
     nesturbator_destroy(inst);
     free(image);
 }
+
+/* ---- Mechanism controls, not qualification oracles ----
+   The DMC landing tests below inject counter, bits, buffer_empty and halt
+   phase to isolate the request, halt and retry mechanics. The AccuracyCoin
+   "DMA Landing on Write" qualification oracle is the real-scheduler Test 9
+   guest in tests/cpu/dma_landing_sweep.h, which drives only
+   nesturbator__cpu_step and the ordinary bus entry points. [R-01, R-03] */
 
 static void test_dmc_load_halts_on_get_cycle(void)
 {
@@ -355,6 +362,93 @@ static void test_dmc_halt_retries_after_cpu_writes(void)
     free(image);
 }
 
+/* DMA Landing on Write through the real request paths. The load request from a
+   $4015 write sets the GET halt phase and the reload request from the output
+   unit sets the PUT halt phase; either request then retries on the next cycle
+   when a CPU write blocks its halt. Cycle counts are stated from NESdev's DMA
+   model (section 2.2 / HWC.01): three DMA cycles plus the resumed CPU read for
+   a GET halt, four plus the resumed read for a PUT halt. */
+/* Mechanism control: the load/reload request paths and their cycle counts are
+   checked with injected request state. Qualification uses the real-scheduler
+   oracle in tests/cpu/dma_landing_sweep.h. [R-01, R-03] */
+static void test_dmc_landing_on_write_real_request_paths(void)
+{
+    const size_t image_size = 16u + 16384u + 8192u;
+    uint8_t *image = calloc(1u, image_size);
+    CHECK(image != NULL);
+    if (image == NULL)
+        return;
+    make_image(image, image_size);
+    image[16u + 0x40u] = 0x5au;
+
+    /* Real load request: a $4015 bus write enables DMC and asks for the first
+       sample. The halt phase is GET and the start delay is three or four CPU
+       cycles by the phase the write left on the bus. */
+    {
+        nesturbator *inst = make();
+        CHECK(inst != NULL);
+        if (inst != NULL) {
+            CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, image_size), NESTURBATOR_OK);
+            struct nesturbator *nes = (struct nesturbator *)inst;
+            nes->bus.apu_get_put_phase = 1u;
+            nesturbator__apu_write(nes, 0x4010u, 0u);
+            nesturbator__apu_write(nes, 0x4012u, 1u); /* $C040 */
+            nesturbator__apu_write(nes, 0x4013u, 0u); /* one byte */
+            nesturbator__bus_write(nes, 0x4015u, 0x10u);
+            CHECK_EQ_U64(nes->apu.dmc.dma_pending, 1u);
+            CHECK_EQ_U64(nes->apu.dmc.dma_halt_phase, 1u); /* load halts on GET */
+            CHECK_EQ_U64(nes->apu.dmc.enable_delay, 3u);
+            nes->apu.dmc.buffer_empty = 0u; /* stop the output unit re-requesting */
+            nes->apu.dmc.bits = 8u;
+            nes->apu.dmc.counter = 100u;
+            /* Writes span the start delay; the halt that lands on the final
+               write retries on the following read. */
+            for (uint8_t n = 0u; n < 3u; n++)
+                nesturbator__bus_write(nes, 0x0010u, n);
+            CHECK_EQ_U64(nes->apu.dmc.dma_pending, 1u);
+            uint64_t before = nes->ticks;
+            (void)nesturbator__bus_read(nes, 0x8000u);
+            CHECK_EQ_U64(nes->ticks - before, 5u * 24u);
+            CHECK_EQ_HEX(nes->apu.dmc.sample_buffer, 0x5au);
+            CHECK_EQ_U64(nes->apu.dmc.address, 0xc041u);
+            CHECK_EQ_U64(nes->apu.dmc.remaining, 0u);
+            CHECK_EQ_U64(nes->apu.dmc.dma_pending, 0u);
+            nesturbator_destroy(inst);
+        }
+    }
+
+    /* Real reload request: the output unit, with an empty sample buffer and
+       bytes remaining, arms a PUT-phase halt. */
+    {
+        nesturbator *inst = make();
+        CHECK(inst != NULL);
+        if (inst != NULL) {
+            CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, image_size), NESTURBATOR_OK);
+            struct nesturbator *nes = (struct nesturbator *)inst;
+            nes->bus.apu_get_put_phase = 0u;
+            nes->apu.dmc.address = 0xc040u;
+            nes->apu.dmc.remaining = 1u;
+            nes->apu.dmc.buffer_empty = 1u;
+            nes->apu.dmc.counter = 0u;
+            nes->apu.dmc.bits = 0u;
+            nes->apu.pulse_clock_phase = 1u; /* next edge clocks the output unit */
+            /* The first write's clock edge arms the reload request. */
+            nesturbator__bus_write(nes, 0x0010u, 0u);
+            CHECK_EQ_U64(nes->apu.dmc.dma_pending, 1u);
+            CHECK_EQ_U64(nes->apu.dmc.dma_halt_phase, 0u); /* reload halts on PUT */
+            uint64_t before = nes->ticks;
+            (void)nesturbator__bus_read(nes, 0x8000u);
+            CHECK_EQ_U64(nes->ticks - before, 5u * 24u);
+            CHECK_EQ_HEX(nes->apu.dmc.sample_buffer, 0x5au);
+            CHECK_EQ_U64(nes->apu.dmc.address, 0xc041u);
+            CHECK_EQ_U64(nes->apu.dmc.remaining, 0u);
+            CHECK_EQ_U64(nes->apu.dmc.dma_pending, 0u);
+            nesturbator_destroy(inst);
+        }
+    }
+    free(image);
+}
+
 static void test_dmc_restart_preserves_full_sample_buffer(void)
 {
     nesturbator *inst = make();
@@ -393,13 +487,13 @@ static void test_frame_counter_modes_and_irq_sources(void)
 
     /* 4-step mode raises frame IRQ at the last half-frame edge. */
     nes->apu.frame_cycle = 29826u;
-    nesturbator__apu_clock(nes);
+    nesturbator__apu_clock(nes, 1u);
     CHECK_EQ_U64(nes->apu.frame_irq, 0u);
-    nesturbator__apu_clock(nes);
+    nesturbator__apu_clock(nes, 1u);
     CHECK_EQ_U64(nes->apu.frame_irq, 1u);
     CHECK((nesturbator__apu_status_read(nes) & 0x40u) != 0u);
     nes->bus.apu_get_put_phase = 1u;
-    nesturbator__apu_clock(nes);
+    nesturbator__apu_clock(nes, 1u);
     CHECK_EQ_U64(nes->apu.frame_cycle, 29829u);
     CHECK_EQ_U64(nes->apu.frame_irq, 1u);
     CHECK_EQ_U64(nes->cpu.irq_line, 1u);
@@ -417,7 +511,7 @@ static void test_frame_counter_modes_and_irq_sources(void)
     nes->apu.frame_reset_delay = 0u;
     nes->apu.frame_cycle = 14912u;
     uint8_t length = nes->apu.pulse[0].length;
-    nesturbator__apu_clock(nes);
+    nesturbator__apu_clock(nes, 1u);
     CHECK_EQ_U64(nes->apu.frame_irq, 0u);
     CHECK_EQ_U64(nes->apu.pulse[0].length, length);
     nesturbator_destroy(inst);
@@ -464,15 +558,15 @@ static void test_dmc_timer_uses_half_rate_phase(void)
     nes->apu.dmc.output = 64u;
     nes->apu.pulse_clock_phase = 1u;
 
-    nesturbator__apu_clock(nes);
+    nesturbator__apu_clock(nes, 1u);
     CHECK_EQ_U64(nes->apu.dmc.counter, 27u);
     CHECK_EQ_U64(nes->apu.dmc.output, 66u);
 
     /* After 27 more APU edges (54 CPU cycles), the next bit clocks. */
     for (unsigned i = 0u; i < 53u; i++)
-        nesturbator__apu_clock(nes);
+        nesturbator__apu_clock(nes, 1u);
     CHECK_EQ_U64(nes->apu.dmc.output, 66u);
-    nesturbator__apu_clock(nes);
+    nesturbator__apu_clock(nes, 1u);
     CHECK_EQ_U64(nes->apu.dmc.output, 68u);
     nesturbator_destroy(inst);
 }
@@ -537,7 +631,7 @@ static void test_mixer_tracks_all_clock_events(void)
         }
         nes->ticks += 24u;
         nes->bus.apu_get_put_phase ^= 1u;
-        nesturbator__apu_clock(nes);
+        nesturbator__apu_clock(nes, 1u);
         CHECK_EQ_U64(nes->synth.mixed_level, nesturbator__apu_mixed_level(nes));
         for (unsigned channel = 0u; channel < 5u; channel++)
             nonzero[channel] += nesturbator__apu_channel_level(nes, channel) != 0u;
@@ -584,13 +678,255 @@ static void test_mixer_rechecks_restored_history(void)
         CHECK_EQ_U64(memcmp(state, round_trip, size), 0u);
         nes->ticks += 24u;
         nes->bus.apu_get_put_phase ^= 1u;
-        nesturbator__apu_clock(nes);
+        nesturbator__apu_clock(nes, 1u);
         CHECK_EQ_U64(nes->synth.mixed_level, 0u);
     }
     free(state);
     free(round_trip);
     free(image);
     nesturbator_destroy(inst);
+}
+
+/* A stopped looping sample with a full buffer, ready to schedule the one-shot
+   aborted halt. counter/phase choose how many CPU clocks remain until the
+   output boundary that would arm the reload. */
+static void setup_explicit_abort(struct nesturbator *nes, uint16_t counter, uint8_t phase)
+{
+    nes->apu.dmc.reg[0] = 0x4eu; /* loop, second-fastest rate */
+    nes->apu.dmc.reg[2] = 1u;
+    nes->apu.dmc.reg[3] = 0u;
+    nes->apu.dmc.address = 0xc040u;
+    nes->apu.dmc.remaining = 1u;
+    nes->apu.dmc.bits = 0u;
+    nes->apu.dmc.buffer_empty = 0u;
+    nes->apu.dmc.dma_pending = 0u;
+    nes->apu.dmc.enable_delay = 0u;
+    nes->apu.dmc.abort_delay = 0u;
+    nes->apu.dmc.counter = counter;
+    nes->apu.dmc.timer = 100u; /* keep the output unit's reload out of the way */
+    nes->apu.pulse_clock_phase = phase;
+}
+
+/* Explicit DMA abort mechanism control. A $4015 disable two or three CPU
+   clocks before the output boundary leaves one halted read with no sample
+   fetch; one clock before it pre-arms the ordinary four-cycle PUT reload; an
+   earlier stop leaves none. The halt costs exactly one extra cycle, so an
+   unconditional cancel, an unconditional fetch and a two-cycle halt all fail.
+   This is a mechanism control; the real-scheduler qualification oracle is the
+   CPU-executed sweep in tests/cpu/dma_abort_sweep.h. [HWC.01 rev 23450, Bugs;
+   HWC.19] */
+static void test_dmc_explicit_abort_window(void)
+{
+    const size_t image_size = 16u + 16384u + 8192u;
+    uint8_t *image = calloc(1u, image_size);
+    CHECK(image != NULL);
+    if (image == NULL)
+        return;
+    make_image(image, image_size);
+    image[16u + 0x40u] = 0x5au; /* the sample byte a wrong model would fetch */
+
+    /* (counter, phase, clocks-to-boundary). 2 and 3 are the abort window;
+       1 is the one-clock pre-arm; 4 is outside the window. */
+    static const struct {
+        uint16_t counter;
+        uint8_t phase;
+        uint8_t clocks;
+    } cases[] = {{1u, 0u, 2u}, {2u, 1u, 3u}, {2u, 0u, 4u}, {1u, 1u, 1u}};
+    for (size_t c = 0u; c < sizeof cases / sizeof cases[0]; ++c) {
+        nesturbator *inst = make();
+        CHECK(inst != NULL);
+        if (inst == NULL)
+            continue;
+        CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, image_size), NESTURBATOR_OK);
+        struct nesturbator *nes = (struct nesturbator *)inst;
+        setup_explicit_abort(nes, cases[c].counter, cases[c].phase);
+        nesturbator__apu_write(nes, 0x4015u, 0u);
+        CHECK_EQ_U64(nes->apu.dmc.remaining, 0u);
+        if (cases[c].clocks == 2u || cases[c].clocks == 3u) {
+            CHECK_EQ_U64(nes->apu.dmc.abort_delay, cases[c].clocks);
+            unsigned halt_read = 0u;
+            for (unsigned r = 0u; r < 6u; ++r) {
+                uint64_t before = nes->ticks;
+                uint8_t value = nesturbator__bus_read(nes, 0x8000u);
+                CHECK_EQ_HEX(value, 0xa9u); /* the parked read repeats and resumes */
+                if (nes->ticks - before == 2u * 24u)
+                    halt_read = r + 1u;
+            }
+            /* Exactly one halted read, on the clock the stop named. */
+            CHECK_EQ_U64(halt_read, cases[c].clocks);
+            CHECK_EQ_HEX(nes->apu.dmc.sample_buffer, 0x00u); /* no fetch */
+            CHECK_EQ_U64(nes->apu.dmc.address, 0xc040u);
+        } else if (cases[c].clocks == 1u) {
+            /* One clock before the boundary: the stop pre-arms the ordinary
+               PUT reload instead of arming an abort. */
+            CHECK_EQ_U64(nes->apu.dmc.abort_delay, 0u);
+            CHECK_EQ_U64(nes->apu.dmc.dma_pending, 1u);
+            CHECK_EQ_U64(nes->apu.dmc.dma_halt_phase, 0u);
+            unsigned halt_reads = 0u;
+            for (unsigned r = 0u; r < 6u; ++r) {
+                uint64_t before = nes->ticks;
+                (void)nesturbator__bus_read(nes, 0x8000u);
+                if (nes->ticks - before == 2u * 24u)
+                    halt_reads++;
+            }
+            CHECK_EQ_U64(halt_reads, 0u); /* not an aborted halt */
+            CHECK_EQ_U64(nes->apu.dmc.dma_pending, 0u);
+            CHECK_EQ_HEX(nes->apu.dmc.sample_buffer, 0x5au); /* the reload fetches */
+            CHECK_EQ_U64(nes->apu.dmc.address, 0xc041u);
+        } else {
+            CHECK_EQ_U64(nes->apu.dmc.abort_delay, 0u);
+            for (unsigned r = 0u; r < 6u; ++r) {
+                uint64_t before = nes->ticks;
+                (void)nesturbator__bus_read(nes, 0x8000u);
+                CHECK_EQ_U64(nes->ticks - before, 24u);
+            }
+            CHECK_EQ_HEX(nes->apu.dmc.sample_buffer, 0x00u);
+        }
+        nesturbator_destroy(inst);
+    }
+    free(image);
+}
+
+/* Mechanism control: a write whose own cycle is the abort's halt clock
+   consumes the countdown through the ordinary APU clock; a write earlier in
+   the window only decrements it, so the halt still expires on the later read.
+   The superseded 32-02 rule cleared the countdown on any write, which the
+   earlier-write case now rejects. [HWC.01 rev 23450, Bugs] */
+static void test_dmc_explicit_abort_write_suppression(void)
+{
+    const size_t image_size = 16u + 16384u + 8192u;
+    uint8_t *image = calloc(1u, image_size);
+    CHECK(image != NULL);
+    if (image == NULL)
+        return;
+    make_image(image, image_size);
+
+    for (unsigned on_halt_clock = 0u; on_halt_clock < 2u; ++on_halt_clock) {
+        nesturbator *inst = make();
+        CHECK(inst != NULL);
+        if (inst == NULL)
+            continue;
+        CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, image_size), NESTURBATOR_OK);
+        struct nesturbator *nes = (struct nesturbator *)inst;
+        setup_explicit_abort(nes, 1u, 0u); /* boundary two clocks away */
+        nesturbator__apu_write(nes, 0x4015u, 0u);
+        CHECK_EQ_U64(nes->apu.dmc.abort_delay, 2u);
+        if (on_halt_clock != 0u) {
+            (void)nesturbator__bus_read(nes, 0x8000u);
+            CHECK_EQ_U64(nes->apu.dmc.abort_delay, 1u);
+        }
+        nesturbator__bus_write(nes, 0x0010u, 0x5au);
+        if (on_halt_clock != 0u) {
+            /* The write's own clock consumed the countdown: no abort follows. */
+            CHECK_EQ_U64(nes->apu.dmc.abort_delay, 0u);
+            for (unsigned r = 0u; r < 5u; ++r) {
+                uint64_t before = nes->ticks;
+                (void)nesturbator__bus_read(nes, 0x8000u);
+                CHECK_EQ_U64(nes->ticks - before, 24u);
+            }
+            CHECK_EQ_HEX(nes->apu.dmc.sample_buffer, 0x00u);
+        } else {
+            /* The earlier write only decremented the countdown: the abort
+               still expires on the later read. */
+            CHECK_EQ_U64(nes->apu.dmc.abort_delay, 1u);
+            unsigned halt_read = 0u;
+            for (unsigned r = 0u; r < 5u; ++r) {
+                uint64_t before = nes->ticks;
+                (void)nesturbator__bus_read(nes, 0x8000u);
+                if (nes->ticks - before == 2u * 24u)
+                    halt_read++;
+            }
+            CHECK_EQ_U64(halt_read, 1u);
+            CHECK_EQ_HEX(nes->apu.dmc.sample_buffer, 0x00u);
+        }
+        nesturbator_destroy(inst);
+    }
+    free(image);
+}
+
+/* Implicit DMA abort mechanism control. A non-looping one-byte sample's final
+   fetch empties the remaining count and leaves the same one-shot halt; the
+   abort fetches no phantom second byte and keeps the DMC IRQ. A looping sample
+   reloads instead. This injects counter/bits/buffer/pending directly, so it is
+   a mechanism control only; the real-scheduler qualification oracle is the
+   CPU-executed implicit sweep in tests/cpu/dma_abort_sweep.h.
+   [HWC.01 rev 23450, Bugs; HWC.19] */
+static void test_dmc_implicit_abort_window(void)
+{
+    const size_t image_size = 16u + 16384u + 8192u;
+    uint8_t *image = calloc(1u, image_size);
+    CHECK(image != NULL);
+    if (image == NULL)
+        return;
+    make_image(image, image_size);
+    image[16u + 0x40u] = 0x5au;
+
+    for (unsigned looping = 0u; looping < 2u; ++looping) {
+        nesturbator *inst = make();
+        CHECK(inst != NULL);
+        if (inst == NULL)
+            continue;
+        CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, image_size), NESTURBATOR_OK);
+        struct nesturbator *nes = (struct nesturbator *)inst;
+        nes->apu.dmc.reg[0] = (uint8_t)(0x80u | (looping != 0u ? 0x40u : 0u));
+        nes->apu.dmc.reg[2] = 1u;
+        nes->apu.dmc.reg[3] = 0u;
+        nes->apu.dmc.address = 0xc040u;
+        nes->apu.dmc.remaining = 1u;
+        nes->apu.dmc.bits = 0u;
+        nes->apu.dmc.buffer_empty = 1u;
+        nes->apu.dmc.dma_pending = 1u;
+        nes->apu.dmc.dma_halt_phase = 1u; /* GET */
+        nes->apu.dmc.enable_delay = 0u;
+        nes->apu.dmc.abort_delay = 0u;
+        nes->apu.dmc.counter = 3u;
+        nes->apu.dmc.timer = 100u;
+        nes->apu.pulse_clock_phase = 0u;
+        nes->bus.apu_get_put_phase = 0u; /* the next cycle is GET */
+        uint64_t before = nes->ticks;
+        (void)nesturbator__bus_read(nes, 0x8000u);
+        CHECK_EQ_U64(nes->ticks - before, 4u * 24u); /* GET halt and resumed read */
+        CHECK_EQ_HEX(nes->apu.dmc.sample_buffer, 0x5au);
+        if (looping != 0u) {
+            /* A real reload: the loop restarts the address and length, no
+               aborted halt is armed, and the DMC IRQ is not raised. */
+            CHECK_EQ_U64(nes->apu.dmc.remaining, 1u);
+            CHECK_EQ_U64(nes->apu.dmc.address, 0xc040u);
+            CHECK_EQ_U64(nes->apu.dmc.abort_delay, 0u);
+            CHECK_EQ_U64(nes->apu.dmc.irq, 0u);
+            unsigned second_fetch = 0u;
+            for (unsigned r = 0u; r < 8u; ++r) {
+                before = nes->ticks;
+                (void)nesturbator__bus_read(nes, 0x8000u);
+                if (nes->ticks - before >= 4u * 24u)
+                    second_fetch = 1u;
+            }
+            CHECK_EQ_U64(second_fetch, 1u);
+        } else {
+            /* The final fetch raises the DMC IRQ and leaves the one-shot halt
+               due in the documented two- or three-clock window. One extra
+               cycle follows, with no second sample byte. */
+            CHECK_EQ_U64(nes->apu.dmc.irq, 1u);
+            CHECK_EQ_U64(nes->cpu.irq_line, 1u);
+            CHECK(nes->apu.dmc.abort_delay == 2u || nes->apu.dmc.abort_delay == 3u);
+            unsigned halted = 0u;
+            for (unsigned r = 0u; r < 6u; ++r) {
+                before = nes->ticks;
+                (void)nesturbator__bus_read(nes, 0x8000u);
+                if (nes->ticks - before == 2u * 24u)
+                    halted++;
+                else
+                    CHECK_EQ_U64(nes->ticks - before, 24u);
+            }
+            CHECK_EQ_U64(halted, 1u);                        /* exactly one aborted halt */
+            CHECK_EQ_HEX(nes->apu.dmc.sample_buffer, 0x5au); /* no second fetch */
+            CHECK_EQ_U64(nes->apu.dmc.address, 0xc041u);
+            CHECK_EQ_U64(nes->apu.dmc.remaining, 0u);
+            CHECK_EQ_U64(nes->apu.dmc.irq, 1u);
+        }
+        nesturbator_destroy(inst);
+    }
+    free(image);
 }
 
 int main(void)
@@ -603,7 +939,11 @@ int main(void)
     test_dmc_enable_waits_full_write_delay();
     test_dmc_load_halts_on_get_cycle();
     test_dmc_halt_retries_after_cpu_writes();
+    test_dmc_landing_on_write_real_request_paths();
     test_dmc_restart_preserves_full_sample_buffer();
+    test_dmc_explicit_abort_window();
+    test_dmc_explicit_abort_write_suppression();
+    test_dmc_implicit_abort_window();
     test_frame_counter_modes_and_irq_sources();
     test_get_put_delays();
     test_frame_irq_cpu_entry();

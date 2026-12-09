@@ -1,19 +1,29 @@
 # v11 handoff: MMC2 mainline compatibility port
 
-**Status:** Plans 30-01 and 30-02 are complete. The first two Plan 30-03
-full-workflow attempts failed and remain preserved. The owner-authorized third
-local attempt passed all 702 CTest entries, the AccuracyCoin campaign and
-activation, and package generation on commit `48f6f05`; its one-run
-authorization is spent. Exact-head hosted CI then found compiler/format
-diagnostics, followed by a no-float scanner false positive on “NES 2.0” in
-comments. Reviewed commits `6e28aa2` and `89319af` fix those issues; the current
-source binding, preflight, 24-test focused set, no-float scan and clang-format
-check pass. PR #73 remains on prior head `f79c44c`, whose two no-float jobs
-failed while other CI and Nightly jobs were still running. Push `89319af` after
-those jobs settle and require green checks on the new exact head. Merge and
-release delivery remain.
+**Status:** v11 is delivered and the owner approved closing it with the known
+metadata warning and four older audit-open artifacts carried as deferred debt.
+The full workflow passed all 702
+CTest entries, AccuracyCoin campaign and activation, and package generation on
+PR-head source `b1dfcd347aaa8fbbdb8d88f77b30d9249777ecf4` in 430.780 seconds.
+The 57-input fingerprint matched before and after. PR #73 was squash-merged as
+`73f686fd80f231e6cf03c03bfa29068401219ab3`; required main CI and Nightly passed
+on that exact commit. Release PR #74 passed CI and was squash-merged as
+`bf9aacb3244ea40b2c2afb62651ef063c7452c1f`. Tag `v0.1.14` points to that
+commit. The release workflow, exact tagged-commit CI and publication passed;
+all 18 archives and SHA256SUMS were downloaded and independently verified.
+Phase verification passed, and GSD's audit-close writer acknowledged the older
+debug record and three proposed testing TODOs without changing their source
+statuses. The v11 archive and current state have been reconciled into the
+original `~/projects/nesturbator` checkout. The archived branch history remains
+available locally; no separate planning PR was needed for the already-published
+release.
 
-## Local acceptance passed; delivery remains
+The original checkout remains on its Phase 28 branch. The v10 recovery snapshot
+and v11 closeout records are present there, while unrelated dirty planning and
+evidence files and the pre-existing Phase 28 candidate worktrees remain
+preserved. No emulation source or test files were changed during reconciliation.
+
+## Local acceptance and delivery passed
 
 The corrected compatibility checks passed the expanded 24-test focused gate.
 The final source-bound preflight and independent plan/preflight review passed.
@@ -22,18 +32,23 @@ The third workflow ran once at candidate
 the 1500-second cap, and generated the library, runner and libretro archives.
 Those packages remain bound to that source and are not final provenance for
 the follow-on. Logs, fingerprint evidence and package hashes are in the [30-03
-checkpoint](phases/30-mmc2-mainline-compatibility-and-delivery/30-03-SUMMARY.md).
+checkpoint](milestones/v11-phases/30-mmc2-mainline-compatibility-and-delivery/30-03-SUMMARY.md).
 
-Push `89319af` to the existing PR #73 after the older head's jobs finish, and
-require all configured CI platform jobs and triggered Nightly checks to pass on
-its exact head. Provider PR #68 remains separate, open and unmergeable; do not
-modify it. Do not start another local full workflow under the spent one-run
-authorization. Revalidate live `main`, then complete resulting-main and
-release-source evidence before asking the owner to approve merge or publication.
+PR #73 and PR #74 are merged, and v0.1.14 is published. Provider PR #68
+remains separate and unchanged. The four local full-workflow outcomes are
+terminal; no additional local full workflow is authorized or needed. The
+published libretro `.info` description does not mention MMC2; track that as a
+non-blocking metadata follow-up rather than reopening this release.
 
-**Next actor:** Orchestrator. No checkout switch or new clone is needed.
+The audit found no blockers and one non-blocking `.info` metadata omission.
+The closeout scan also found one old debug record and three proposed testing
+TODOs outside this workstream. The owner chose to carry them and close v11; see
+the [deferred-items table](STATE.md#deferred-items). The v11 archive is now in
+the original checkout; no MMC2 planning overlap remains. No emulation source or
+test files were changed during reconciliation, and no new clone or worktree was
+created.
 
-Detailed run and targeted-fix evidence is in the [30-03 checkpoint](phases/30-mmc2-mainline-compatibility-and-delivery/30-03-SUMMARY.md).
+Detailed run and targeted-fix evidence is in the [30-03 checkpoint](milestones/v11-phases/30-mmc2-mainline-compatibility-and-delivery/30-03-SUMMARY.md).
 
 ## Why this milestone exists
 
@@ -120,5 +135,5 @@ and ownership are in the [integration context](../../../docs/coordination/milest
 
 The milestone roadmap, requirements, product-roadmap review and durable
 verification/discussion preferences are already recorded in the selected
-workstream and project planning documents. See [v11 requirements](REQUIREMENTS.md)
-and [Phase 30 roadmap](ROADMAP.md).
+workstream and project planning documents. See [archived v11 requirements](milestones/v11-REQUIREMENTS.md)
+and [archived Phase 30 roadmap](milestones/v11-ROADMAP.md).

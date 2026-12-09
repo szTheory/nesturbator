@@ -54,7 +54,22 @@ extern "C" {
 #define NESTURBATOR_ABI_VERSION 1
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
-   the same inputs. Revision 10 adds the bounded NTSC MMC2 profile. Revision 9
+   the same inputs. Revision 16 re-derives the DMC reader-stop window from the
+   continuous-silent-cycle output unit: a stop one CPU clock before the reload
+   boundary pre-arms the ordinary four-cycle PUT reload instead of cancelling
+   it, and only a write whose own cycle is the abort's halt clock suppresses
+   the two-or-three-clock aborted halt. Revision 15 drives the OAM DMA arbiter's source and
+   destination slots from the global APU get/put phase. It removes the
+   locally started OAM alternation and the tick-parity alignment, so a DMC
+   request that lands during the transfer no longer shifts the transfer by a
+   half cycle; the one-cycle OAM halt, the DMC-get-steals-an-OAM-get rule and
+   the realigning idle put are unchanged (HWC.01 rev 23450).
+   Revision 11 corrects DMC DMA during OAM DMA: a DMC memory
+   get takes an OAM get slot and OAM spends the following put aligning, so an
+   interior overlap costs two cycles, or one or three when the request lands
+   on the last OAM accesses, instead of a full independent steal. Every OAM
+   byte is still read and written once and in order (HWC.01 rev 23450).
+   Revision 10 adds the bounded NTSC MMC2 profile. Revision 9
    retains an accepted IRQ at the instruction's
    hardware poll point, using the old I flag for CLI, SEI and PLP. Branches
    preserve their first poll across later cycles and add the page-cross poll;
@@ -75,11 +90,29 @@ extern "C" {
    Revision 7 clears OAMADDR on dots 257-320 while rendering and
    starts sprite evaluation at OAMADDR, with the sprite found on the dot-66 read
    acting as sprite 0, which changes the frames of programs that leave OAMADDR
-   nonzero while rendering. Revision 6 is the PPUCTRL NMI edge: a $2000 write raises
-   an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a
-   game that rewrites $2000 inside its NMI handler no longer re-enters NMI.
-   Revision 5 was the PPU fetch pipeline. */
-#define NESTURBATOR_BEHAVIOUR_REVISION 10
+   nonzero while rendering. Revision 14 restores the DMC output unit's
+   continuous silent eight-bit cycles: silence gates the DAC, not the bit
+   counter, so an empty sample buffer no longer shifts the reload boundary. A
+   byte fetched by a DMC memory get is not visible to the immediately
+   following output edge; it feeds the next byte cycle. A non-looping last byte
+   fetched by the standalone or OAM-overlap get then schedules the same
+   one-shot aborted halt an explicit stop does, fetches no phantom second byte
+   and keeps the DMC IRQ, while the early-G ordering keeps a freshly fetched
+   byte out of the immediately following output edge so the pinned Loop3
+   offsets 8/9 stay 0. Revision 13 adds the
+   DMC sample-fetch split address
+   decode: the APU register select takes address bits 4-0 from the DMA fetch
+   address and bits 15-5 from the parked CPU address, so a fetch ending $15-$17
+   hits $4015-$4017 while the CPU is parked in $4000-$401F. Reading $4015
+   clears the frame IRQ without driving the external bus; $4016/$4017 clock one
+   controller and merge the fetched byte's D5-D7 into the open bus. Revision 12
+   adds the DMC one-shot aborted halt: a stop two or three CPU clocks before the
+   reload boundary leaves one halted read with no sample fetch, and only a write
+   whose own cycle is the halt clock suppresses it. Revision 6 is the PPUCTRL NMI edge: a $2000
+   write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
+   that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
+   pipeline. */
+#define NESTURBATOR_BEHAVIOUR_REVISION 16
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with
@@ -89,7 +122,11 @@ extern "C" {
    same commit. Version 3 records the CPU's sampled NMI-line, captured-request and instruction-poll
    histories, retained close-edge IRQ level, accepted IRQ history, and the CPU entry origin,
    next unperformed bus action, selected vector pair and partial vector-low byte. Version 4 adds
-   MMC2's eight bounded selector, mirror and latch bytes. Formats 1 through 3 are refused with
+   MMC2's eight bounded selector, mirror and latch bytes. Version 5 adds the DMC's one-shot
+   aborted-halt countdown: 0 inactive, or 1 through 3 future CPU clocks until a single halted read
+   with no sample fetch. Version 6 adds the DMC output unit's latched silence meaning for the
+   current eight-bit cycle, so a save taken mid-byte resumes the same audible or silent action.
+   Formats 1 through 5 are refused with
    NESTURBATOR_ERR_STATE_FORMAT. Completed interrupt-entry actions form internal load cutpoints;
    ordinary instruction and frame execution drains a restored entry before returning to the next
    instruction boundary. Public frame calls remain synchronous and do not expose a mid-entry stop.
@@ -98,7 +135,7 @@ extern "C" {
    saved bytes. A fix that changes only emulated output raises NESTURBATOR_BEHAVIOUR_REVISION
    instead, which a state records but a load does not enforce. Raising it is not a breaking change
    to the C interface and leaves NESTURBATOR_ABI_VERSION as it is. */
-#define NESTURBATOR_STATE_FORMAT_VERSION 4
+#define NESTURBATOR_STATE_FORMAT_VERSION 6
 
 /* Result of a call. Values are fixed and only appended. */
 enum nesturbator_status {
