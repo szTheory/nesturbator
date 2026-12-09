@@ -4803,7 +4803,7 @@ function(pr_synthetic_fixture out_json)
   pr_json_set("${json}" inputs.rom_sha256 "\"${DABG_ROM_SHA256}\"" json)
   pr_add_rights_contract("${json}" json)
   pr_json_set("${json}" compatibility.abi 1 json)
-  pr_json_set("${json}" compatibility.behaviour_revision 17 json)
+  pr_json_set("${json}" compatibility.behaviour_revision 16 json)
   pr_json_set("${json}" compatibility.state_format 6 json)
   string(JSON json SET "${json}" linked_ci "{}")
   pr_synthetic_run_record(candidate "CI" ".github/workflows/ci.yml" "pull_request"
@@ -5268,7 +5268,7 @@ function(pr_receipt_controls work)
     "9.8.7" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
     "${DABG_ROM_SHA256}"
-    1 17 6 "${candidate_sha}" FALSE error)
+    1 16 6 "${candidate_sha}" FALSE error)
   if(error)
     message(FATAL_ERROR "synthetic structural fixture failed: ${error}")
   endif()
@@ -5370,7 +5370,7 @@ function(pr_receipt_controls work)
       "9.8.7" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
       "${DABG_ROM_SHA256}"
-      1 17 6 "${candidate_sha}" FALSE actual_error)
+      1 16 6 "${candidate_sha}" FALSE actual_error)
     if(NOT actual_error MATCHES "^${expected_reason}:")
       message(FATAL_ERROR "${name} control reached '${actual_error}', expected ${expected_reason}")
     endif()
@@ -5406,7 +5406,7 @@ function(pr_receipt_controls work)
     pr_validate_structure("${missing_field}" "v9.8.7" "0123456789012345678901234567890123456789"
       "9.8.7" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
-      "${DABG_ROM_SHA256}" 1 17 6 "${candidate_sha}" FALSE missing_field_error)
+      "${DABG_ROM_SHA256}" 1 16 6 "${candidate_sha}" FALSE missing_field_error)
     if(NOT missing_field_error MATCHES "^${expected_reason}:")
       message(FATAL_ERROR
         "absent ${path_text} control reached '${missing_field_error}', expected ${expected_reason}")
@@ -5425,7 +5425,7 @@ function(pr_receipt_controls work)
       "9.8.7" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
       "${DABG_ROM_SHA256}"
-      1 17 6 "${candidate_sha}" FALSE actual_error)
+      1 16 6 "${candidate_sha}" FALSE actual_error)
     if(NOT actual_error MATCHES "^collection-type:.*JSON ARRAY.*OBJECT")
       message(FATAL_ERROR "${label} numeric-key object control reached '${actual_error}', expected a collection type rejection")
     endif()
@@ -5443,7 +5443,7 @@ function(pr_receipt_controls work)
       "9.8.7" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
       "${DABG_ROM_SHA256}"
-      1 17 6 "${candidate_sha}" FALSE actual_error)
+      1 16 6 "${candidate_sha}" FALSE actual_error)
     if(NOT actual_error MATCHES "^collection-element-type:")
       message(FATAL_ERROR "${label} wrong element control reached '${actual_error}', expected a collection element type rejection")
     endif()
@@ -5452,7 +5452,7 @@ function(pr_receipt_controls work)
     "9.8.7" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
     "${DABG_ROM_SHA256}"
-    1 17 6 "${candidate_sha}" TRUE verified_error)
+    1 16 6 "${candidate_sha}" TRUE verified_error)
   if(NOT verified_error MATCHES "^synthetic-fixture:")
     message(FATAL_ERROR "synthetic fixture was mistaken for live attestation evidence: ${verified_error}")
   endif()
@@ -5483,7 +5483,7 @@ function(pr_receipt_controls work)
     "9.8.7" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
     "${DABG_ROM_SHA256}"
-    1 17 6 "${candidate_sha}" TRUE verified_live_error)
+    1 16 6 "${candidate_sha}" TRUE verified_live_error)
   if(verified_live_error)
     message(FATAL_ERROR "complete verified fixture failed: ${verified_live_error}")
   endif()
@@ -5502,7 +5502,7 @@ function(pr_receipt_controls work)
     "9.8.7" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
     "${DABG_ROM_SHA256}"
-    1 17 6 "${candidate_sha}" TRUE split_identity_error)
+    1 16 6 "${candidate_sha}" TRUE split_identity_error)
   if(split_identity_error)
     message(FATAL_ERROR
       "separate implementation-main and Release/push source identities were rejected: ${split_identity_error}")
@@ -5538,7 +5538,7 @@ function(pr_receipt_controls work)
   pr_validate_structure("${reordered_fixture}" "v9.8.7" "0123456789012345678901234567890123456789"
     "9.8.7" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
-    "${DABG_ROM_SHA256}" 1 17 6 "${candidate_sha}" TRUE reordered_checksum_error)
+    "${DABG_ROM_SHA256}" 1 16 6 "${candidate_sha}" TRUE reordered_checksum_error)
   if(reordered_checksum_error)
     message(FATAL_ERROR "reordered distinct checksum control failed: ${reordered_checksum_error}")
   endif()
@@ -5552,7 +5552,7 @@ function(pr_receipt_controls work)
   pr_validate_structure("${swapped_fixture}" "v9.8.7" "0123456789012345678901234567890123456789"
     "9.8.7" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
-    "${DABG_ROM_SHA256}" 1 17 6 "${candidate_sha}" TRUE swapped_checksum_error)
+    "${DABG_ROM_SHA256}" 1 16 6 "${candidate_sha}" TRUE swapped_checksum_error)
   if(NOT swapped_checksum_error MATCHES "^checksum-disagreement:")
     message(FATAL_ERROR "swapped distinct checksum control reached '${swapped_checksum_error}'")
   endif()
@@ -5571,7 +5571,7 @@ function(pr_receipt_controls work)
   pr_validate_structure("${separated_fixture}" "v9.8.7" "0123456789012345678901234567890123456789"
     "9.8.7" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
-    "${DABG_ROM_SHA256}" 1 17 6 "${candidate_sha}" FALSE separated_checksum_error)
+    "${DABG_ROM_SHA256}" 1 16 6 "${candidate_sha}" FALSE separated_checksum_error)
   if(NOT separated_checksum_error MATCHES "^checksum-missing:")
     message(FATAL_ERROR "separator and duplicate checksum control reached '${separated_checksum_error}'")
   endif()
@@ -5586,7 +5586,7 @@ function(pr_receipt_controls work)
     "9.8.7" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
     "${DABG_ROM_SHA256}"
-    1 17 6 "${candidate_sha}" TRUE mismatched_ci_error)
+    1 16 6 "${candidate_sha}" TRUE mismatched_ci_error)
   if(NOT mismatched_ci_error MATCHES "^run-identity-mismatch:")
     message(FATAL_ERROR "main CI source identity control reached '${mismatched_ci_error}', expected run-identity-mismatch")
   endif()
@@ -5595,7 +5595,7 @@ function(pr_receipt_controls work)
     "9.8.7" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
     "${DABG_ROM_SHA256}"
-    1 17 6 "${candidate_sha}" FALSE absent_error)
+    1 16 6 "${candidate_sha}" FALSE absent_error)
   if(NOT absent_error MATCHES "^receipt-missing:")
     message(FATAL_ERROR "absent receipt control reached the wrong reason: ${absent_error}")
   endif()

@@ -27,7 +27,7 @@ comparison still see overflow clear. This is
 not full game compatibility: cartridges load through a per-board mapper
 interface (page tables, a four-entry nametable map, a CPU-cycle-stamped write
 hook, a mapper IRQ ORed with the APU's, and PPU A12 edges reported to the
-board), with NROM, MMC1, UxROM, CNROM, MMC3, AxROM and the bounded MMC2 profile. The behaviour revision is 10: MMC2 adds a watched pattern read that returns the selected byte before switching its CHR latch. Revision 9 retains accepted IRQs at the instruction poll; revision 8 captures rising edges on the derived PPU NMI line, and instruction-specific poll cycles decide when a captured request is serviced. A captured request survives later line deassertion. `$2002` samples bit 7 at M2 rise and the remaining status bits at M2 fall. Revision 7 clears OAMADDR during sprite tile loading
+board), with NROM, MMC1, UxROM, CNROM, MMC3, AxROM and the bounded MMC2 profile. The behaviour revision is 16: the DMC reader stop one CPU clock before the reload boundary pre-arms the ordinary four-cycle PUT reload instead of cancelling it, and only a write whose own cycle is the abort's halt clock suppresses the two-or-three-clock aborted halt. Revision 15: the OAM DMA arbiter takes its source and destination slots from the global APU get/put phase, removing a locally started alternation and a tick-parity alignment that could shift a transfer by a half cycle. Revision 14 makes the DMC output unit clock continuous silent eight-bit cycles when the sample buffer is empty, so silence gates the DAC and not the bit counter, and a byte fetched by a DMC memory get is not visible to the immediately following output edge; a non-looping last byte then takes the same one-shot aborted halt as an explicit stop, fetches no phantom second byte and keeps the DMC IRQ, with the early-G ordering keeping the pinned Loop3 offsets 8/9 at 0. Revision 13 makes a DMC sample fetch use the split register decode, so a fetch ending `$15`-`$17` hits `$4015`-`$4017` while the CPU is parked in `$4000`-`$401F`. Reading `$4015` clears the frame IRQ without driving the external bus; `$4016`/`$4017` clock one controller and merge the fetched byte's D5-D7 into the open bus. Revision 12 adds the DMC reader stop two or three CPU clocks before the reload boundary, leaving one halted read with no sample fetch that a CPU write suppresses. Revision 11 makes DMC DMA during OAM DMA take an OAM get slot and cost two cycles in the interior (one or three at the end) instead of a full independent steal, while every OAM byte still transfers once and in order. Revision 10 adds a watched MMC2 pattern read that returns the selected byte before switching its CHR latch. Revision 9 retains accepted IRQs at the instruction poll; revision 8 captures rising edges on the derived PPU NMI line, and instruction-specific poll cycles decide when a captured request is serviced. A captured request survives later line deassertion. `$2002` samples bit 7 at M2 rise and the remaining status bits at M2 fall. Revision 7 clears OAMADDR during sprite tile loading
 (dots 257-320 while rendering) and sprite evaluation starts at OAMADDR, so the first sprite
 evaluated acts as sprite 0 wherever it sits in OAM; this changes the frames of programs that
 leave OAMADDR nonzero while rendering. Revision 6's PPUCTRL NMI edge
@@ -303,9 +303,35 @@ branch polls, then enters the IRQ vector with the normal seven-cycle stack
 sequence (HWC.02).
 Writes to `$4017` take effect after the parity-dependent three or four CPU
 cycles. DMC sample fetches halt CPU reads at the bus seam, repeat the parked
-read, and preserve the independent IRQ source. A write that blocks a halt
-attempt makes it retry on the next CPU cycle, including the opposite GET/PUT
-phase; sample data still arrives on GET before the parked CPU read resumes.
+read, and preserve the independent IRQ source. RDY halts only a read, so a
+write that blocks a halt attempt retries on the next CPU cycle, including the
+opposite GET/PUT phase, and up to three consecutive writes delay it the same
+way. A load halts on GET in three DMA cycles and a reload halts on PUT in four,
+spending a wrong-phase alignment cycle; sample data still arrives on GET before
+the parked CPU read resumes. Inside an OAM DMA the DMC halt, dummy and
+alignment cycles overlap OAM's own bus cycles and only the DMC memory get
+takes a slot; OAM then idles the following put to realign. That costs two
+cycles in the interior, or one or three when the request lands on the last OAM
+accesses, and all 256 OAM bytes still transfer once and in order (HWC.01
+rev 23450).
+The output unit clocks an eight-bit cycle even when the sample buffer is
+empty: silence gates the DAC and leaves the bit counter running, so the
+reload boundary does not move. A byte fetched by a DMC memory get is not
+visible to the immediately following output edge; it stays buffered for the
+next byte cycle (inferred early-G ordering, HWC.19).
+A reader stop two or three CPU clocks before the output boundary that would
+arm the reload leaves one aborted halt: the CPU repeats its parked read for a
+single cycle and no sample byte is fetched. A stop one clock before the
+boundary does not cancel the ordinary refill; the disable pre-arms the normal
+four-cycle PUT reload. A stop earlier than that abort window leaves no halt,
+and a stop at or after the boundary lets the ordinary transfer proceed. A
+write suppresses the aborted halt only when its own cycle is the halt clock; a
+write earlier in the window leaves the countdown to expire on the later read.
+A non-looping last byte reaches the same window when its
+final fetch empties the remaining count; a looping sample reloads normally.
+An already armed request still finishes after a disable, so a zero remaining
+count is not treated as proof that no request was outstanding (HWC.01
+rev 23450, "Bugs"; HWC.19).
 These timing rules follow
 NES-HARDWARE-CPU-APU sections 2 and 4 (HWC.01, HWC.23) and are exercised by
 `core.apu` and the six AccuracyCoin page-14 results. The nonlinear pulse and TND
@@ -398,9 +424,16 @@ background, and the priority bit selects which opaque layer appears in front.
 `$2001` grayscale and emphasis remain in the native pixel value; host palette
 conversion is separate and does not affect frame hashes.
 Writing a page number to `$4014` queues an OAM DMA; the next CPU read is halted
-while 256 bytes transfer through the CPU bus into OAM. The transfer wraps from
-the current `$2003` address and stalls the CPU for 513 or 514 cycles according
-to cycle parity. The PPU keeps advancing during the transfer.
+while 256 bytes transfer through the CPU bus into OAM. The transfer begins with
+one halt cycle; every later cycle takes the slot the global APU GET/PUT phase
+names, so a source byte is read on GET and the latched byte is written on PUT.
+It wraps from the current `$2003` address and stalls the CPU for 513 or 514
+cycles according to that phase. A DMC request arriving during the transfer runs
+alongside it: its halt and dummy cycles ride OAM's own bus cycles, its memory
+get displaces one OAM get, and OAM aligns on the following put, so the stall
+grows by two cycles (one or three at the end). The arbiter keeps no local
+alternation, so a half-cycle offset cannot shift the transfer. The PPU keeps
+advancing during the transfer.
 
 The public `nesturbator_set_input` API accepts a size-tagged pair of standard
 controller button masks. Port 0 is `$4016`; port 1 is `$4017`. Each port shifts
@@ -1368,7 +1401,12 @@ valid for the same format version, ROM and board, and it is byte-identical on
 every platform. The library does no file I/O and never allocates for a state;
 the host owns the buffer and decides where states live.
 
-The current state format is 4 and the behavior revision is 10. Format 4 adds
+The current state format is 6 and the behavior revision is 17. Format 6 adds
+the DMC output unit's latched silence meaning for the current eight-bit cycle,
+so a save taken mid-byte resumes the same audible or silent action. Format 5
+adds the DMC's one-shot aborted-halt countdown: 0 inactive, or 1 through 3
+future CPU clocks until a single halted read with no sample fetch. Format 4
+adds
 MMC2's eight bounded bank, mirroring and latch bytes. The format also stores
 the sampled NMI line, captured request, last instruction poll, retained
 close-edge IRQ level and accepted IRQ decision independently of the live IRQ
@@ -2482,8 +2520,8 @@ The current source binding preserves the historical AccuracyCoin identity
 d4802809ff41 as explicitly dirty and checks its pinned historical input map
 separately from current checker bytes. The reconstructed map does not
 independently authenticate that dirty tree, and neither identity proves
-hardware behavior. The current profile is ABI 1, behavior revision 10, state
-format 4 and ordinary-loader NTSC only. Local acceptance, the actual
+hardware behavior. The current profile is ABI 1, behavior revision 16, state
+format 6 and ordinary-loader NTSC only. Local acceptance, the actual
 AccuracyCoin campaign and package publication remain pending; no release is
 claimed by this maintenance change.
 

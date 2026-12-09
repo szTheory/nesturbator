@@ -1,0 +1,429 @@
+cmake_minimum_required(VERSION 3.25)
+
+# Standalone closed controls for the separate AccuracyCoin candidate validator.
+# These synthesize report/metadata text only and reach the production
+# validation functions. They never copy ROM bytes, use the network, or run a
+# campaign.
+
+foreach(required IN ITEMS SOURCE_DIR WORK)
+  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
+    message(FATAL_ERROR "AccuracyCoin candidate controls need ${required}")
+  endif()
+endforeach()
+get_filename_component(SOURCE_DIR "${SOURCE_DIR}" ABSOLUTE)
+get_filename_component(WORK "${WORK}" ABSOLUTE)
+include("${SOURCE_DIR}/tests/cmake/accuracycoin_candidate.cmake")
+file(REMOVE_RECURSE "${WORK}")
+file(MAKE_DIRECTORY "${WORK}")
+
+set(identity "0123456789abcdef0123456789abcdef01234567")
+set(prefix "0123456789ab")
+set(build_hash "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+set(build_count "57")
+set(other_hash "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+set(third_hash "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
+set(zeros_hash "0000000000000000000000000000000000000000000000000000000000000000")
+
+# ---------------------------------------------------------------------------
+# History authentication: positive and per-artifact rejection controls.
+# ---------------------------------------------------------------------------
+accuracycoin_candidate_authenticate_history("${SOURCE_DIR}" history_error)
+if(history_error)
+  message(FATAL_ERROR "valid historical evidence was rejected: ${history_error}")
+endif()
+
+set(history_fixture "${WORK}/history-fixture")
+file(REMOVE_RECURSE "${history_fixture}")
+foreach(entry IN LISTS ACCURACYCOIN_IMMUTABLE_ARTIFACTS)
+  string(REPLACE "|" ";" parts "${entry}")
+  list(GET parts 0 relative_path)
+  get_filename_component(parent "${history_fixture}/${relative_path}" DIRECTORY)
+  file(MAKE_DIRECTORY "${parent}")
+  configure_file("${SOURCE_DIR}/${relative_path}" "${history_fixture}/${relative_path}" COPYONLY)
+endforeach()
+accuracycoin_candidate_authenticate_history("${history_fixture}" fixture_error)
+if(fixture_error)
+  message(FATAL_ERROR "copied historical fixture was rejected: ${fixture_error}")
+endif()
+
+function(history_expect_rejection label expected_pattern)
+  accuracycoin_candidate_authenticate_history("${history_fixture}" rejection)
+  if(rejection STREQUAL "" OR NOT rejection MATCHES "${expected_pattern}")
+    message(FATAL_ERROR "${label}: unexpected historical verdict '${rejection}'")
+  endif()
+endfunction()
+
+foreach(relative_path IN ITEMS
+    tests/accuracy/input-binding-v1.json
+    tests/accuracy/baseline-metadata.txt
+    tests/accuracy/scoreboard.txt
+    tests/accuracy/migration.tsv
+    tests/accuracy/old-673ef-scoreboard.txt
+    tests/accuracy/old-673ef-metadata.txt
+    tests/cmake/accuracycoin_activation.cmake
+    tests/cmake/accuracycoin_input_fingerprint.cmake
+    tests/roms/manifest.txt)
+  file(APPEND "${history_fixture}/${relative_path}" "\n")
+  history_expect_rejection("altered ${relative_path}" "immutable historical artifact bytes changed")
+  configure_file("${SOURCE_DIR}/${relative_path}" "${history_fixture}/${relative_path}" COPYONLY)
+endforeach()
+
+# Binding-internal controls: these reach the fixed historical claims without
+# pretending the live source equals history.
+file(READ "${SOURCE_DIR}/tests/accuracy/input-binding-v1.json" original_binding)
+
+function(binding_expect_rejection label binding_text expected_pattern)
+  accuracycoin_candidate_check_binding("${binding_text}" "${SOURCE_DIR}" rejection)
+  if(rejection STREQUAL "" OR NOT rejection MATCHES "${expected_pattern}")
+    message(FATAL_ERROR "${label}: unexpected binding verdict '${rejection}'")
+  endif()
+endfunction()
+
+string(REGEX REPLACE "\"schema_version\"[ \t\r\n]*:[ \t\r\n]*1"
+  "\"schema_version\":1,\"schema_version\":1" duplicate_binding "${original_binding}")
+if(duplicate_binding STREQUAL original_binding)
+  message(FATAL_ERROR "duplicate binding field control did not alter its fixture")
+endif()
+binding_expect_rejection("duplicate binding field" "${duplicate_binding}" "binding")
+
+string(JSON missing_binding REMOVE "${original_binding}" historical_input_count)
+binding_expect_rejection("missing binding field" "${missing_binding}" "missing or unknown fields")
+
+string(JSON unknown_binding SET "${original_binding}" caller_exemptions "[\"src/instance.c\"]")
+binding_expect_rejection("unknown binding field" "${unknown_binding}" "missing or unknown fields")
+
+string(REPLACE "\"schema_version\":" "\"\\u0073chema_version\":1,\"schema_version\":"
+  escaped_binding "${original_binding}")
+if(escaped_binding STREQUAL original_binding)
+  message(FATAL_ERROR "escaped member control did not alter its fixture")
+endif()
+binding_expect_rejection("escaped binding member" "${escaped_binding}" "member names must not contain escapes")
+
+string(JSON reordered_binding SET "${original_binding}" allowed_registration_names 0 "\"provider.profile\"")
+binding_expect_rejection("reordered registrations" "${reordered_binding}" "registration names differ")
+
+string(JSON short_binding REMOVE "${original_binding}" allowed_registration_names 5)
+binding_expect_rejection("short registration array" "${short_binding}" "exact six-entry array")
+
+string(JSON missing_hash_binding REMOVE "${original_binding}" current_input_hashes "src/mapper_mmc2.c")
+binding_expect_rejection("missing current hash" "${missing_hash_binding}" "exact seven reviewed paths")
+
+string(JSON malformed_hash_binding SET "${original_binding}" current_input_hashes "src/mapper_mmc2.c" "\"bad\"")
+binding_expect_rejection("malformed current hash" "${malformed_hash_binding}" "malformed")
+
+string(REPLACE "tests/CMakeLists.txt\\tc656956571e96aedbb75ffec6fa47a1035faa5a45767734f1c89888919ab06e7"
+  "tests/CMakeLists.txt\\tc656956571e96aedbb75ffec6fa47a1035faa5a45767734f1c89888919ab06e7\\ntests/extra.c\\t${zeros_hash}"
+  extra_closure_binding "${original_binding}")
+if(extra_closure_binding STREQUAL original_binding)
+  message(FATAL_ERROR "source closure control did not alter its fixture")
+endif()
+binding_expect_rejection("source closure extra row" "${extra_closure_binding}"
+  "historical manifest differs from its pinned 56-input identity")
+
+# ---------------------------------------------------------------------------
+# Fresh report/metadata controls.
+# ---------------------------------------------------------------------------
+accuracycoin_candidate_parse_scoreboard("${SOURCE_DIR}/tests/accuracy/scoreboard.txt"
+  base_keys base_rows base_error)
+if(base_error)
+  message(FATAL_ERROR "cannot read the canonical scoreboard for controls: ${base_error}")
+endif()
+string(ASCII 9 tab)
+
+function(candidate_write_lines lines_name out_path)
+  set(text "")
+  set(first TRUE)
+  foreach(line IN LISTS ${lines_name})
+    if(first)
+      set(text "${line}")
+      set(first FALSE)
+    else()
+      string(APPEND text "\n${line}")
+    endif()
+  endforeach()
+  file(WRITE "${out_path}" "${text}\n")
+endfunction()
+
+function(candidate_metadata_text out_var report_hash pass_count fail_count skip_count not_run_count timeout_count)
+  set(text "report_schema=1\ninventory_schema=1\nrom_pin=${ACCURACYCOIN_PIN}\nrom_sha256=${ACCURACYCOIN_ROM_SHA256}\ninventory_sha256=${ACCURACYCOIN_INVENTORY_SHA256}\nsource_revision=${prefix}\nsource_dirty=0\nlibrary_version=0.1.13\nbehaviour_revision=13\nmode=campaign\ninput_start_policy=${ACCURACYCOIN_INPUT_START_POLICY}\nboot_frame_budget=32\nnavigation_frame_budget_per_page=5\nexecution_frame_budget=1800\ntotal_frame_budget=41503\npages_launched=22\npages_start_attributed=22\nattempted_scored_rows=146\npages_completed=22\nscored_total=146\npass=${pass_count}\nfail=${fail_count}\nskip=${skip_count}\nnot_run=${not_run_count}\ntimeout=${timeout_count}\ndraw=5\nobserved_scored_rows=146\nterminal_scored_rows=146\nhost_elapsed_guest_ns=1\ntrustworthy_observation=1\ninfrastructure_verdict=complete\nbuild_inputs_sha256=${build_hash}\nbuild_inputs_count=${build_count}\ncampaign_report_sha256=${report_hash}\n")
+  set(${out_var} "${text}" PARENT_SCOPE)
+endfunction()
+
+function(candidate_metadata_for_report report_path report_hash out_var)
+  file(STRINGS "${report_path}" lines)
+  set(pass_count 0)
+  set(fail_count 0)
+  set(skip_count 0)
+  set(not_run_count 0)
+  set(timeout_count 0)
+  foreach(line IN LISTS lines)
+    if(line MATCHES "^key\t")
+      continue()
+    endif()
+    string(REPLACE "${tab}" ";" fields "${line}")
+    list(LENGTH fields field_count)
+    if(NOT field_count EQUAL 10)
+      continue()
+    endif()
+    list(GET fields 3 kind)
+    if(NOT kind STREQUAL "test")
+      continue()
+    endif()
+    list(GET fields 4 status)
+    if(status STREQUAL "pass")
+      math(EXPR pass_count "${pass_count} + 1")
+    elseif(status STREQUAL "fail")
+      math(EXPR fail_count "${fail_count} + 1")
+    elseif(status STREQUAL "skip")
+      math(EXPR skip_count "${skip_count} + 1")
+    elseif(status STREQUAL "not-run")
+      math(EXPR not_run_count "${not_run_count} + 1")
+    elseif(status STREQUAL "timeout")
+      math(EXPR timeout_count "${timeout_count} + 1")
+    endif()
+  endforeach()
+  candidate_metadata_text(meta "${report_hash}" "${pass_count}" "${fail_count}"
+    "${skip_count}" "${not_run_count}" "${timeout_count}")
+  set(${out_var} "${meta}" PARENT_SCOPE)
+endfunction()
+
+function(candidate_check label dispositions expect_accept expected_pattern)
+  accuracycoin_candidate_validate_evidence("${SOURCE_DIR}" "${WORK}/report.tsv" "${WORK}/metadata.txt"
+    "${SOURCE_DIR}/tests/accuracy/scoreboard.txt" "${dispositions}" "${identity}"
+    "${build_hash}" "${build_count}" verdict delta)
+  if(expect_accept)
+    if(NOT verdict STREQUAL "")
+      message(FATAL_ERROR "${label}: expected acceptance, got '${verdict}'")
+    endif()
+  else()
+    if(verdict STREQUAL "" OR NOT verdict MATCHES "${expected_pattern}")
+      message(FATAL_ERROR "${label}: unexpected verdict '${verdict}'")
+    endif()
+  endif()
+endfunction()
+
+function(candidate_report_negative label lines_name expected_pattern)
+  candidate_write_lines(${lines_name} "${WORK}/report.tsv")
+  file(SHA256 "${WORK}/report.tsv" variant_hash)
+  candidate_metadata_for_report("${WORK}/report.tsv" "${variant_hash}" variant_metadata)
+  file(WRITE "${WORK}/metadata.txt" "${variant_metadata}")
+  candidate_check("${label}" "" FALSE "${expected_pattern}")
+  candidate_write_lines(report_lines "${WORK}/report.tsv")
+  file(WRITE "${WORK}/metadata.txt" "${base_metadata}")
+endfunction()
+
+# Build the positive owned candidate report: baseline tuples with the five
+# targets flipped to PASS, every page attributed, and five separate DRAW rows.
+set(report_lines)
+list(APPEND report_lines "key${tab}page${tab}row${tab}kind${tab}status${tab}observed${tab}raw${tab}frames${tab}cause${tab}attempt_id")
+set(report_pass 0)
+set(report_fail 0)
+set(index 0)
+foreach(key IN LISTS base_keys)
+  list(GET base_rows ${index} row)
+  string(REPLACE "|" ";" fields "${row}")
+  list(GET fields 0 status)
+  list(GET fields 1 raw)
+  list(GET fields 2 frames)
+  if(key IN_LIST ACCURACYCOIN_TARGET_KEYS)
+    set(status "pass")
+    set(raw "0x01")
+    set(frames "500")
+  endif()
+  if(status STREQUAL "pass")
+    math(EXPR report_pass "${report_pass} + 1")
+  elseif(status STREQUAL "fail")
+    math(EXPR report_fail "${report_fail} + 1")
+  endif()
+  math(EXPR page "(${index} % 22) + 1")
+  math(EXPR row_number "${index} + 1")
+  list(APPEND report_lines
+    "${key}${tab}${page}${tab}${row_number}${tab}test${tab}${status}${tab}1${tab}${raw}${tab}${frames}${tab}-${tab}attempt-${row_number}")
+  math(EXPR index "${index} + 1")
+endforeach()
+foreach(draw RANGE 1 5)
+  math(EXPR page "((${draw} - 1) % 22) + 1")
+  list(APPEND report_lines
+    "accuracycoin/DRAW inventory ${draw}${tab}${page}${tab}${draw}${tab}draw${tab}draw${tab}0${tab}-${tab}-${tab}-${tab}-")
+endforeach()
+
+candidate_write_lines(report_lines "${WORK}/report.tsv")
+file(SHA256 "${WORK}/report.tsv" base_report_hash)
+candidate_metadata_text(base_metadata "${base_report_hash}" "${report_pass}" "${report_fail}" 0 0 0)
+file(WRITE "${WORK}/metadata.txt" "${base_metadata}")
+
+candidate_check("positive owned candidate" "" TRUE "")
+
+# Metadata negatives: each keeps the valid report and changes one field.
+function(candidate_metadata_negative label from to expected_pattern)
+  string(REPLACE "${from}" "${to}" mutated_metadata "${base_metadata}")
+  if(mutated_metadata STREQUAL base_metadata)
+    message(FATAL_ERROR "${label}: mutation did not change metadata")
+  endif()
+  file(WRITE "${WORK}/metadata.txt" "${mutated_metadata}")
+  candidate_check("${label}" "" FALSE "${expected_pattern}")
+  file(WRITE "${WORK}/metadata.txt" "${base_metadata}")
+endfunction()
+
+candidate_metadata_negative("wrong pin" "rom_pin=${ACCURACYCOIN_PIN}"
+  "rom_pin=${zeros_hash}" "rom_pin")
+candidate_metadata_negative("wrong ROM digest" "rom_sha256=${ACCURACYCOIN_ROM_SHA256}"
+  "rom_sha256=${other_hash}" "rom_sha256")
+candidate_metadata_negative("wrong inventory digest" "inventory_sha256=${ACCURACYCOIN_INVENTORY_SHA256}"
+  "inventory_sha256=${other_hash}" "inventory_sha256")
+candidate_metadata_negative("wrong build fingerprint" "build_inputs_sha256=${build_hash}"
+  "build_inputs_sha256=${third_hash}" "build inputs")
+candidate_metadata_negative("dirty source" "source_dirty=0" "source_dirty=1" "source_dirty")
+candidate_metadata_negative("mismatched report digest" "campaign_report_sha256=${base_report_hash}"
+  "campaign_report_sha256=${other_hash}" "report bytes")
+candidate_metadata_negative("mismatched source prefix" "source_revision=${prefix}"
+  "source_revision=fedcba987654" "source prefix")
+candidate_metadata_negative("ambiguous source prefix" "source_revision=${prefix}"
+  "source_revision=012345" "ambiguous")
+candidate_metadata_negative("changed frame policy" "execution_frame_budget=1800"
+  "execution_frame_budget=1801" "execution_frame_budget")
+candidate_metadata_negative("changed navigation policy" "navigation_frame_budget_per_page=5"
+  "navigation_frame_budget_per_page=6" "navigation_frame_budget_per_page")
+
+# Report negatives. Each rewrites the report, rebinds the fresh digest and
+# regenerates matching counts so the intended check is the one that fires.
+set(duplicate_lines "${report_lines}")
+list(GET report_lines 1 duplicate_line)
+list(APPEND duplicate_lines "${duplicate_line}")
+# Remove a different passing row so the scored total stays 146 and the
+# duplicate-key check is the one that fires.
+list(REMOVE_AT duplicate_lines 2)
+candidate_report_negative("duplicate row" duplicate_lines "repeats a row")
+
+set(missing_lines "${report_lines}")
+list(REMOVE_AT missing_lines 1)
+candidate_report_negative("missing row" missing_lines "sum to 146|coverage is 145")
+
+set(unknown_lines "${report_lines}")
+list(GET report_lines 1 unknown_line)
+string(REPLACE "accuracycoin/" "accuracycoin/Unknown " unknown_line "${unknown_line}")
+list(REMOVE_AT unknown_lines 1)
+list(INSERT unknown_lines 1 "${unknown_line}")
+candidate_report_negative("unknown row" unknown_lines "not in the canonical baseline")
+
+set(no_page_lines)
+list(APPEND no_page_lines "key${tab}page${tab}row${tab}kind${tab}status${tab}observed${tab}raw${tab}frames${tab}cause${tab}attempt_id")
+set(index 0)
+foreach(key IN LISTS base_keys)
+  list(GET base_rows ${index} row)
+  string(REPLACE "|" ";" fields "${row}")
+  list(GET fields 0 status)
+  list(GET fields 1 raw)
+  list(GET fields 2 frames)
+  if(key IN_LIST ACCURACYCOIN_TARGET_KEYS)
+    set(status "pass")
+    set(raw "0x01")
+    set(frames "500")
+  endif()
+  math(EXPR page "(${index} % 21) + 1")
+  math(EXPR row_number "${index} + 1")
+  list(APPEND no_page_lines
+    "${key}${tab}${page}${tab}${row_number}${tab}test${tab}${status}${tab}1${tab}${raw}${tab}${frames}${tab}-${tab}attempt-${row_number}")
+  math(EXPR index "${index} + 1")
+endforeach()
+foreach(draw RANGE 1 5)
+  math(EXPR page "((${draw} - 1) % 21) + 1")
+  list(APPEND no_page_lines
+    "accuracycoin/DRAW inventory ${draw}${tab}${page}${tab}${draw}${tab}draw${tab}draw${tab}0${tab}-${tab}-${tab}-${tab}-")
+endforeach()
+candidate_report_negative("missing page provenance" no_page_lines "does not attribute page 22")
+
+set(timeout_lines "${report_lines}")
+list(FIND base_keys "accuracycoin/Absolute Indexed" timeout_index)
+math(EXPR timeout_line_index "${timeout_index} + 1")
+list(GET report_lines ${timeout_line_index} timeout_line)
+string(REPLACE "${tab}test${tab}pass${tab}" "${tab}test${tab}timeout${tab}" timeout_line "${timeout_line}")
+list(REMOVE_AT timeout_lines ${timeout_line_index})
+list(INSERT timeout_lines ${timeout_line_index} "${timeout_line}")
+candidate_report_negative("timeout scored row" timeout_lines "timeout|timed out")
+
+set(target_lines "${report_lines}")
+list(FIND base_keys "accuracycoin/DMA Landing on Write" target_index)
+math(EXPR target_line_index "${target_index} + 1")
+list(GET report_lines ${target_line_index} target_line)
+string(REPLACE "${tab}test${tab}pass${tab}1${tab}0x01${tab}500${tab}"
+  "${tab}test${tab}fail${tab}1${tab}0x26${tab}128${tab}" target_line "${target_line}")
+list(REMOVE_AT target_lines ${target_line_index})
+list(INSERT target_lines ${target_line_index} "${target_line}")
+candidate_report_negative("target failure" target_lines "target did not pass")
+
+set(protected_lines "${report_lines}")
+list(FIND base_keys "accuracycoin/INC \$4014" protected_index)
+math(EXPR protected_line_index "${protected_index} + 1")
+list(GET report_lines ${protected_line_index} protected_line)
+string(REPLACE "${tab}test${tab}pass${tab}1${tab}0x01${tab}"
+  "${tab}test${tab}fail${tab}1${tab}0x0a${tab}" protected_line "${protected_line}")
+list(REMOVE_AT protected_lines ${protected_line_index})
+list(INSERT protected_lines ${protected_line_index} "${protected_line}")
+candidate_report_negative("lost protected PASS" protected_lines "protected same-pin key lost its PASS")
+
+# Non-target delta: change only frames so status totals stay intact.
+set(delta_lines "${report_lines}")
+list(FIND base_keys "accuracycoin/Absolute Indexed" delta_index)
+math(EXPR delta_line_index "${delta_index} + 1")
+list(GET report_lines ${delta_line_index} delta_line)
+set(delta_original "${delta_line}")
+string(REPLACE "${tab}pass${tab}1${tab}0x01${tab}12${tab}" "${tab}pass${tab}1${tab}0x01${tab}13${tab}" delta_line "${delta_line}")
+if(delta_line STREQUAL delta_original)
+  message(FATAL_ERROR "non-target delta control could not alter its row")
+endif()
+list(REMOVE_AT delta_lines ${delta_line_index})
+list(INSERT delta_lines ${delta_line_index} "${delta_line}")
+candidate_write_lines(delta_lines "${WORK}/report.tsv")
+file(SHA256 "${WORK}/report.tsv" delta_report_hash)
+candidate_metadata_for_report("${WORK}/report.tsv" "${delta_report_hash}" delta_metadata)
+file(WRITE "${WORK}/metadata.txt" "${delta_metadata}")
+candidate_check("undispositioned non-target change" "" FALSE "lacks an explicit disposition")
+
+set(dispositions_file "${WORK}/dispositions.tsv")
+file(WRITE "${dispositions_file}" "accuracycoin/Absolute Indexed${tab}frame-count re-measured in the candidate campaign\n")
+candidate_check("dispositioned non-target change" "${dispositions_file}" TRUE "")
+candidate_write_lines(report_lines "${WORK}/report.tsv")
+file(WRITE "${WORK}/metadata.txt" "${base_metadata}")
+
+# CTest caller-shape control: invoke the production entry with the registered
+# argument names. Non-full selection authenticates history and claims no
+# qualification; full selection fails closed when the fresh report is absent.
+set(caller_shape_args
+  "-DSOURCE_DIR=${SOURCE_DIR}"
+  "-DRUNNER="
+  "-DCONFORMANCE="
+  "-DNEW_ROM=${SOURCE_DIR}/tests/roms/accuracycoin.nes"
+  "-DOLD_ROM=${SOURCE_DIR}/tests/roms/accuracycoin-673ef.nes"
+  "-DSCOREBOARD=${SOURCE_DIR}/tests/accuracy/scoreboard.txt"
+  "-DBASELINE_METADATA=${SOURCE_DIR}/tests/accuracy/baseline-metadata.txt"
+  "-DOLD_SCOREBOARD=${SOURCE_DIR}/tests/accuracy/old-673ef-scoreboard.txt"
+  "-DMIGRATION=${SOURCE_DIR}/tests/accuracy/migration.tsv"
+  "-DFULL_REPORT=${WORK}/absent-report.tsv"
+  "-DCANDIDATE_IDENTITY="
+  "-DCANDIDATE_DISPOSITIONS=")
+
+execute_process(
+  COMMAND ${CMAKE_COMMAND} ${caller_shape_args} "-DFULL_ENABLED=OFF"
+    -P "${SOURCE_DIR}/tests/cmake/accuracycoin_candidate.cmake"
+  RESULT_VARIABLE nonfull_result OUTPUT_VARIABLE nonfull_output ERROR_VARIABLE nonfull_error)
+if(NOT nonfull_result STREQUAL "0")
+  message(FATAL_ERROR "non-full CTest caller shape failed: ${nonfull_error}${nonfull_output}")
+endif()
+if(NOT nonfull_output MATCHES "no qualification claimed")
+  message(FATAL_ERROR "non-full CTest caller shape did not state its limitation")
+endif()
+
+execute_process(
+  COMMAND ${CMAKE_COMMAND} ${caller_shape_args} "-DFULL_ENABLED=ON"
+    -P "${SOURCE_DIR}/tests/cmake/accuracycoin_candidate.cmake"
+  RESULT_VARIABLE full_result OUTPUT_VARIABLE full_output ERROR_VARIABLE full_error)
+if(full_result STREQUAL "0")
+  message(FATAL_ERROR "full CTest caller shape accepted an absent fresh report")
+endif()
+if(NOT full_error MATCHES "did not retain report.tsv")
+  message(FATAL_ERROR "full CTest caller shape failed for the wrong reason: ${full_error}${full_output}")
+endif()
+
+message(STATUS
+  "AccuracyCoin candidate controls passed: history digests, binding closure, exact-source evidence, targets, protected union, non-target dispositions and CTest caller shape")
