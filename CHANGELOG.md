@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.21](https://github.com/szTheory/nesturbator/compare/v0.1.20...v0.1.21) (2026-12-09)
+
+
+### Bug Fixes
+
+* **dma:** complete current-source NTSC DMA behavior ([#90](https://github.com/szTheory/nesturbator/issues/90)) ([2a2ee4a](https://github.com/szTheory/nesturbator/commit/2a2ee4a08b6de38daea74f3dc3d64f76a89497fd))
+
 ## [0.1.20](https://github.com/szTheory/nesturbator/compare/v0.1.19...v0.1.20) (2026-12-07)
 
 
