@@ -247,6 +247,9 @@ static void test_oam_dma_copies_page_and_wraps_destination(void)
         nes.bus.ram[i] = (uint8_t)(i ^ 0xa5u);
     nes.ticks = 24u;
     nes.ppu.ppu_ticks = 24u;
+    /* One CPU cycle in, the APU get/put phase is odd. The OAM arbiter reads
+       this field directly, so the fixture must set it rather than infer it. */
+    nes.bus.apu_get_put_phase = 1u;
     before = nes.ticks;
     nesturbator__bus_write(&nes, 0x4014u, 0x00u);
     CHECK_EQ_U64(nes.ticks - before, 24u);

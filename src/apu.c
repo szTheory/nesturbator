@@ -199,7 +199,28 @@ void nesturbator__apu_end_frame(struct nesturbator *nes)
     nes->apu.sample_count = 0u;
 }
 
-void nesturbator__apu_clock(struct nesturbator *nes)
+void nesturbator__dmc_stop_window(struct nesturbator *nes)
+{
+    struct nesturbator__dmc *dmc = &nes->apu.dmc;
+    /* The output unit clocks a bit every other CPU cycle: it runs its block
+       when pulse_clock_phase is zero, and it reloads the timer and advances
+       (or starts a silent) eight-bit cycle when counter reaches zero. After
+       the current CPU cycle the next output block is one CPU clock away on
+       phase 1 and two away on phase 0. From counter c the block that reaches
+       zero is the max(c,1)-th, so the next output boundary is
+       2*max(c,1) - (phase != 0) CPU clocks away. Continuous silent cycles do
+       not change that boundary; they only keep the bit counter running. */
+    uint16_t counter = dmc->counter != 0u ? dmc->counter : 1u;
+    uint16_t clocks = (uint16_t)(2u * counter - (nes->apu.pulse_clock_phase != 0u));
+    /* A stop exactly two or three clocks before the boundary that would arm
+       the reload leaves one aborted halt; earlier stops leave none, and a
+       later stop lets the ordinary transfer proceed. [HWC.01 rev 23450,
+       Bugs] */
+    if (dmc->bits == 0u && dmc->buffer_empty == 0u && (clocks == 2u || clocks == 3u))
+        dmc->abort_delay = (uint8_t)clocks;
+}
+
+void nesturbator__apu_clock(struct nesturbator *nes, uint8_t dmc_sample_ready)
 {
     uint8_t level_changed = (uint8_t)(nes->apu.mixed_level_valid == 0u);
     if (nes->apu.frame_irq_clear_pending != 0u && nes->bus.apu_get_put_phase != 0u) {
@@ -249,6 +270,11 @@ void nesturbator__apu_clock(struct nesturbator *nes)
         noise->counter--;
     }
     struct nesturbator__dmc *dmc = &nes->apu.dmc;
+    /* The one-shot aborted halt expires one CPU clock at a time. The bus
+       captures it before this clock, so a write or an OAM cycle consumes it
+       without retrying. */
+    if (dmc->abort_delay != 0u)
+        dmc->abort_delay--;
     if (dmc->enable_delay != 0u)
         dmc->enable_delay--;
     /* DMC rate entries are CPU-cycle periods, but the timer receives only
@@ -272,13 +298,22 @@ void nesturbator__apu_clock(struct nesturbator *nes)
                 period = (uint16_t)(dmc_period[dmc->reg[0] & 0x0fu] / 2u);
             dmc->counter = period;
             if (dmc->bits == 0u) {
-                if (dmc->buffer_empty == 0u) {
+                /* The output unit clocks eight-bit cycles even with no
+                   sample. Silence gates the DAC, not the bit counter. APU
+                   reference, Output Unit [HWC.23]; preserve that phase across
+                   $4015 writes. */
+                dmc->bits = 8u;
+                /* Inferred early-G ordering: a GET's byte cannot feed the
+                   immediately following output edge. Keep it buffered for
+                   the next byte cycle. The pinned Loop3 offsets 8/9 reject
+                   immediate consumption and its extra refill. [HWC.19] */
+                dmc->silence = (uint8_t)(dmc->buffer_empty != 0u || dmc_sample_ready == 0u);
+                if (dmc->silence == 0u) {
                     dmc->shift = dmc->sample_buffer;
                     dmc->buffer_empty = 1u;
-                    dmc->bits = 8u;
                 }
             }
-            if (dmc->bits != 0u) {
+            if (dmc->silence == 0u) {
                 level_changed = 1u;
                 if ((dmc->shift & 1u) != 0u) {
                     if (dmc->output <= 125u)
@@ -286,9 +321,9 @@ void nesturbator__apu_clock(struct nesturbator *nes)
                 } else if (dmc->output >= 2u) {
                     dmc->output = (uint8_t)(dmc->output - 2u);
                 }
-                dmc->shift >>= 1;
-                dmc->bits--;
             }
+            dmc->shift >>= 1;
+            dmc->bits--;
             if (dmc->buffer_empty != 0u && dmc->remaining != 0u && dmc->dma_pending == 0u) {
                 dmc->dma_pending = 1u;
                 /* A re-enable while the sample buffer is full still owns the
@@ -371,6 +406,7 @@ void nesturbator__apu_reset(struct nesturbator *nes)
     nes->apu.frame_irq_clear_pending = 0u;
     nes->apu.dmc.dma_pending = 0u;
     nes->apu.dmc.dma_halt_phase = 0u;
+    nes->apu.dmc.abort_delay = 0u;
     nes->apu.frame_reset_delay = (uint8_t)(nes->bus.apu_get_put_phase != 0u ? 2u : 1u);
     nesturbator__irq_update(nes);
 }
@@ -416,10 +452,28 @@ static void apu_write_register(struct nesturbator *nes, uint16_t addr, uint8_t v
             }
         }
         if ((nes->apu.enabled & 0x10u) == 0u) {
-            /* A buffer-empty reload can already be waiting for the next
-               enabled CPU read. Disabling the reader stops sample progress,
-               but does not cancel that scheduled DMA. [HWC.10] */
+            /* A stop one CPU clock before the output boundary that would arm
+               the reload does not cancel the ordinary refill: that imminent
+               output clock still requests it. Pre-arm the PUT request in the
+               existing fields. It is distinct from the two/three-clock abort
+               below. [HWC.19, ExplicitDMAAbort key offset 7] */
+            if (nes->apu.dmc.remaining != 0u && nes->apu.dmc.dma_pending == 0u &&
+                nes->apu.dmc.enable_delay == 0u && nes->apu.dmc.dma_load_waiting == 0u &&
+                nes->apu.dmc.buffer_empty == 0u && nes->apu.dmc.bits == 0u &&
+                nes->apu.dmc.counter == 1u && nes->apu.pulse_clock_phase == 1u) {
+                nes->apu.dmc.dma_pending = 1u;
+                nes->apu.dmc.dma_halt_phase = 0u; /* the ordinary reload halts on PUT */
+            }
+            /* A stop two or three clocks before the output boundary that
+               would arm the reload leaves a one-shot aborted halt. An already
+               armed request still finishes after the disable; only one still
+               waiting out its enable delay is cancelled. [HWC.01 rev 23450,
+               Bugs; HWC.19] */
+            if (nes->apu.dmc.remaining != 0u)
+                nesturbator__dmc_stop_window(nes);
             nes->apu.dmc.remaining = 0u;
+            if (nes->apu.dmc.enable_delay != 0u)
+                nes->apu.dmc.dma_pending = 0u;
             nes->apu.dmc.enable_delay = 0u;
             nes->apu.dmc.dma_load_waiting = 0u;
         } else if (nes->apu.dmc.remaining == 0u) {

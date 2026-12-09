@@ -830,7 +830,9 @@ add_test(NAME accuracycoin.activation
     "-DMIGRATION=${CMAKE_CURRENT_SOURCE_DIR}/accuracy/migration.tsv"
     "-DFULL_ENABLED=${NESTURBATOR_ACCURACYCOIN_FULL}"
     "-DFULL_REPORT=${PROJECT_BINARY_DIR}/accuracycoin/full/report.tsv"
-    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/accuracycoin_activation.cmake)
+    "-DCANDIDATE_IDENTITY="
+    "-DCANDIDATE_DISPOSITIONS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/accuracycoin_candidate_dispositions.tsv"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/accuracycoin_candidate.cmake)
 set_tests_properties(accuracycoin.inventory accuracycoin.classifier
   accuracycoin.migration_source accuracycoin.activation PROPERTIES TIMEOUT 90)
 set_tests_properties(accuracycoin.inventory accuracycoin.classifier

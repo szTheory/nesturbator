@@ -113,10 +113,19 @@ struct nesturbator__noise {
 
 struct nesturbator__dmc {
     uint16_t timer, counter, address, remaining;
-    uint8_t reg[4], output, shift, bits, sample_buffer, buffer_empty;
+    /* bits clocks through audible and silent eight-bit cycles; silence latches
+       the empty-buffer or unavailable-fresh-byte decision for the complete
+       output cycle, so a save mid-byte resumes the same next action. */
+    uint8_t reg[4], output, shift, bits, silence, sample_buffer, buffer_empty;
     /* The next halt attempt's phase; an eligible write advances it to retry
        on the following CPU cycle. The first load/reload targets GET/PUT. */
     uint8_t irq, dma_pending, dma_halt_phase, dma_load_waiting, enable_delay;
+    /* One-shot aborted-halt countdown: 0 inactive, else the number of future
+       CPU clocks (1..3) until a single halted read with no sample fetch. A
+       stop two or three clocks before a reload schedules it; a CPU write
+       consumes it without retrying. Separate from a normal sample request,
+       which retries after writes. [HWC.01 rev 23450, Bugs; HWC.19] */
+    uint8_t abort_delay;
 };
 
 struct nesturbator__apu {
@@ -342,7 +351,11 @@ uint8_t nesturbator__bus_read(struct nesturbator *nes, uint16_t addr);
 
 /* One CPU write cycle of value to addr (src/bus.c in the library). */
 void nesturbator__bus_write(struct nesturbator *nes, uint16_t addr, uint8_t value);
-void nesturbator__apu_clock(struct nesturbator *nes);
+/* dmc_sample_ready is 0 on the resumed read immediately after a DMC memory
+   get and 1 everywhere else: a just-fetched byte is not visible to the
+   immediately following output edge (inferred early-G ordering, HWC.19). The
+   synchronous bus owns the argument; it cannot cross a public save boundary. */
+void nesturbator__apu_clock(struct nesturbator *nes, uint8_t dmc_sample_ready);
 
 /* The one writer of cpu.irq_line: the frame IRQ (unless inhibited), the DMC IRQ
    and the board's IRQ ORed. Every source calls it when it changes (NESdev "IRQ"). */
@@ -400,6 +413,13 @@ void nesturbator__ppu_reset(struct nesturbator *nes);
 /* Soft reset of the APU (src/apu.c): silenced, IRQs and DMC DMA latches cleared,
    the last $4017 write re-applied. */
 void nesturbator__apu_reset(struct nesturbator *nes);
+
+/* Schedules the one-shot aborted halt when a reader stop lands two or three
+   CPU clocks before the output boundary that would arm the reload. Shared by
+   an explicit $4015 disable and a non-looping last-byte completion. The halt
+   repeats the parked CPU read once and fetches no sample. [HWC.01 rev 23450,
+   Bugs; HWC.19] */
+void nesturbator__dmc_stop_window(struct nesturbator *nes);
 
 /* Validates an input struct's size tag before any other field is read.
    's' points at the struct; 'first' is its first released size; 'ours' is

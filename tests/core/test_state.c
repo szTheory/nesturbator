@@ -870,6 +870,293 @@ static void after_reset(const uint8_t *rom, size_t rom_size)
     nesturbator_destroy(b);
 }
 
+/* DMC one-shot abort countdown: the new serialized byte is bounded, every
+   reachable value round-trips, a restored instance continues identically, and
+   invalid or older formats are refused without mutating the destination. The
+   field's body offset is found by diffing two saves (skipping the CRC-32),
+   so the layout is checked rather than hardcoded. [HWC.01 rev 23450, Bugs;
+   HWC.19] */
+static void dmc_abort_round_trip(const uint8_t *rom, size_t rom_size)
+{
+    nesturbator *a = st_make_instance();
+    nesturbator *b = st_make_instance();
+    struct nesturbator *nes_a = (struct nesturbator *)a;
+    size_t size, field = 0u;
+    unsigned changed = 0u;
+    uint8_t *state, *zero, *final_a, *final_b;
+
+    st_load(a, rom, rom_size);
+    st_load(b, rom, rom_size);
+    /* Realistic neighbours: a stopped, looping one-byte sample with a full
+       buffer is the state a one-shot abort is scheduled from. */
+    nes_a->apu.dmc.reg[0] = 0x4fu; /* loop, second-fastest rate */
+    nes_a->apu.dmc.reg[2] = 1u;
+    nes_a->apu.dmc.reg[3] = 0u;
+    nes_a->apu.dmc.address = 0xc040u;
+    nes_a->apu.dmc.remaining = 1u;
+    nes_a->apu.dmc.bits = 0u;
+    nes_a->apu.dmc.buffer_empty = 0u;
+    nes_a->apu.dmc.abort_delay = 0u;
+    size = nesturbator_state_size(a);
+    state = (uint8_t *)malloc(size);
+    zero = (uint8_t *)malloc(size);
+    final_a = (uint8_t *)malloc(size);
+    final_b = (uint8_t *)malloc(size);
+    CHECK(state != NULL && zero != NULL && final_a != NULL && final_b != NULL);
+    if (state == NULL || zero == NULL || final_a == NULL || final_b == NULL) {
+        free(state);
+        free(zero);
+        free(final_a);
+        free(final_b);
+        nesturbator_destroy(a);
+        nesturbator_destroy(b);
+        return;
+    }
+    CHECK_EQ_U64(nesturbator_save_state(a, zero, size), NESTURBATOR_OK);
+    nes_a->apu.dmc.abort_delay = 3u;
+    CHECK_EQ_U64(nesturbator_save_state(a, state, size), NESTURBATOR_OK);
+    for (size_t i = 0u; i < size; ++i) {
+        if (i >= 28u && i < 32u)
+            continue; /* the CRC-32 follows the body byte */
+        if (state[i] != zero[i]) {
+            changed++;
+            field = i;
+        }
+    }
+    CHECK_EQ_U64(changed, 1u);
+
+    /* Every reachable countdown value round-trips into the destination. */
+    for (uint8_t v = 0u; v <= 3u; ++v) {
+        nes_a->apu.dmc.abort_delay = v;
+        CHECK_EQ_U64(nesturbator_save_state(a, state, size), NESTURBATOR_OK);
+        CHECK_EQ_U64(nesturbator_load_state(b, state, size), NESTURBATOR_OK);
+        CHECK_EQ_U64(((struct nesturbator *)b)->apu.dmc.abort_delay, v);
+    }
+
+    /* A restored countdown continues exactly as the original machine does. */
+    nes_a->apu.dmc.abort_delay = 3u;
+    CHECK_EQ_U64(nesturbator_save_state(a, state, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_load_state(b, state, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(((struct nesturbator *)b)->apu.dmc.abort_delay, 3u);
+    for (uint32_t n = 0u; n < 2u; ++n) {
+        uint32_t va = 0u, aa = 0u, vb = 0u, ab = 0u;
+        uint64_t ta = 0u, fa = 0u, tb = 0u, fb = 0u;
+        CHECK_EQ_U64(st_frame(a, st_buttons(n), &va, &aa, &ta, &fa), NESTURBATOR_OK);
+        CHECK_EQ_U64(st_frame(b, st_buttons(n), &vb, &ab, &tb, &fb), NESTURBATOR_OK);
+        CHECK_EQ_HEX(va, vb);
+        CHECK_EQ_HEX(aa, ab);
+        CHECK_EQ_U64(ta, tb);
+        CHECK_EQ_U64(fa, fb);
+    }
+    CHECK_EQ_U64(nesturbator_save_state(a, final_a, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_save_state(b, final_b, size), NESTURBATOR_OK);
+    CHECK(memcmp(final_a, final_b, size) == 0);
+
+    /* An out-of-range countdown is refused with the instance unchanged. */
+    memcpy(state, final_a, size);
+    state[field] = 4u;
+    st_recrc(state, size);
+    st_refused(b, state, size, NESTURBATOR_ERR_STATE_INVALID);
+
+    /* The previous format (4) is refused without conversion. */
+    memcpy(state, final_a, size);
+    state[8] = 4u;
+    state[9] = 0u;
+    st_refused(b, state, size, NESTURBATOR_ERR_STATE_FORMAT);
+
+    free(state);
+    free(zero);
+    free(final_a);
+    free(final_b);
+    nesturbator_destroy(a);
+    nesturbator_destroy(b);
+}
+
+/* A reachable one-shot abort survives save/load: the restored machine performs
+   the same halted read, and dropping the countdown changes the continuation.
+   The countdown is scheduled by a real $4015 disable, not injected. [HWC.01
+   rev 23450, Bugs; HWC.19] */
+static void dmc_abort_reachable_continuation(const uint8_t *rom, size_t rom_size)
+{
+    nesturbator *a = st_make_instance();
+    nesturbator *b = st_make_instance();
+    nesturbator *c = st_make_instance();
+    struct nesturbator *na = (struct nesturbator *)a;
+    struct nesturbator *nb = (struct nesturbator *)b;
+    struct nesturbator *nc = (struct nesturbator *)c;
+    size_t size;
+    uint8_t *state, *final_a, *final_b;
+    int diverged = 0;
+
+    st_load(a, rom, rom_size);
+    st_load(b, rom, rom_size);
+    st_load(c, rom, rom_size);
+    /* A stopped looping sample with a full buffer, two clocks before the
+       output boundary that would arm the reload. */
+    na->apu.dmc.reg[0] = 0x4eu;
+    na->apu.dmc.reg[2] = 1u;
+    na->apu.dmc.reg[3] = 0u;
+    na->apu.dmc.address = 0xc040u;
+    na->apu.dmc.remaining = 1u;
+    na->apu.dmc.bits = 0u;
+    na->apu.dmc.buffer_empty = 0u;
+    na->apu.dmc.dma_pending = 0u;
+    na->apu.dmc.enable_delay = 0u;
+    na->apu.dmc.abort_delay = 0u;
+    na->apu.dmc.counter = 1u;
+    na->apu.dmc.timer = 100u;
+    na->apu.pulse_clock_phase = 0u;
+    nesturbator__apu_write(na, 0x4015u, 0u);
+    CHECK_EQ_U64(na->apu.dmc.abort_delay, 2u);
+
+    size = nesturbator_state_size(a);
+    state = (uint8_t *)malloc(size);
+    final_a = (uint8_t *)malloc(size);
+    final_b = (uint8_t *)malloc(size);
+    CHECK(state != NULL && final_a != NULL && final_b != NULL);
+    if (state == NULL || final_a == NULL || final_b == NULL) {
+        free(state);
+        free(final_a);
+        free(final_b);
+        nesturbator_destroy(a);
+        nesturbator_destroy(b);
+        nesturbator_destroy(c);
+        return;
+    }
+    CHECK_EQ_U64(nesturbator_save_state(a, state, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_load_state(b, state, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_load_state(c, state, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nb->apu.dmc.abort_delay, 2u);
+    /* The restored machine halts on the same read with the same value. */
+    for (unsigned r = 0u; r < 4u; ++r) {
+        uint64_t ta = na->ticks, tb = nb->ticks;
+        uint8_t va = nesturbator__bus_read(na, 0x8000u);
+        uint8_t vb = nesturbator__bus_read(nb, 0x8000u);
+        CHECK_EQ_U64(na->ticks - ta, nb->ticks - tb);
+        CHECK_EQ_HEX(va, vb);
+    }
+    CHECK_EQ_U64(na->apu.dmc.abort_delay, nb->apu.dmc.abort_delay);
+    CHECK_EQ_U64(nesturbator_save_state(a, final_a, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_save_state(b, final_b, size), NESTURBATOR_OK);
+    CHECK(memcmp(final_a, final_b, size) == 0);
+
+    /* Dropping the serialized countdown changes the continuation: the same
+       reads lose the one halted cycle. Reload the untouched state first. */
+    CHECK_EQ_U64(nesturbator_load_state(b, state, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_load_state(c, state, size), NESTURBATOR_OK);
+    nc->apu.dmc.abort_delay = 0u;
+    for (unsigned r = 0u; r < 4u; ++r) {
+        uint64_t tb = nb->ticks, tc = nc->ticks;
+        (void)nesturbator__bus_read(b, 0x8000u);
+        (void)nesturbator__bus_read(c, 0x8000u);
+        if (nb->ticks - tb != nc->ticks - tc)
+            diverged = 1;
+    }
+    CHECK_EQ_U64(diverged, 1u);
+
+    free(state);
+    free(final_a);
+    free(final_b);
+    nesturbator_destroy(a);
+    nesturbator_destroy(b);
+    nesturbator_destroy(c);
+}
+
+/* A save can land inside a DMC eight-bit cycle. The latched silence meaning
+   decides whether the remaining bits step the DAC, so a restored mid-byte
+   state continues identically and dropping the field diverges. The cutpoint
+   is reached through real bus reads, not an injected timer or CPU history. */
+static void dmc_silence_reachable_continuation(const uint8_t *rom, size_t rom_size)
+{
+    nesturbator *a = st_make_instance();
+    nesturbator *b = st_make_instance();
+    nesturbator *c = st_make_instance();
+    struct nesturbator *na = (struct nesturbator *)a;
+    struct nesturbator *nb = (struct nesturbator *)b;
+    struct nesturbator *nc = (struct nesturbator *)c;
+    size_t size;
+    uint8_t *state, *final_a, *final_b;
+    int diverged = 0;
+
+    st_load(a, rom, rom_size);
+    st_load(b, rom, rom_size);
+    st_load(c, rom, rom_size);
+    /* A reachable mid-sample state: the last byte is buffered (remaining is
+       zero) and the output unit is about to start an audible eight-bit cycle. */
+    na->apu.dmc.reg[0] = 0x0fu; /* no loop, no IRQ */
+    na->apu.dmc.reg[2] = 1u;
+    na->apu.dmc.reg[3] = 0u;
+    na->apu.dmc.address = 0xc040u;
+    na->apu.dmc.remaining = 0u;
+    na->apu.dmc.buffer_empty = 0u;
+    na->apu.dmc.sample_buffer = 0xffu;
+    na->apu.dmc.shift = 0u;
+    na->apu.dmc.bits = 0u;
+    na->apu.dmc.silence = 0u;
+    na->apu.dmc.dma_pending = 0u;
+    na->apu.dmc.enable_delay = 0u;
+    na->apu.dmc.counter = 0u;
+    na->apu.dmc.timer = 1u;
+    na->apu.pulse_clock_phase = 1u;
+    na->bus.apu_get_put_phase = 1u;
+    for (unsigned i = 0u; i < 5u; ++i)
+        (void)nesturbator__bus_read(na, 0x8000u);
+    CHECK_EQ_U64(na->apu.dmc.bits, 5u);
+    CHECK_EQ_U64(na->apu.dmc.silence, 0u);
+    CHECK_EQ_U64(na->apu.dmc.buffer_empty, 1u);
+
+    size = nesturbator_state_size(a);
+    state = (uint8_t *)malloc(size);
+    final_a = (uint8_t *)malloc(size);
+    final_b = (uint8_t *)malloc(size);
+    CHECK(state != NULL && final_a != NULL && final_b != NULL);
+    if (state == NULL || final_a == NULL || final_b == NULL) {
+        free(state);
+        free(final_a);
+        free(final_b);
+        nesturbator_destroy(a);
+        nesturbator_destroy(b);
+        nesturbator_destroy(c);
+        return;
+    }
+    CHECK_EQ_U64(nesturbator_save_state(a, state, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_load_state(b, state, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_load_state(c, state, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nb->apu.dmc.bits, 5u);
+    CHECK_EQ_U64(nb->apu.dmc.silence, 0u);
+
+    /* The restored machine clocks the same remaining bits. */
+    for (unsigned r = 0u; r < 10u; ++r) {
+        uint64_t ta = na->ticks, tb = nb->ticks;
+        uint8_t va = nesturbator__bus_read(na, 0x8000u);
+        uint8_t vb = nesturbator__bus_read(nb, 0x8000u);
+        CHECK_EQ_U64(na->ticks - ta, nb->ticks - tb);
+        CHECK_EQ_HEX(va, vb);
+    }
+    CHECK_EQ_U64(na->apu.dmc.output, nb->apu.dmc.output);
+    CHECK_EQ_U64(nesturbator_save_state(a, final_a, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_save_state(b, final_b, size), NESTURBATOR_OK);
+    CHECK(memcmp(final_a, final_b, size) == 0);
+
+    /* Dropping the latched silence meaning changes the continuation: the
+       remaining bits no longer step the DAC. */
+    nc->apu.dmc.silence = 1u;
+    for (unsigned r = 0u; r < 10u; ++r) {
+        (void)nesturbator__bus_read(b, 0x8000u);
+        (void)nesturbator__bus_read(c, 0x8000u);
+        if (nb->apu.dmc.output != nc->apu.dmc.output)
+            diverged = 1;
+    }
+    CHECK_EQ_U64(diverged, 1u);
+
+    free(state);
+    free(final_a);
+    free(final_b);
+    nesturbator_destroy(a);
+    nesturbator_destroy(b);
+    nesturbator_destroy(c);
+}
+
 int main(int argc, char **argv)
 {
     uint8_t *rom = NULL;
@@ -907,6 +1194,9 @@ int main(int argc, char **argv)
     two_instances(rom, rom_size);
     jam_both_ways();
     after_reset(rom, rom_size);
+    dmc_abort_round_trip(rom, rom_size);
+    dmc_abort_reachable_continuation(rom, rom_size);
+    dmc_silence_reachable_continuation(rom, rom_size);
     free(rom);
     CHECK_DONE();
 }

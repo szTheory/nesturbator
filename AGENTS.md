@@ -44,6 +44,11 @@ or building a subsystem.
    archive the agreed direction with the milestone. Do not run another
    lifecycle command to perform this upkeep.
 
+   Owner preference (2026-12-07): keep LibFuturo reviews read-only and
+   concise. Use its current checkout or a fresh owner-supplied report; do not
+   message its LLM/session to repeat provider facts or seek routine
+   confirmation unless the owner explicitly asks.
+
 ## Style
 
 Small modules, plain control flow, fixed-width integer types. A hardware comment

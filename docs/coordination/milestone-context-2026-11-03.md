@@ -107,3 +107,53 @@ and does not satisfy the receipt or unblock LibFuturo Phase 9. No higher-value
 Nesturbator-owned migration gap was found in the current public consumer
 evidence, so later consumer checks should be woven into relevant mapper,
 accuracy, region or package milestones unless a concrete provider gap appears.
+
+## v12 closeout and v13 opening context (2026-12-07)
+
+Nesturbator published immutable [v0.1.20](https://github.com/szTheory/nesturbator/releases/tag/v0.1.20)
+at source `939bfbed1c72586fa101959794b60039f31754e8`. The release contains the
+provider receipt at
+`https://github.com/szTheory/nesturbator/releases/download/v0.1.20/provider-ntsc-release.json`
+(SHA-256 `1cc746f36378156af9a089072b8bf90c4846c04b8f77ac19dea926f0bedd8a66`)
+and the macOS arm64 library at
+`https://github.com/szTheory/nesturbator/releases/download/v0.1.20/nesturbator-0.1.20-library-macos-arm64.zip`
+(SHA-256 `a9d148778738d3946b03d9bfbfa3942ec456df709e4ce5c0607d87216994194f`).
+The receipt binds the exact release/source and package identities, NTSC profile,
+licensed DABG scenario, permitted-use and notice records, and successful
+candidate, resulting-main and release CI run/attempt identities.
+
+The retained local full-workflow evidence identifies earlier candidates rather
+than PR #79's receipt candidate. Exact hosted candidate/main/release gates
+passed. The owner accepted that remaining DELIVERY-01 provenance gap for
+historical milestone closeout; the raw phase verification remains
+`human_needed`, and no local run on PR #79 is claimed. The publisher result is
+still usable and no second release is needed. The optional Nightly same-port
+session-controls failure remains terminal and outside required Release CI.
+
+The current LibFuturo macOS-player Phase 12 roadmap/addendum now identifies
+v0.1.20 as the receipt-bearing package candidate. Its
+`NesturbatorReleasePackage.cmake` still pins v0.1.15. Pending Plan 12-04 owns
+the pin refresh and relocated installed-consumer proof; Plan 12-05 owns native
+player and installer qualification. The older Phase 11 consumer proof remains
+bound to v0.1.15. No shared checkout or vendored Nesturbator source is
+required. Nesturbator did not modify LibFuturo. Formal host/gameplay/Playstead
+acceptance remains consumer-owned.
+
+The v12 consumer review found no high-value Nesturbator-owned migration gap and
+recommended general emulator work with provider checks woven into relevant
+milestones. The owner approved v13 to complete RM-016's five NTSC DMA behaviors
+on current source after the exact v0.1.20 campaign showed all five still fail.
+The old Phase 24 candidate is on open PR #63 and its passing results do not
+transfer to current source. The exact release artifact is run
+[47748491756](https://github.com/szTheory/nesturbator/actions/runs/47748491756),
+bound to `939bfbed1c72586fa101959794b60039f31754e8`; it reports 119 PASS / 27
+FAIL across 146 scored rows. v13 will preserve protected passes, rederive the
+fix and current saved-state format, and inspect required CI timings without
+reducing coverage unless a safe measured improvement exists. OAM alignment is
+the next proposed accuracy cluster. RM-015 remains conditional on source/native
+triage establishing a core fault; scoped maintenance remains smaller. Mid/Long
+triggers did not change. No LibFuturo contact or repository change was needed.
+v12's CI timing review found the longest required platform and session-control
+jobs already run in parallel and no safe coverage-preserving cut; no CI lane,
+cache or dependency change was selected. Existing D-39, capture-3, capture-4
+and interrupted campaign stops remain unchanged.

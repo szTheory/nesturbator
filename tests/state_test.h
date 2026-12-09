@@ -356,9 +356,12 @@ static inline void st_poison(nesturbator *inst)
 #define ST_STRESS_N 0
 #endif
 #ifndef ST_STRESS_G
-/* Under shared entry and C4 vector takeover, within 61 boundaries G=9 reaches
-   pending OAM on both boards while preserving pending DMC and IRQ polls. */
-#define ST_STRESS_G 9
+/* Under shared entry and C4 vector takeover, within 61 boundaries G=3 reaches
+   pending OAM on both boards while preserving pending DMC and IRQ polls. The
+   shorter gap follows the corrected DMC-during-OAM timing: a DMC get inside
+   OAM DMA now costs two cycles instead of a full independent steal, so the
+   $4014 write lands earlier in the NMI handler. */
+#define ST_STRESS_G 3
 #endif
 #define ST_E(buf, idx, ...)                                                                        \
     do {                                                                                           \
