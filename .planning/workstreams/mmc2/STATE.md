@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v13
 milestone_name: Complete NTSC DMA accuracy
-current_phase: 32
-status: completed
+status: Awaiting next milestone
 stopped_at: Phase 32 complete — all phases complete
-last_updated: "2026-12-09T06:42:39.909Z"
+last_updated: "2026-12-09T15:08:20.271Z"
 last_activity: 2026-12-09
-last_activity_desc: Phase 32 complete
-state_head: 846317fc72949f07cb21aab650c0bd69c1eee83a
+last_activity_desc: Milestone v13 completed and archived
+state_head: c10079f06ebd272e3c48362f290ee9c1c6536d38
 progress:
   total_phases: 1
   completed_phases: 1
   total_plans: 12
   completed_plans: 12
   percent: 100
+current_phase: 32
 ---
 
 # Project State
@@ -31,12 +31,10 @@ See the [shared project](../../PROJECT.md), [archived v12 roadmap](milestones/v1
 
 ## Current Position
 
-Phase: 32
-Plan: Not started
-Status: All phases complete
-Last activity: 2026-12-09 — Phase 32 complete
-
-Progress: [██████████] 100%
+Phase: Milestone v13 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-12-09 — Milestone v13 completed and archived
 
 ## Performance Metrics
 
@@ -140,6 +138,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 | Category | Item | Status | Deferred At | Milestone |
 |----------|------|--------|-------------|-----------|
+| deferred_items | 21/deferred-items.md: WINDOWS.md ledger counts 18 frontmatter entries vs 17 JSON/table records; append refused; deferred to planning-health work | acknowledged | 2026-12-09 | v13 |
+| deferred_items | 21/deferred-items.md: local macOS arm64 nofp rejected Apple stack-protector symbols; hosted nofp is Linux-only; keep gate, await Linux CI | acknowledged | 2026-12-09 | v13 |
 | verification_gaps | 31/31-VERIFICATION.md | human_needed | 2026-12-07 | v12 |
 | debug_sessions | entry-review-inhibition | verifying | 2026-12-07 | v12 |
 | todos | 2026-10-26-add-reproducible-owned-property-tests.md | presence-only | 2026-12-07 | v12 |

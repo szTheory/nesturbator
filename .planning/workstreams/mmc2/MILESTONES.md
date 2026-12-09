@@ -1,5 +1,26 @@
 # Milestones
 
+## v13 Complete NTSC DMA accuracy (Shipped: 2026-12-09)
+
+**Phases completed:** 1 phases, 12 plans, 24 tasks
+
+**Key accomplishments:**
+- Revalidated the DMC write-landing retry path and corrected DMC DMA during OAM DMA so the overlap costs two cycles in the interior and one or three at the end while every OAM byte still transfers once and in order.
+- Added a bounded one-shot DMC abort countdown and made explicit disable and implicit last-byte stops leave exactly one halted read with no sample fetch, while a CPU write suppresses the halt and loop/IRQ/enable behavior is preserved.
+- DMC sample fetches now use the documented split register decode, so a fetch ending `$15`-`$17` hits `$4015`-`$4017` while the CPU is parked in `$4000`-`$401F`, with independent bus.unit controls and provider metadata repinned to ABI 1, behavior revision 13 and state format 5.
+- Separate candidate acceptance that authenticates immutable AccuracyCoin history by digest and qualifies only a fresh exact-source report with all five targets, every protected PASS and explicit non-target dispositions.
+- Frozen candidate `ac85db7` passed the cheap preflight and ran the full CI workflow under the 1800 s watchdog, but only 1 of 5 AccuracyCoin DMA targets passes, so qualification is blocked and no requirement is claimed.
+- Frozen candidate `ac85db7` passed the cheap preflight and ran the full CI workflow under the 1800 s watchdog, but only 1 of 5 AccuracyCoin DMA targets passes, so qualification is blocked and no requirement is claimed.
+- The corrected current-source candidate passed the full local workflow, the complete 17-job hosted candidate CI and the resulting-main CI, then the normal release-please path published immutable `v0.1.21` with 18 verified archives, `SHA256SUMS` and an attested provider receipt.
+- Restored the DMC output unit's continuous silent eight-bit cycles and fresh-byte gating, so the pinned AccuracyCoin Test 9 sequence takes the four-cycle PUT-halt form and the final `$4000` open-bus read is 0 through the real CPU/DMC scheduler.
+- Drove the OAM DMA arbiter from the global APU get/put phase, so the pinned DMC DMA + OAM DMA duration key `4,3,4,3,4,3,2,1,…,2,0,1,2,3,3,4,3,4,3,4,3` now reproduces through the real CPU, bus, DMC scheduler and output unit at all 32 offsets.
+- The DMC reader stop now arms from the real next output boundary: a one-clock stop pre-arms the ordinary four-cycle PUT reload, a two-or-three-clock stop leaves the one-shot aborted halt, and only a write whose own cycle is the halt clock suppresses it, so the pinned Explicit DMA Abort key `4,4,4,4,4,4,3,4,1,1,0,0,0,0,0,0` reproduces through the real CPU, bus, DMC timer, output unit and `$4015` decode.
+- The three pinned pre-1990 implicit-abort keys (0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0 / 0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0 / 0,0,0,0,0,0,0,0,0,0,4,4,4,4,4,4) reproduce through the real CPU, bus, DMC timer, output unit and non-looping completion path; the immediate-fresh-byte wrong model first differs at Loop3 offset 8, so the owned oracle rejects the later RP2A03G/H profile.
+- Consolidated the post-correction compatibility identity to ABI 1, behaviour revision 16 and state format 6, and aligned every owned pin consumer, after deriving the revision from the three output-changing correction plans and excluding Plan 32-10's unjustified bump. No emulated behavior changed.
+- The exact corrected candidate `1ce3401` passes the full local CI workflow with the full AccuracyCoin campaign enabled: 702/702 tests and package in 365 s under the 1800 s watchdog, all five DMA targets pass, all 20 protected PASS keys remain passing, and the halted 32-05 attempt is preserved byte-for-byte.
+
+---
+
 ## v12 Version-bound NTSC provider handoff (Shipped: 2026-12-07)
 
 **Phases completed:** 1 phase, 10 plans; task count is not recorded in the plan summaries.
