@@ -2,50 +2,26 @@
 
 ## Milestones
 
-- 🚧 **v13 Complete NTSC DMA accuracy** — Phase 32 approved and discussed; all seven requirements map to the phase. Planning is next.
-- ✅ **v10 Bounded MMC2 mapper 9** — Phase 29 delivered; see [v10 roadmap](milestones/v10-ROADMAP.md) and [handoff](V10-HANDOFF.md).
-- ✅ **v11 MMC2 mainline compatibility port** — Phase 30 shipped in v0.1.14; see [v11 archive](milestones/v11-ROADMAP.md) and [audit](milestones/v11-MILESTONE-AUDIT.md).
-- ✅ **v12 Version-bound NTSC provider handoff** — Phase 31 published immutable v0.1.20 with its release-bound provider receipt. Closed under an owner-accepted DELIVERY-01 override; the raw phase verification remains `human_needed` and DELIVERY-01 remains partial. See the [v12 archive](milestones/v12-ROADMAP.md), [requirements](milestones/v12-REQUIREMENTS.md), [audit](milestones/v12-MILESTONE-AUDIT.md), and [phase evidence](milestones/v12-phases/31-ntsc-provider-release-and-receipt/).
-
-## Phases
-
-- [ ] **Phase 32: Current-source NTSC DMA completion** — Correct the five selected DMA behaviors on current mainline, preserve state/regression contracts, and qualify the exact candidate through existing gates.
-
-<details>
-<summary>✅ v10 Bounded MMC2 mapper 9</summary>
-
-- [x] Phase 29: Bounded MMC2 mapper 9 profile — completed 2026-11-19.
-
-</details>
-
-<details>
-<summary>✅ v11 MMC2 mainline compatibility port</summary>
-
-- [x] Phase 30: MMC2 mainline compatibility and delivery — completed 2026-11-19; released in v0.1.14.
-
-</details>
-
-<details>
-<summary>✅ v12 Version-bound NTSC provider handoff — completed 2026-12-07</summary>
-
-- [x] Phase 31: NTSC provider release and receipt — 10/10 plans summarized; v0.1.20 receipt and release verified. DELIVERY-01 is partial under the recorded closeout override; the exact PR #79 local full-workflow run was not retained.
-
-</details>
+- ✅ **v13 Complete NTSC DMA accuracy** — Phase 32 delivered the five selected NTSC DMA behaviors in v0.1.21; all seven requirements are complete and the milestone audit passed. See the [audit](v13-MILESTONE-AUDIT.md) and [requirements](v13-REQUIREMENTS.md).
+- ✅ **v12 Version-bound NTSC provider handoff** — Phase 31 published immutable v0.1.20 with its release-bound provider receipt. Closed under an owner-accepted DELIVERY-01 override; the raw phase verification remains `human_needed` and DELIVERY-01 remains partial. See the [v12 archive](v12-ROADMAP.md), [requirements](v12-REQUIREMENTS.md), [audit](v12-MILESTONE-AUDIT.md), and [phase evidence](v12-phases/31-ntsc-provider-release-and-receipt/).
+- ✅ **v11 MMC2 mainline compatibility port** — Phase 30 shipped in v0.1.14; see [v11 archive](v11-ROADMAP.md) and [audit](v11-MILESTONE-AUDIT.md).
+- ✅ **v10 Bounded MMC2 mapper 9** — Phase 29 delivered; see [v10 roadmap](v10-ROADMAP.md) and [handoff](../V10-HANDOFF.md).
 
 ## v13 — Complete NTSC DMA accuracy
 
-**Roadmap status:** Owner-approved on 2026-12-07; Phase 32 discussion is complete, including the candidate acceptance path. Planning is next.
+The [seven requirements](v13-REQUIREMENTS.md) completed RM-016 on current source.
+The v0.1.20 campaign failed all five targets; v13 re-derived the correction on
+current mainline and shipped it in immutable v0.1.21 with deterministic
+save/load, preserved protected PASS keys and exact-candidate qualification. CI
+timing and relevant documentation review were part of the same deliverable.
 
-The [seven requirements](REQUIREMENTS.md) complete RM-016 on current source.
-The v0.1.20 campaign still fails all five targets; the open PR #63 candidate's
-passing results do not qualify the current mainline. This is one cohesive phase:
-the DMA correction is incomplete without native continuation, regression
-protection and qualification. CI timing and relevant documentation review belong
-to that same deliverable and do not justify separate maintenance phases.
-
-The [product roadmap](../../PRODUCT-ROADMAP.md) retains OAM and other accuracy
+The [product roadmap](../../../PRODUCT-ROADMAP.md) retains OAM and other accuracy
 clusters as future proposals. LibFuturo owns its package refresh and consumer
-qualification. No consumer or broad title/hardware acceptance is added here.
+qualification. No consumer or broad title/hardware acceptance is claimed here.
+
+## Phases
+
+- [x] **Phase 32: Current-source NTSC DMA completion** — Corrected the five selected DMA behaviors on current mainline, preserved state/regression contracts, and qualified the exact candidate through existing gates; shipped in v0.1.21.
 
 ## Phase Details
 
@@ -61,23 +37,14 @@ qualification. No consumer or broad title/hardware acceptance is added here.
   4. The reviewed candidate has a passing full local CMake workflow and package checks within the 30-minute ceiling and stricter configured caps. The existing AccuracyCoin checks retain historical evidence validation and separately bind the fresh candidate report to the exact source, unchanged pin, complete row inventory, five target passes and protected PASS keys. Required hosted candidate, resulting-main and release checks identify the actual tested source/packages and pass before the normal release path proceeds.
   5. Required local and hosted job/step timings identify the critical path. Any timing improvement has before/after evidence and preserves every required job, test, gate and cap; if none is safe, the record explains why no timing change was made.
 
-**Plans**: 4 of the original 6 complete; 32-05 halted at the AccuracyCoin
-- [x] 32-05-PLAN.md
-
-target gate (only DMC DMA Bus Conflicts passed). A recovery discussion
-(decisions R-01..R-05 in 32-CONTEXT.md) opened a bounded correction cycle:
-- [x] 32-01-PLAN.md
-- [x] 32-02-PLAN.md
-- [x] 32-03-PLAN.md
-- [x] 32-04-PLAN.md
-- [~] 32-05-PLAN.md — halted; preserved as historical evidence (`32-05-HALTED-SUMMARY.md`), superseded by 32-12
-- [x] 32-06-PLAN.md — blocked until 32-12 requalifies
-- [x] 32-07-PLAN.md — DMA Landing on Write (0x26 sub-check 9), gap closure
-- [x] 32-08-PLAN.md — DMC DMA + OAM DMA (0x0a, 32-entry key), gap closure
-- [x] 32-09-PLAN.md — Explicit DMA Abort (0x0a, 16-entry key), gap closure
-- [x] 32-10-PLAN.md — Implicit DMA Abort (0x0a), gap closure
-- [x] 32-11-PLAN.md — final identity/pin alignment
-- [x] 32-12-PLAN.md — requalification and supersession of halted 32-05
+**Plans**: Twelve plan records (32-01..32-12). 32-05 halted at the AccuracyCoin
+target gate with only DMC DMA Bus Conflicts passing; its evidence is preserved
+and it was superseded by 32-12. A recovery discussion (R-01..R-05 in
+`32-CONTEXT.md`) opened the correction cycle: 32-07 (DMA Landing on Write),
+32-08 (DMC DMA + OAM DMA), 32-09 (Explicit DMA Abort) and 32-10 (Implicit DMA
+Abort) each reproduced a pinned key through the real CPU/bus/DMC scheduler;
+32-11 consolidated the compatibility identity; 32-12 requalified the exact
+candidate. See the [phase evidence](v13-phases/32-current-source-ntsc-dma-completion/).
 
 ### Entry and scope boundaries
 
@@ -91,8 +58,6 @@ target gate (only DMC DMA Bus Conflicts passed). A recovery discussion
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 32. Current-source NTSC DMA completion | 13/12 | Complete    | 2026-12-09 |
+| 32. Current-source NTSC DMA completion | 12/12 | Complete in v0.1.21 — 702/702 full local workflow in 365 s; all five targets and 20/20 protected keys pass; audit 7/7. | 2026-12-09 |
 
-**Coverage:** Seven of seven requirements map to Phase 32 exactly once; zero unmapped requirements.
-
-Next: `$gsd-plan-phase 32 --skip-research --ws mmc2` to create the exact Phase 32 execution plan without broad research.
+All seven v13 requirements map to Phase 32. See the [traceability table](v13-REQUIREMENTS.md#traceability).
