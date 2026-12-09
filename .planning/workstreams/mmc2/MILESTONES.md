@@ -4,12 +4,14 @@
 
 **Phases completed:** 1 phases, 12 plans, 24 tasks
 
+**Closeout:** `override_closeout`; two historical Phase 21 deferred items were acknowledged at this close (a WINDOWS.md ledger count mismatch and a local macOS nofp stack-protector note). Phase 32 verification passed 8/8 and the milestone audit passed 7/7 with integration INTEGRATED.
+**Known verification overrides:** 2 newly acknowledged, 15 carried forward from a prior close (see STATE.md Deferred Items).
+
 **Key accomplishments:**
 - Revalidated the DMC write-landing retry path and corrected DMC DMA during OAM DMA so the overlap costs two cycles in the interior and one or three at the end while every OAM byte still transfers once and in order.
 - Added a bounded one-shot DMC abort countdown and made explicit disable and implicit last-byte stops leave exactly one halted read with no sample fetch, while a CPU write suppresses the halt and loop/IRQ/enable behavior is preserved.
 - DMC sample fetches now use the documented split register decode, so a fetch ending `$15`-`$17` hits `$4015`-`$4017` while the CPU is parked in `$4000`-`$401F`, with independent bus.unit controls and provider metadata repinned to ABI 1, behavior revision 13 and state format 5.
 - Separate candidate acceptance that authenticates immutable AccuracyCoin history by digest and qualifies only a fresh exact-source report with all five targets, every protected PASS and explicit non-target dispositions.
-- Frozen candidate `ac85db7` passed the cheap preflight and ran the full CI workflow under the 1800 s watchdog, but only 1 of 5 AccuracyCoin DMA targets passes, so qualification is blocked and no requirement is claimed.
 - Frozen candidate `ac85db7` passed the cheap preflight and ran the full CI workflow under the 1800 s watchdog, but only 1 of 5 AccuracyCoin DMA targets passes, so qualification is blocked and no requirement is claimed.
 - The corrected current-source candidate passed the full local workflow, the complete 17-job hosted candidate CI and the resulting-main CI, then the normal release-please path published immutable `v0.1.21` with 18 verified archives, `SHA256SUMS` and an attested provider receipt.
 - Restored the DMC output unit's continuous silent eight-bit cycles and fresh-byte gating, so the pinned AccuracyCoin Test 9 sequence takes the four-cycle PUT-halt form and the final `$4000` open-bus read is 0 through the real CPU/DMC scheduler.
