@@ -21,13 +21,13 @@ current_phase: 32
 
 ## Project Reference
 
-Current v13: [approved requirements](REQUIREMENTS.md) and [approved roadmap](ROADMAP.md).
+v13 is complete and archived: [v13 roadmap](milestones/v13-ROADMAP.md), [v13 requirements](milestones/v13-REQUIREMENTS.md) and [v13 audit](milestones/v13-MILESTONE-AUDIT.md). Next milestone planning starts with fresh requirements.
 
 See the [shared project](../../PROJECT.md), [archived v12 roadmap](milestones/v12-ROADMAP.md), [archived v12 requirements](milestones/v12-REQUIREMENTS.md), [v12 audit](milestones/v12-MILESTONE-AUDIT.md), [v12 product roadmap](milestones/v12-PRODUCT-ROADMAP.md), [v12 milestone context](milestones/v12-MILESTONE-CONTEXT.md), [archived v11 requirements](milestones/v11-REQUIREMENTS.md),
 [archived v11 roadmap](milestones/v11-ROADMAP.md) and [v11 handoff](V11-HANDOFF.md).
 
 **Core value:** Console behavior reproduced identically across platforms by a small MIT-licensed C core.
-**Current focus:** Phase 32 — Current-source NTSC DMA completion
+**Current focus:** Planning the next milestone
 
 ## Current Position
 
@@ -38,7 +38,7 @@ Last activity: 2026-12-09 — Milestone v13 completed and archived
 
 ## Performance Metrics
 
-v13 has six execution plans and no product measurements yet. The bounded timing
+v13 has twelve execution plans and no product measurements yet. The bounded timing
 review belongs to Phase 32 and must preserve required gates and existing limits.
 
 No new v12 performance budget or benchmark was established. The functional

@@ -200,6 +200,41 @@
 - Sessions: not tracked.
 - Notable: required Release CI completed successfully; the longest platform and session-control jobs were 571s, 540s, 457s and 407s and were already parallel. No recurring CI change was justified.
 
+## Milestone: v13 — Complete NTSC DMA accuracy
+
+**Shipped:** 2026-12-09
+**Phases:** 1 | **Plans:** 12 | **Tasks:** 24 | **Release:** v0.1.21
+
+### What Was Built
+- Corrected the five selected NTSC DMA behaviors on current mainline: DMA Landing on Write, DMC DMA + OAM DMA, DMC DMA Bus Conflicts, Explicit DMA Abort and Implicit DMA Abort, driven through the real CPU, bus and DMC scheduler.
+- Deterministic save/load during in-flight DMA, with ABI 1, behavior revision 16 and state format 6; incompatible prior states remain refused under the no-converter policy.
+- A separate exact-candidate acceptance path that authenticates immutable AccuracyCoin history and binds a fresh report to the exact source, pin and complete row inventory while preserving 20/20 protected PASS keys.
+- Immutable v0.1.21 with 18 verified archives, `SHA256SUMS` and an attested provider receipt.
+
+### What Worked
+- The recovery discussion split the halted 32-05 failure into four independent gap-closure plans (32-07..32-10) with real-scheduler oracles; each pinned key reproduced through production code rather than injected state.
+- Plan 32-12 requalified the exact corrected candidate in one full local workflow (702/702 in 365 s under the 1800 s cap) before the hosted release path.
+- The milestone audit cross-checked REQUIREMENTS, VERIFICATION and SUMMARY frontmatter, then the verifier independently caught and corrected one DOC-01 README drift without a stale line reaching any archive.
+
+### What Was Inefficient
+- The original six-plan split halted at 32-05 with only one of five targets passing, forcing a five-plan correction cycle and a supersession record.
+- Plan 32-10 briefly proposed an unjustified behavior-revision bump; 32-11 had to consolidate the identity and exclude it.
+
+### Patterns Established
+- Pin each DMA behavior with a real-scheduler duration key and an owned wrong-model control; injected-state fixtures alone do not qualify.
+- Keep historical campaign evidence immutable and add a separate candidate-acceptance path bound to exact source and pin.
+- Derive the compatibility identity from the output-changing corrections, not from every plan, and align every owned pin consumer in one step.
+
+### Key Lessons
+1. When a qualification plan fails at the target gate, preserve its halted evidence and re-derive the correction as independent owned plans rather than retrying the same candidate.
+2. A real CPU/bus/DMC scheduler oracle rejects plausible but wrong timing models that a state-injected test would accept.
+3. Keep release identity and documentation in lockstep; a single stale README revision number is a DOC-01 defect even when no archive contains it.
+
+### Cost Observations
+- Model mix: not tracked.
+- Sessions: not tracked.
+- Notable: the exact corrected candidate passed the full local workflow with the full campaign in 365 s; hosted candidate, resulting-main and release checks passed on the actual tested source. Two historical Phase 21 deferred items were acknowledged at close; 15 earlier acknowledgements remain carried forward.
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
@@ -211,6 +246,7 @@
 | v3 | — | 5 | Measured timeouts with run IDs; claims tied to tests at configure time; per-PR perf gate |
 | v4 | — | 3 | Rolling product roadmap at both boundaries; loop recovery that binds acceptance to product behaviour |
 | v12 | — | 1 | Release-bound provider receipt; exact CI identities; explicit evidence override preserves local provenance gap |
+| v13 | — | 1 | Real-scheduler DMA oracles; separate candidate-acceptance path; identity derived from output-changing corrections |
 
 ### Cumulative Quality
 
@@ -221,6 +257,7 @@
 | v3 | 633 CTest tests in `ci` | not measured | all (only `libretro.h` vendored) |
 | v4 | 669 CTest tests in `ci` | 24 core functions beyond loader corpora (execution fuzz) | all (only `libretro.h` vendored) |
 | v12 | 702 CTest tests passed on retained earlier source-bound candidates; exact release CI passed | 5/6 requirements complete; 6/7 verification truths | all (only `libretro.h` vendored) |
+| v13 | 702 CTest tests in the full local workflow with the full campaign (365 s); exact candidate/main/release CI passed | 7/7 requirements; 8/8 verification truths | all (only `libretro.h` vendored) |
 
 ### Top Lessons (Verified Across Milestones)
 
