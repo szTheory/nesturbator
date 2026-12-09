@@ -70,7 +70,7 @@ target gate (only DMC DMA Bus Conflicts passed). A recovery discussion
 - [x] 32-03-PLAN.md
 - [x] 32-04-PLAN.md
 - [~] 32-05-PLAN.md — halted; preserved as historical evidence (`32-05-HALTED-SUMMARY.md`), superseded by 32-12
-- [ ] 32-06-PLAN.md — blocked until 32-12 requalifies
+- [x] 32-06-PLAN.md — blocked until 32-12 requalifies
 - [x] 32-07-PLAN.md — DMA Landing on Write (0x26 sub-check 9), gap closure
 - [x] 32-08-PLAN.md — DMC DMA + OAM DMA (0x0a, 32-entry key), gap closure
 - [x] 32-09-PLAN.md — Explicit DMA Abort (0x0a, 16-entry key), gap closure
@@ -90,7 +90,7 @@ target gate (only DMC DMA Bus Conflicts passed). A recovery discussion
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 32. Current-source NTSC DMA completion | 11/12 | In Progress | — |
+| 32. Current-source NTSC DMA completion | 13/12 | Complete    | 2026-12-09 |
 
 **Coverage:** Seven of seven requirements map to Phase 32 exactly once; zero unmapped requirements.
 

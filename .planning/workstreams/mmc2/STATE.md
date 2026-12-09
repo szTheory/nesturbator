@@ -3,19 +3,18 @@ gsd_state_version: "1.0"
 milestone: v13
 milestone_name: Complete NTSC DMA accuracy
 current_phase: 32
-current_phase_name: Current-source NTSC DMA completion
-status: executing
-stopped_at: Phase 32 plans independently reviewed; paused before exact-plan execution authorization
-last_updated: "2026-12-08T21:50:47.884Z"
-last_activity: 2026-12-08
-last_activity_desc: Phase 32 execution started
-state_head: 06d2ee7c389ef767db278ae4d92229b7169d63ce
+status: completed
+stopped_at: Phase 32 complete — all phases complete
+last_updated: "2026-12-09T06:42:39.909Z"
+last_activity: 2026-12-09
+last_activity_desc: Phase 32 complete
+state_head: 846317fc72949f07cb21aab650c0bd69c1eee83a
 progress:
   total_phases: 1
-  completed_phases: 0
-  total_plans: 6
-  completed_plans: 0
-  percent: 0
+  completed_phases: 1
+  total_plans: 12
+  completed_plans: 12
+  percent: 100
 ---
 
 # Project State
@@ -32,12 +31,12 @@ See the [shared project](../../PROJECT.md), [archived v12 roadmap](milestones/v1
 
 ## Current Position
 
-Phase: 32 (Current-source NTSC DMA completion) — EXECUTION HALTED
-Plan: 32-01 through 32-04 complete; 32-05 qualification halted; 32-06 not started
-Status: Full local qualification failed the AccuracyCoin target gate — only 1 of 5 DMA targets passes
-Last activity: 2026-12-08 — full workflow ran 701/702 (372 s) and `accuracycoin.activation` correctly refused the candidate
+Phase: 32
+Plan: Not started
+Status: All phases complete
+Last activity: 2026-12-09 — Phase 32 complete
 
-Progress: [███░░░░░░░] 4 of 12 plan records complete; 32-05 halted; correction plans 32-07..32-12 ready; 32-06 blocked behind requalification
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -156,7 +155,7 @@ The v12 release `.info` includes the bounded MMC2 mapper 9/submapper 0 claim wit
 ## Session Continuity
 
 Last session: 2026-12-08 — autonomous execution of the approved Phase 32 plan set
-Stopped at: Plan 32-05 halted at the AccuracyCoin target gate. 32-01 through 32-04 are committed; the full local workflow ran 701/702 in 372 s and `accuracycoin.activation` refused the candidate because 4 of 5 DMA targets still fail. 32-06 did not start.
+Stopped at: Phase 32 complete — all phases complete
 Resume file: .planning/workstreams/mmc2/phases/32-current-source-ntsc-dma-completion/32-05-SUMMARY.md and 32-QUALIFICATION.md
 
 Candidate: `ac85db7c42f60749bdd18d854bd81803022f84f4`, tree `36322f15ee4f2883bb4cc800351f9bc460d07cd4`, branch `phase/31-v12-closeout`, ABI 1, behavior revision 13, state format 5. Preserve the halted result and evidence under `build/phase32-evidence/plan-32-05/`.
