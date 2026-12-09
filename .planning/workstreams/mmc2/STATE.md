@@ -296,3 +296,14 @@ and create a fresh reviewed plan before any timed execution.
 ## Operator Next Steps
 
 - Start the next milestone with $gsd-new-milestone
+
+## Milestone closeout status — 2026-12-09
+
+**v13 is delivered and verified; only the archival step remains.**
+
+- Release **v0.1.21** is published immutable at `846317f` (18 archives + `SHA256SUMS` + `provider-ntsc-release.json`, receipt sha256 `938c41a0…0a69`). All five DMA targets pass; 20/20 protected keys; campaign 124 PASS / 22 FAIL; 702/702 local workflow with the full campaign under the 1800 s cap. Candidate PR #90 and release PR #91 passed required hosted checks; six-platform hashes identical.
+- Phase 32 verification: **passed 8/8** (`32-VERIFICATION.md`). One DOC-01 README drift (revision 17 vs 16) was corrected on main; the verifier confirmed no component archive ever contained the stale line.
+- Milestone audit: **passed 7/7 requirements**, integration **INTEGRATED**, no blockers (`v13-MILESTONE-AUDIT.md`, commit `838ab1e`). Two acknowledged non-blocking tech-debt items: a dated historical coordination note still says revision 17; hosts hardcode state-header offsets without a compile-time binding.
+- This closeout branch `phase/v13-closeout` (from `origin/main` at `846317f`) holds commits `dd4da70` (phase closeout: README fix, VERIFICATION, 32-06/HOSTED/RELEASE docs, phase-complete tracking) and `838ab1e` (audit). It is **not yet pushed or merged**.
+
+**Next step (blocked by the permission classifier in this session):** `$gsd-complete-milestone v13 --ws mmc2` archives v13 and refreshes the product roadmap per the rolling-direction rule. Then push/merge the `phase/v13-closeout` docs PR. The user must run that command or grant the Skill permission.
