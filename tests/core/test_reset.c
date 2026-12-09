@@ -305,6 +305,11 @@ static void check_window_boundary(uint16_t reg)
         CHECK_EQ_HEX(nes->ppu.control, 0x13u);
         CHECK_EQ_HEX(nes->ppu.t, 0x0c00u);
     } else if (reg == 0x2001u) {
+        /* A rendering change on an active line is accepted at once but takes
+           effect after the documented three-dot effect delay. [HWP.04] */
+        CHECK_EQ_HEX(nes->ppu.mask, 0u);
+        CHECK_EQ_HEX(nes->ppu.mask_pending, 0x13u);
+        nesturbator__ppu_run_until(nes, nes->ppu.ppu_ticks + 24u);
         CHECK_EQ_HEX(nes->ppu.mask, 0x13u);
     } else if (reg == 0x2005u) {
         CHECK_EQ_U64(nes->ppu.address_latch, 1u);

@@ -20,6 +20,12 @@ static void set_bus(struct nesturbator *nes, uint16_t addr)
     }
 }
 
+/* A $2001 rendering-enable or disable written while the PPU is on an active
+   line takes effect about three dots after the write, the low end of the
+   documented three-to-four-dot effect delay. [HWP.04] The delay is bounded to
+   that transition: writes outside the active lines apply at once. */
+#define PPU_MASK_EFFECT_DELAY 3u
+
 /* The fetch pipeline runs when background or sprites are on, on the visible lines and the
    pre-render line. Otherwise the bus shows v. [NESdev Wiki, PPU rendering and PPU scrolling] */
 static int rendering_active(const struct nesturbator *nes)
@@ -172,11 +178,78 @@ static void background_access(struct nesturbator *nes)
     }
 }
 
+/* The scanline range test: the target line minus the byte position is within
+   the sprite height, with the pre-render first-row wrap. The copied X byte
+   repeats this same test. [AccuracyCoin Misaligned OAM behavior, tests 4-7;
+   NESdev Wiki, PPU sprite evaluation] */
+static int sprite_in_range(const struct nesturbator__ppu *ppu, uint8_t position)
+{
+    uint16_t top = (uint16_t)position + 1u;
+    uint8_t height = (ppu->control & 0x20u) != 0u ? 16u : 8u;
+    if (ppu->eval_target == 0u && top == 256u)
+        return 1;
+    return (uint16_t)ppu->eval_target >= top && (uint16_t)ppu->eval_target < top + height;
+}
+
+/* Store a primary OAM walk position computed as an 8-bit address. A result past
+   $FF ends the walk: 64 is the finished sentinel the evaluation loop stops on.
+   [AccuracyCoin Misaligned OAM behavior, LUTs and tests 2-7] */
+static void set_eval_address(struct nesturbator__ppu *ppu, uint16_t address, uint16_t mask)
+{
+    if (address > 0xffu) {
+        ppu->eval_n = 64u;
+        ppu->eval_m = 0u;
+        return;
+    }
+    address = (uint16_t)(address & mask);
+    ppu->eval_n = (uint8_t)(address >> 2);
+    ppu->eval_m = (uint8_t)(address & 3u);
+}
+
+/* The secondary-OAM address is five bits. It advances four times per copied
+   sprite during evaluation and four times per fetch slot at 8-dot offsets 0, 1,
+   2 and 7; a step past 31 wraps to 0 and raises the overflow latch, which
+   inhibits further increments. [HWP.18 obj_eval; NESdev Wiki, PPU sprite
+   evaluation] */
+static void oam2_increment(struct nesturbator__ppu *ppu)
+{
+    if (ppu->oam2_overflow != 0u)
+        return;
+    if (ppu->oam2_addr == 31u) {
+        ppu->oam2_addr = 0u;
+        ppu->oam2_overflow = 1u;
+    } else {
+        ppu->oam2_addr++;
+    }
+}
+
+/* A fetch reads the secondary-OAM byte the counter points at. Once the
+   overflow latch is set the address is frozen at 0, so the Y, tile, attribute
+   and X fields of every slot read OAM2[0]. [AccuracyCoin Frozen OAM2 Increment,
+   tests 2-4; NESdev Wiki, PPU sprite evaluation] */
+static uint8_t oam2_fetch_byte(const struct nesturbator__ppu *ppu, unsigned slot, unsigned byte)
+{
+    uint16_t index = ppu->oam2_overflow != 0u ? 0u : (uint16_t)(slot * 4u + byte);
+    return ppu->secondary_oam[index];
+}
+
 static void sprite_evaluate(struct nesturbator *nes)
 {
     struct nesturbator__ppu *ppu = &nes->ppu;
     if (ppu->scanline > 239u && ppu->scanline != 261u)
         return;
+    /* The overflow comparison result reaches the readable status bit on the following dot.
+       AccuracyCoin TEST_2002FlagTiming distinguishes this from the compare dot at M2 fall. */
+    if (ppu->eval_remaining == 3u && ppu->eval_count == 8u && ppu->scanline != 261u &&
+        ppu->dot >= 65u && (ppu->dot & 1u) != 0u)
+        ppu->status |= 0x20u;
+    if ((ppu->mask & 0x18u) == 0u)
+        return;
+    /* Sprite evaluation starts only while rendering is enabled, so secondary
+       OAM, eval_count and the OAM2 latch survive disabled scanlines. A
+       rendering toggle before dot 257 then fetches the preserved slots.
+       [AccuracyCoin Frozen OAM2 Increment, tests 2-4; NESdev Wiki, PPU sprite
+       evaluation] */
     if (ppu->dot == 65u) {
         ppu->eval_count = 0u;
         /* OAMADDR at dot 65 sets where evaluation starts and which sprite counts as sprite 0; a
@@ -187,18 +260,21 @@ static void sprite_evaluate(struct nesturbator *nes)
         ppu->eval_m = (uint8_t)(ppu->oam_addr & 3u);
         ppu->eval_remaining = 0u;
         ppu->eval_copy_remaining = 0u;
+        /* Only the secondary-OAM address resets here; the overflow latch
+           survives unless dots 63, 255 or 339 cleared it. [AccuracyCoin Frozen
+           OAM2 Increment, tests 2-4; NESdev Wiki, PPU sprite evaluation] */
+        ppu->oam2_addr = 0u;
         /* Pre-render evaluation prepares visible scanline zero; Y+1 wraps
            at eight bits on the 2C02. [HWP.02][HWP.06] */
         ppu->eval_target = ppu->scanline == 261u ? 0u : (uint8_t)(ppu->scanline + 1u);
         memset(ppu->secondary_oam, 0xff, sizeof ppu->secondary_oam);
     }
-    /* The overflow comparison result reaches the readable status bit on the following dot.
-       AccuracyCoin TEST_2002FlagTiming distinguishes this from the compare dot at M2 fall. */
-    if (ppu->eval_remaining == 3u && ppu->eval_count == 8u && ppu->scanline != 261u &&
-        ppu->dot >= 65u && (ppu->dot & 1u) != 0u)
-        ppu->status |= 0x20u;
-    if ((ppu->mask & 0x18u) == 0u)
-        return;
+    /* The OAM2 overflow latch clears only at dots 63, 255 and 339 while
+       rendering is enabled. It survives disabled scanlines and the dot-257
+       address reset. [AccuracyCoin Frozen OAM2 Increment, tests 2-4; NESdev
+       Wiki, PPU sprite evaluation] */
+    if (ppu->dot == 63u || ppu->dot == 255u || ppu->dot == 339u)
+        ppu->oam2_overflow = 0u;
     if (ppu->dot < 65u || ppu->dot > 256u)
         return;
     if (ppu->eval_n >= 64u)
@@ -214,9 +290,19 @@ static void sprite_evaluate(struct nesturbator *nes)
     }
     if (ppu->eval_copy_remaining != 0u) {
         uint16_t slot_base = (uint16_t)(ppu->eval_count - 1u) * 4u;
+        uint16_t byte_address = (uint16_t)((uint16_t)ppu->eval_n * 4u + ppu->eval_m);
         /* Secondary OAM is filled in copy order, not indexed by the primary byte offset. */
         ppu->secondary_oam[slot_base + (4u - ppu->eval_copy_remaining)] = ppu->eval_latch;
+        oam2_increment(ppu); /* four secondary-OAM writes per copied sprite */
         ppu->eval_copy_remaining--;
+        /* The X byte is the fourth copied byte and repeats the Y range test. Out of
+           range it advances one byte and masks with $FC, whatever secondary OAM
+           holds; an aligned sprite lands on the next sprite and is unchanged.
+           [AccuracyCoin Misaligned OAM behavior, tests 4-7] */
+        if (ppu->eval_copy_remaining == 0u && !sprite_in_range(ppu, ppu->eval_latch)) {
+            set_eval_address(ppu, (uint16_t)(byte_address + 1u), 0xfcu);
+            return;
+        }
         ppu->eval_m = (uint8_t)((ppu->eval_m + 1u) & 3u);
         if (ppu->eval_m == 0u)
             ppu->eval_n++;
@@ -229,14 +315,11 @@ static void sprite_evaluate(struct nesturbator *nes)
             ppu->eval_n++;
         return;
     }
-    uint16_t top = (uint16_t)ppu->eval_latch + 1u;
-    uint8_t height = (ppu->control & 0x20u) != 0u ? 16u : 8u;
-    uint8_t wraps_to_first_row = ppu->eval_target == 0u && top == 256u;
-    if (wraps_to_first_row != 0u ||
-        ((uint16_t)ppu->eval_target >= top && (uint16_t)ppu->eval_target < top + height)) {
+    if (sprite_in_range(ppu, ppu->eval_latch)) {
         if (ppu->eval_count < 8u) {
             uint8_t slot = ppu->eval_count++;
             ppu->secondary_oam[(uint16_t)slot * 4u] = ppu->eval_latch;
+            oam2_increment(ppu); /* the copied Y is one of the four writes */
             /* The sprite found in range on the dot-66 read is sprite zero. */
             ppu->eval_sprite_zero[slot] = (ppu->dot == 66u);
             ppu->eval_m = (uint8_t)((ppu->eval_m + 1u) & 3u);
@@ -252,11 +335,17 @@ static void sprite_evaluate(struct nesturbator *nes)
             return;
         }
     }
-    ppu->eval_n++;
-    if (ppu->eval_count == 8u)
-        ppu->eval_m = (uint8_t)((ppu->eval_m + 1u) & 3u);
-    else
-        ppu->eval_m = 0u;
+    /* Y out of range. With fewer than eight sprites in secondary OAM the address
+       advances 4 and is realigned with AND $FC; with eight it advances 5 with no
+       mask, so a byte offset of 3 carries the sprite index by two. [AccuracyCoin
+       Misaligned OAM behavior, tests 2-3 and 7] */
+    {
+        uint16_t next = (uint16_t)((uint16_t)ppu->eval_n * 4u + ppu->eval_m);
+        if (ppu->eval_count == 8u)
+            set_eval_address(ppu, (uint16_t)(next + 5u), 0xffu);
+        else
+            set_eval_address(ppu, (uint16_t)(next + 4u), 0xfcu);
+    }
 }
 
 static uint8_t reverse_bits(uint8_t value)
@@ -275,11 +364,10 @@ static inline uint16_t sprite_pattern_address(const struct nesturbator *nes, uns
 {
     const struct nesturbator__ppu *ppu = &nes->ppu;
     uint8_t height = (ppu->control & 0x20u) != 0u ? 16u : 8u;
-    uint16_t base = (uint16_t)(slot * 4u);
-    uint8_t tile = slot < ppu->eval_count ? ppu->secondary_oam[base + 1u] : 0xffu;
-    uint8_t attr = ppu->secondary_oam[base + 2u];
+    uint8_t tile = slot < ppu->eval_count ? oam2_fetch_byte(ppu, slot, 1u) : 0xffu;
+    uint8_t attr = oam2_fetch_byte(ppu, slot, 2u);
     uint8_t target = ppu->scanline == 261u ? 0u : (uint8_t)(ppu->scanline + 1u);
-    uint16_t top = (uint16_t)ppu->secondary_oam[base] + 1u;
+    uint16_t top = (uint16_t)oam2_fetch_byte(ppu, slot, 0u) + 1u;
     uint8_t row = target == 0u && top == 256u ? 0u : (uint8_t)((uint16_t)target - top);
     if ((attr & 0x80u) != 0u)
         row = (uint8_t)(height - 1u - row);
@@ -313,13 +401,21 @@ static void sprite_access(struct nesturbator *nes)
        2C02G corruption that accompanies it is not modelled. [NESdev Wiki, PPU registers, OAMADDR
        values during rendering] */
     ppu->oam_addr = 0u;
+    /* Only the secondary-OAM address resets at dot 257, then the first fetch
+       offset advances it; the overflow latch persists. */
+    if (ppu->dot == 257u)
+        ppu->oam2_addr = 0u;
     int filled = slot < ppu->eval_count;
     switch (offset & 7u) {
     case 0u:
     case 2u:
         address_dot(nes, nt_address(nes));
+        oam2_increment(ppu); /* fetch offsets 0 and 2 advance the counter */
         break;
     case 1u:
+        (void)read_dot(nes, nt_address(nes));
+        oam2_increment(ppu); /* fetch offset 1 advances the counter */
+        break;
     case 3u:
         (void)read_dot(nes, nt_address(nes));
         break;
@@ -336,14 +432,16 @@ static void sprite_access(struct nesturbator *nes)
         break;
     default: {
         uint8_t hi = read_dot(nes, sprite_pattern_address(nes, slot, 1u));
-        uint8_t attr = ppu->secondary_oam[slot * 4u + 2u];
+        uint8_t attr = oam2_fetch_byte(ppu, slot, 2u);
         ppu->sprite_hi[slot] = filled ? hi : 0u;
         if (filled && (attr & 0x40u) != 0u) {
             ppu->sprite_lo[slot] = reverse_bits(ppu->sprite_lo[slot]);
             ppu->sprite_hi[slot] = reverse_bits(ppu->sprite_hi[slot]);
         }
-        ppu->sprite_x[slot] = ppu->secondary_oam[slot * 4u + 3u];
+        ppu->sprite_x[slot] = oam2_fetch_byte(ppu, slot, 3u);
         ppu->sprite_attr[slot] = attr;
+        /* Fetch offset 7 reads the X byte and then advances the counter. */
+        oam2_increment(ppu);
         ppu->sprite_zero[slot] = filled ? ppu->eval_sprite_zero[slot] : 0u;
         uint8_t bit = (uint8_t)(1u << slot);
         ppu->sprite_zero_slots = (uint8_t)((ppu->sprite_zero_slots & (uint8_t)~bit) |
@@ -528,6 +626,14 @@ void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
                 nes->ppu.io_bus = 0u;
         }
         nes->ppu.dot++;
+        /* A pending $2001 rendering transition counts down one dot at a time
+           and lands on the masked field before this dot's evaluation and
+           fetch. [HWP.04] */
+        if (nes->ppu.mask_delay != 0u) {
+            nes->ppu.mask_delay--;
+            if (nes->ppu.mask_delay == 0u)
+                nes->ppu.mask = nes->ppu.mask_pending;
+        }
         /* NTSC vblank starts at scanline 241 dot 1 and ends at 261 dot 1.
            The flag and PPUCTRL enable derive the active-low /NMI output; the
            CPU bus samples that line separately. [HWP.03] */
@@ -639,7 +745,25 @@ uint8_t nesturbator__ppu_register_read(struct nesturbator *nes, uint16_t reg)
 
     uint8_t value = nes->ppu.io_bus;
     if (reg == 0x2004u) {
-        value = nes->ppu.oam[nes->ppu.oam_addr];
+        /* While rendering during dots 321-340, $2004 exposes the secondary-OAM
+           byte at the current OAM2 address; outside the window the primary OAM
+           read is unchanged. The first empty sprite slot holds sprite 63's Y
+           followed by three $FF bytes; later empty slots are four $FF bytes.
+           [AccuracyCoin Misaligned OAM2 Address, tests 3-4; HWP.18 obj_eval;
+           NESdev Wiki, PPU registers and PPU sprite evaluation] */
+        if (rendering_active(nes) && nes->ppu.dot >= 321u && nes->ppu.dot <= 340u) {
+            uint8_t addr = nes->ppu.oam2_addr;
+            uint8_t slot = (uint8_t)(addr >> 2);
+            uint8_t byte = (uint8_t)(addr & 3u);
+            if (slot < nes->ppu.eval_count)
+                value = nes->ppu.secondary_oam[addr];
+            else if (slot == nes->ppu.eval_count)
+                value = byte == 0u ? nes->ppu.oam[252] : 0xffu;
+            else
+                value = 0xffu;
+        } else {
+            value = nes->ppu.oam[nes->ppu.oam_addr];
+        }
     } else if (reg == 0x2007u) {
         uint8_t memory_value = nesturbator__ppu_read(nes, nes->ppu.v);
         if (nes->ppu.v < 0x3f00u) {
@@ -676,6 +800,8 @@ void nesturbator__ppu_reset(struct nesturbator *nes)
     nes->ppu.dot = 0u;
     nes->ppu.control = 0u;
     nes->ppu.mask = 0u;
+    nes->ppu.mask_pending = 0u;
+    nes->ppu.mask_delay = 0u;
     nes->ppu.address_latch = 0u;
     nes->ppu.t = 0u;
     nes->ppu.fine_x = 0u;
@@ -705,7 +831,24 @@ void nesturbator__ppu_register_write(struct nesturbator *nes, uint16_t reg, uint
            derived /NMI output; the CPU detector samples it at the next M2 fall.
            An unchanged $80 write therefore creates no additional edge. [HWP.03] */
     } else if (reg == 0x2001u) {
-        nes->ppu.mask = value;
+        /* Changing the rendering enable on an active line takes effect after
+           the documented effect delay; any other $2001 change, or a write
+           outside the active lines, applies at once. A write that arrives
+           while a transition is pending folds into the pending value so the
+           rendering change is never applied early. [HWP.04] */
+        int active_line = nes->ppu.scanline < 240u || nes->ppu.scanline == 261u;
+        if (active_line && ((nes->ppu.mask ^ value) & 0x18u) != 0u) {
+            nes->ppu.mask_pending = value;
+            nes->ppu.mask_delay = PPU_MASK_EFFECT_DELAY;
+        } else if (nes->ppu.mask_delay != 0u) {
+            nes->ppu.mask_pending = value;
+        } else {
+            nes->ppu.mask = value;
+            /* No transition is pending: keep the recorded pending value equal
+               to the applied mask, so an idle save carries one canonical
+               value. [HWP.04] */
+            nes->ppu.mask_pending = value;
+        }
     } else if (reg == 0x2003u) {
         nes->ppu.oam_addr = value;
     } else if (reg == 0x2004u) {

@@ -87,23 +87,24 @@
   "effort": {
     "default": "medium",
     "routing_tier_defaults": {
-      "light": "medium",
+      "light": "low",
       "standard": "medium",
-      "heavy": "medium"
+      "heavy": "high"
     }
   },
   "granularity": "coarse",
   "model_profile_overrides": {
     "codex": {
-      "opus": "gpt-6-astra",
-      "sonnet": "gpt-6.1-sol",
+      "opus": "gpt-6.2-sol",
+      "sonnet": "gpt-6-luna",
       "haiku": "gpt-6-luna"
     },
     "claude": {
-      "opus": "claude-opus-5-5",
-      "sonnet": "claude-sonnet-5-5",
-      "haiku": "claude-haiku-5-5"
+      "opus": "opus",
+      "sonnet": "sonnet",
+      "haiku": "haiku"
     }
   },
-  "runtime": "codex"
+  "runtime": "claude",
+  "resolve_model_ids": false
 }

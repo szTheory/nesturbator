@@ -54,7 +54,15 @@ extern "C" {
 #define NESTURBATOR_ABI_VERSION 1
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
-   the same inputs. Revision 16 re-derives the DMC reader-stop window from the
+   the same inputs. Revision 17 corrects bounded sprite evaluation: the primary
+   OAM walk re-tests the copied X byte and applies the exact full-OAM2 carry, a
+   five-bit secondary-OAM address counter counts copied bytes and fetch
+   offsets, and its overflow latch freezes fetches on OAM2[0]. It also models
+   the documented $2001 rendering-enable effect delay of three dots, and a
+   rendering-active $2004 read during dots 321-340 returns the secondary-OAM
+   byte at that address. These changes alter the frames of programs that rely
+   on misaligned OAM, frozen secondary-OAM increments or a mid-line rendering
+   toggle. Revision 16 re-derives the DMC reader-stop window from the
    continuous-silent-cycle output unit: a stop one CPU clock before the reload
    boundary pre-arms the ordinary four-cycle PUT reload instead of cancelling
    it, and only a write whose own cycle is the abort's halt clock suppresses
@@ -112,7 +120,7 @@ extern "C" {
    write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
    that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
    pipeline. */
-#define NESTURBATOR_BEHAVIOUR_REVISION 16
+#define NESTURBATOR_BEHAVIOUR_REVISION 17
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with
@@ -126,7 +134,10 @@ extern "C" {
    aborted-halt countdown: 0 inactive, or 1 through 3 future CPU clocks until a single halted read
    with no sample fetch. Version 6 adds the DMC output unit's latched silence meaning for the
    current eight-bit cycle, so a save taken mid-byte resumes the same audible or silent action.
-   Formats 1 through 5 are refused with
+   Version 7 adds the five-bit secondary-OAM address counter and its overflow latch, and the
+   pending $2001 mask and its three-dot effect countdown, so a save taken during sprite evaluation
+   or a rendering-enable transition resumes the same counter, latch and pending mask.
+   Formats 1 through 6 are refused with
    NESTURBATOR_ERR_STATE_FORMAT. Completed interrupt-entry actions form internal load cutpoints;
    ordinary instruction and frame execution drains a restored entry before returning to the next
    instruction boundary. Public frame calls remain synchronous and do not expose a mid-entry stop.
@@ -135,7 +146,7 @@ extern "C" {
    saved bytes. A fix that changes only emulated output raises NESTURBATOR_BEHAVIOUR_REVISION
    instead, which a state records but a load does not enforce. Raising it is not a breaking change
    to the C interface and leaves NESTURBATOR_ABI_VERSION as it is. */
-#define NESTURBATOR_STATE_FORMAT_VERSION 6
+#define NESTURBATOR_STATE_FORMAT_VERSION 7
 
 /* Result of a call. Values are fixed and only appended. */
 enum nesturbator_status {
