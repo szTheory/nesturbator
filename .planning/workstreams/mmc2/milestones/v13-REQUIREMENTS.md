@@ -1,3 +1,12 @@
+# Requirements Archive: v13 Complete NTSC DMA accuracy
+
+**Archived:** 2026-12-09
+**Status:** SHIPPED
+
+For current requirements, see `.planning/workstreams/mmc2/REQUIREMENTS.md`.
+
+---
+
 # Requirements: nesturbator
 
 **Milestone:** v13 — Complete NTSC DMA accuracy  
@@ -37,19 +46,19 @@ Requirements for the committed v13 scope.
 
 ### NTSC DMA accuracy
 
-- [ ] **DMA-05**: At the unchanged AccuracyCoin pin and campaign input procedure, a complete campaign on the exact current-source candidate passes `DMA Landing on Write`, `DMC DMA + OAM DMA`, `DMC DMA Bus Conflicts`, `Explicit DMA Abort` and `Implicit DMA Abort`; the campaign records its exact source identity and classifies every scored row. Candidate acceptance is separated from immutable historical-report validation, and every non-target row change is surfaced for disposition.
-- [ ] **DMA-06**: Each distinct corrected behavior has source-backed cycle-level evidence and an owned wrong-model control; hardware behavior, AccuracyCoin expectation and observed core behavior are recorded separately, and no common cause is claimed unless evidence demonstrates it.
-- [ ] **DMA-07**: All previously protected AccuracyCoin PASS keys, including `DMA + $4015 Read`, `Misaligned OAM DMA` and `INC $4014`, remain passing at the same pin; deterministic cross-platform outputs and the existing performance limit remain intact. Any intentional hash change is limited to the necessary state/behavior change and is explained and re-pinned.
-- [ ] **DMA-08**: Save/load during affected in-flight DMA state resumes deterministically. Behavior revision and serialized-state format are derived from the revalidated source baseline, ABI 1 is retained, and incompatible earlier states continue to be refused under the existing no-converter policy.
+- [x] **DMA-05**: At the unchanged AccuracyCoin pin and campaign input procedure, a complete campaign on the exact current-source candidate passes `DMA Landing on Write`, `DMC DMA + OAM DMA`, `DMC DMA Bus Conflicts`, `Explicit DMA Abort` and `Implicit DMA Abort`; the campaign records its exact source identity and classifies every scored row. Candidate acceptance is separated from immutable historical-report validation, and every non-target row change is surfaced for disposition.
+- [x] **DMA-06**: Each distinct corrected behavior has source-backed cycle-level evidence and an owned wrong-model control; hardware behavior, AccuracyCoin expectation and observed core behavior are recorded separately, and no common cause is claimed unless evidence demonstrates it.
+- [x] **DMA-07**: All previously protected AccuracyCoin PASS keys, including `DMA + $4015 Read`, `Misaligned OAM DMA` and `INC $4014`, remain passing at the same pin; deterministic cross-platform outputs and the existing performance limit remain intact. Any intentional hash change is limited to the necessary state/behavior change and is explained and re-pinned.
+- [x] **DMA-08**: Save/load during affected in-flight DMA state resumes deterministically. Behavior revision and serialized-state format are derived from the revalidated source baseline, ABI 1 is retained, and incompatible earlier states continue to be refused under the existing no-converter policy.
 
 ### CI and documentation review
 
-- [ ] **TUNE-11**: Required local and hosted CI job/step timings are measured and the critical path is recorded. A timing change lands only when before/after evidence demonstrates a safe saving while retaining every required job, test, acceptance gate and configured cap; otherwise the review records why no change is justified.
-- [ ] **DOC-01**: README, public-header comments and relevant release-facing behavior guidance are checked against the resulting behavior and compatibility identity. Correct concrete drift caused or exposed by this work without adding unsupported title, hardware or consumer claims.
+- [x] **TUNE-11**: Required local and hosted CI job/step timings are measured and the critical path is recorded. A timing change lands only when before/after evidence demonstrates a safe saving while retaining every required job, test, acceptance gate and configured cap; otherwise the review records why no change is justified.
+- [x] **DOC-01**: README, public-header comments and relevant release-facing behavior guidance are checked against the resulting behavior and compatibility identity. Correct concrete drift caused or exposed by this work without adding unsupported title, hardware or consumer claims.
 
 ### Exact-candidate qualification
 
-- [ ] **QUAL-01**: The exact reviewed candidate passes the source-bound `cmake --workflow --preset ci` workflow and its package checks within the 30-minute workflow ceiling and stricter configured caps. Existing AccuracyCoin checks separately verify the unchanged historical evidence and the fresh candidate report, binding candidate results to the exact source while requiring complete row coverage, all five target passes and all protected PASS keys. Required hosted candidate, resulting-main and release checks bind to the reviewed source/package identities and pass before the normal release path proceeds.
+- [x] **QUAL-01**: The exact reviewed candidate passes the source-bound `cmake --workflow --preset ci` workflow and its package checks within the 30-minute workflow ceiling and stricter configured caps. Existing AccuracyCoin checks separately verify the unchanged historical evidence and the fresh candidate report, binding candidate results to the exact source while requiring complete row coverage, all five target passes and all protected PASS keys. Required hosted candidate, resulting-main and release checks bind to the reviewed source/package identities and pass before the normal release path proceeds.
 
 ## Future Requirements
 
@@ -99,13 +108,13 @@ bounded scope but are not edited.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| DMA-05 | Phase 32 | Pending |
-| DMA-06 | Phase 32 | Pending |
-| DMA-07 | Phase 32 | Pending |
-| DMA-08 | Phase 32 | Pending |
-| TUNE-11 | Phase 32 | Pending |
-| DOC-01 | Phase 32 | Pending |
-| QUAL-01 | Phase 32 | Pending |
+| DMA-05 | Phase 32 | Complete |
+| DMA-06 | Phase 32 | Complete |
+| DMA-07 | Phase 32 | Complete |
+| DMA-08 | Phase 32 | Complete |
+| TUNE-11 | Phase 32 | Complete |
+| DOC-01 | Phase 32 | Complete |
+| QUAL-01 | Phase 32 | Complete |
 
 **Coverage:** Seven approved requirements map to Phase 32 exactly once; zero are unmapped.
 

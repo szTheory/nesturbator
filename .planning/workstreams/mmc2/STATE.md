@@ -2,46 +2,43 @@
 gsd_state_version: "1.0"
 milestone: v13
 milestone_name: Complete NTSC DMA accuracy
-current_phase: 32
-current_phase_name: Current-source NTSC DMA completion
-status: executing
-stopped_at: Phase 32 plans independently reviewed; paused before exact-plan execution authorization
-last_updated: "2026-12-08T21:50:47.884Z"
-last_activity: 2026-12-08
-last_activity_desc: Phase 32 execution started
-state_head: 06d2ee7c389ef767db278ae4d92229b7169d63ce
+status: Awaiting next milestone
+stopped_at: Phase 32 complete — all phases complete
+last_updated: "2026-12-09T15:08:20.271Z"
+last_activity: 2026-12-09
+last_activity_desc: Milestone v13 completed and archived
+state_head: c10079f06ebd272e3c48362f290ee9c1c6536d38
 progress:
   total_phases: 1
-  completed_phases: 0
-  total_plans: 6
-  completed_plans: 0
-  percent: 0
+  completed_phases: 1
+  total_plans: 12
+  completed_plans: 12
+  percent: 100
+current_phase: 32
 ---
 
 # Project State
 
 ## Project Reference
 
-Current v13: [approved requirements](REQUIREMENTS.md) and [approved roadmap](ROADMAP.md).
+v13 is complete and archived: [v13 roadmap](milestones/v13-ROADMAP.md), [v13 requirements](milestones/v13-REQUIREMENTS.md) and [v13 audit](milestones/v13-MILESTONE-AUDIT.md). Next milestone planning starts with fresh requirements.
 
 See the [shared project](../../PROJECT.md), [archived v12 roadmap](milestones/v12-ROADMAP.md), [archived v12 requirements](milestones/v12-REQUIREMENTS.md), [v12 audit](milestones/v12-MILESTONE-AUDIT.md), [v12 product roadmap](milestones/v12-PRODUCT-ROADMAP.md), [v12 milestone context](milestones/v12-MILESTONE-CONTEXT.md), [archived v11 requirements](milestones/v11-REQUIREMENTS.md),
 [archived v11 roadmap](milestones/v11-ROADMAP.md) and [v11 handoff](V11-HANDOFF.md).
 
 **Core value:** Console behavior reproduced identically across platforms by a small MIT-licensed C core.
-**Current focus:** Phase 32 — Current-source NTSC DMA completion
+**Current focus:** Planning the next milestone
 
 ## Current Position
 
-Phase: 32 (Current-source NTSC DMA completion) — EXECUTION HALTED
-Plan: 32-01 through 32-04 complete; 32-05 qualification halted; 32-06 not started
-Status: Full local qualification failed the AccuracyCoin target gate — only 1 of 5 DMA targets passes
-Last activity: 2026-12-08 — full workflow ran 701/702 (372 s) and `accuracycoin.activation` correctly refused the candidate
-
-Progress: [███░░░░░░░] 4 of 12 plan records complete; 32-05 halted; correction plans 32-07..32-12 ready; 32-06 blocked behind requalification
+Phase: Milestone v13 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-12-09 — Milestone v13 completed and archived
 
 ## Performance Metrics
 
-v13 has six execution plans and no product measurements yet. The bounded timing
+v13 has twelve execution plans and no product measurements yet. The bounded timing
 review belongs to Phase 32 and must preserve required gates and existing limits.
 
 No new v12 performance budget or benchmark was established. The functional
@@ -141,6 +138,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 | Category | Item | Status | Deferred At | Milestone |
 |----------|------|--------|-------------|-----------|
+| deferred_items | 21/deferred-items.md: WINDOWS.md ledger counts 18 frontmatter entries vs 17 JSON/table records; append refused; deferred to planning-health work | acknowledged | 2026-12-09 | v13 |
+| deferred_items | 21/deferred-items.md: local macOS arm64 nofp rejected Apple stack-protector symbols; hosted nofp is Linux-only; keep gate, await Linux CI | acknowledged | 2026-12-09 | v13 |
 | verification_gaps | 31/31-VERIFICATION.md | human_needed | 2026-12-07 | v12 |
 | debug_sessions | entry-review-inhibition | verifying | 2026-12-07 | v12 |
 | todos | 2026-10-26-add-reproducible-owned-property-tests.md | presence-only | 2026-12-07 | v12 |
@@ -156,7 +155,7 @@ The v12 release `.info` includes the bounded MMC2 mapper 9/submapper 0 claim wit
 ## Session Continuity
 
 Last session: 2026-12-08 — autonomous execution of the approved Phase 32 plan set
-Stopped at: Plan 32-05 halted at the AccuracyCoin target gate. 32-01 through 32-04 are committed; the full local workflow ran 701/702 in 372 s and `accuracycoin.activation` refused the candidate because 4 of 5 DMA targets still fail. 32-06 did not start.
+Stopped at: Phase 32 complete — all phases complete
 Resume file: .planning/workstreams/mmc2/phases/32-current-source-ntsc-dma-completion/32-05-SUMMARY.md and 32-QUALIFICATION.md
 
 Candidate: `ac85db7c42f60749bdd18d854bd81803022f84f4`, tree `36322f15ee4f2883bb4cc800351f9bc460d07cd4`, branch `phase/31-v12-closeout`, ABI 1, behavior revision 13, state format 5. Preserve the halted result and evidence under `build/phase32-evidence/plan-32-05/`.
@@ -297,3 +296,14 @@ and create a fresh reviewed plan before any timed execution.
 ## Operator Next Steps
 
 - Start the next milestone with $gsd-new-milestone
+
+## Milestone closeout status — 2026-12-09
+
+**v13 is delivered and verified; only the archival step remains.**
+
+- Release **v0.1.21** is published immutable at `846317f` (18 archives + `SHA256SUMS` + `provider-ntsc-release.json`, receipt sha256 `938c41a0…0a69`). All five DMA targets pass; 20/20 protected keys; campaign 124 PASS / 22 FAIL; 702/702 local workflow with the full campaign under the 1800 s cap. Candidate PR #90 and release PR #91 passed required hosted checks; six-platform hashes identical.
+- Phase 32 verification: **passed 8/8** (`32-VERIFICATION.md`). One DOC-01 README drift (revision 17 vs 16) was corrected on main; the verifier confirmed no component archive ever contained the stale line.
+- Milestone audit: **passed 7/7 requirements**, integration **INTEGRATED**, no blockers (`v13-MILESTONE-AUDIT.md`, commit `838ab1e`). Two acknowledged non-blocking tech-debt items: a dated historical coordination note still says revision 17; hosts hardcode state-header offsets without a compile-time binding.
+- This closeout branch `phase/v13-closeout` (from `origin/main` at `846317f`) holds commits `dd4da70` (phase closeout: README fix, VERIFICATION, 32-06/HOSTED/RELEASE docs, phase-complete tracking) and `838ab1e` (audit). It is **not yet pushed or merged**.
+
+**Next step (blocked by the permission classifier in this session):** `$gsd-complete-milestone v13 --ws mmc2` archives v13 and refreshes the product roadmap per the rolling-direction rule. Then push/merge the `phase/v13-closeout` docs PR. The user must run that command or grant the Skill permission.

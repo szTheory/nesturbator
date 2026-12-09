@@ -1401,7 +1401,7 @@ valid for the same format version, ROM and board, and it is byte-identical on
 every platform. The library does no file I/O and never allocates for a state;
 the host owns the buffer and decides where states live.
 
-The current state format is 6 and the behavior revision is 17. Format 6 adds
+The current state format is 6 and the behavior revision is 16. Format 6 adds
 the DMC output unit's latched silence meaning for the current eight-bit cycle,
 so a save taken mid-byte resumes the same audible or silent action. Format 5
 adds the DMC's one-shot aborted-halt countdown: 0 inactive, or 1 through 3
