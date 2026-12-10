@@ -36,11 +36,16 @@ set(ACCURACYCOIN_TARGET_KEYS
   "accuracycoin/DMC DMA + OAM DMA"
   "accuracycoin/DMC DMA Bus Conflicts"
   "accuracycoin/Explicit DMA Abort"
-  "accuracycoin/Implicit DMA Abort")
+  "accuracycoin/Implicit DMA Abort"
+  "accuracycoin/Misaligned OAM behavior"
+  "accuracycoin/Frozen OAM2 Increment"
+  "accuracycoin/Misaligned OAM2 Address")
 set(ACCURACYCOIN_PROTECTED_GUARD_KEYS
   "accuracycoin/DMA + \$4015 Read"
   "accuracycoin/Misaligned OAM DMA"
-  "accuracycoin/INC \$4014")
+  "accuracycoin/INC \$4014"
+  "accuracycoin/Sprite 0 Hit behavior"
+  "accuracycoin/Arbitrary Sprite zero")
 
 # A macro so the error is written into the caller's parent scope. A function
 # would write into its own caller's local scope and lose the message across

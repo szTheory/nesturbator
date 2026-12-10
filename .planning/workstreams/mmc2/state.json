@@ -1,18 +1,18 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v13 — Complete NTSC DMA accuracy",
+  "milestone": "v14 — Bounded OAM evaluation accuracy",
   "phases": [
     {
-      "number": "32",
-      "name": "Current-source NTSC DMA completion",
-      "status": "complete"
+      "number": "33",
+      "name": "Bounded OAM evaluation accuracy",
+      "status": "blocked"
     }
   ],
   "next": {
-    "command": "$gsd-new-milestone --ws mmc2",
-    "label": "Start the next milestone",
-    "reason": "v13 is complete and archived; the next milestone starts with fresh requirements"
+    "command": "/gsd-autonomous --ws mmc2",
+    "label": "Resume plan 33-05 after a bounded performance-fix decision",
+    "reason": "Blocked at the required candidate perf gate"
   },
-  "updated_at": "2026-12-09T15:08:20.283Z"
+  "updated_at": "2026-12-09T23:48:30.000Z"
 }

@@ -6,3 +6,6 @@
 #   reason            free text, read by the reviewer in the pull request diff
 # A line is reviewed in the pull request that needs it and is removed after that
 # pull request merges.
+nesteroids 350 2027-02-01 Phase 33 corrected OAM evaluation and 2001 effect delay measured 3.02 percent maximum, owner-approved temporary exception
+runner 350 2027-02-01 Phase 33 corrected OAM evaluation and 2001 effect delay measured 3.02 percent maximum, owner-approved temporary exception
+M4_P256K_C256K 350 2027-02-01 Phase 33 corrected OAM evaluation and 2001 effect delay measured 3.02 percent maximum, owner-approved temporary exception

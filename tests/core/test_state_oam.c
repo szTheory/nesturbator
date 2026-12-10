@@ -1,0 +1,201 @@
+/* OAM-06 (STATE-02, D-08): in-flight OAM evaluation save/load continuation.
+   A state saved at each named cutpoint of sprite evaluation is loaded into a
+   poisoned instance and must resume to the same complete state bytes and the
+   same video and audio digests as the uninterrupted run. The cutpoints cover
+   the first found sprite, a copy, the address walk, a fetch slot, the
+   dots-321-340 $2004 read window, a frozen overflow latch and a pending $2001
+   rendering-enable transition. A field-omission control zeroes the new delay
+   field in one loaded copy and shows the continuation diverges. */
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include "internal.h"
+#include "nesturbator.h"
+#include "../check.h"
+#include "../state_test.h"
+#include "../ppu/ppu_fixture.h"
+
+#define CONTINUE_FRAMES 2u
+
+struct cutpoint {
+    const char *name;
+    uint16_t scanline, dot;
+    int eight; /* nonzero: eight in-range sprites, so evaluation latches */
+    int read_2004;
+};
+
+static const struct cutpoint CUTPOINTS[] = {
+    {"first found", 100u, 66u, 0, 0},     {"copy", 100u, 70u, 0, 0},
+    {"miss/full walk", 100u, 130u, 0, 0}, {"fetch 258", 100u, 258u, 0, 0},
+    {"fetch 262", 100u, 262u, 0, 0},      {"read window", 100u, 324u, 0, 1},
+    {"frozen latch", 100u, 140u, 1, 0},   {"pending $2001", 100u, 200u, 0, 0},
+};
+
+/* Two sprites are in range and the rest miss, so the primary address walk runs
+   after the copies. With `eight`, every sprite is in range so eight copies fill
+   secondary OAM and raise the overflow latch. */
+static void setup_sprites(struct nesturbator *nes, int eight)
+{
+    for (uint16_t sprite = 0u; sprite < 64u; ++sprite) {
+        uint16_t base = (uint16_t)(sprite * 4u);
+        int in_range = eight != 0 ? sprite < 8u : sprite < 2u;
+        nes->ppu.oam[base + 0u] = in_range != 0 ? 100u : 0u;
+        nes->ppu.oam[base + 1u] = (uint8_t)(1u + (sprite & 7u));
+        nes->ppu.oam[base + 2u] = 0u;
+        nes->ppu.oam[base + 3u] = (uint8_t)(sprite & 7u);
+    }
+    /* Non-zero background and sprite pattern data, so enabling rendering
+       changes visible pixels. CHR ROM is a writable copy in the fixture. */
+    for (size_t i = 0u; i < 8192u; ++i)
+        nes->cart.chr[i] = (uint8_t)(i & 0xffu);
+    for (size_t i = 0u; i < sizeof nes->ppu.nametable; ++i)
+        nes->ppu.nametable[i] = 0x00u;
+    for (size_t i = 0u; i < sizeof nes->ppu.palette; ++i)
+        nes->ppu.palette[i] = (uint8_t)((i & 0x3fu) | 1u);
+    nes->ppu.palette[0] = 0x0fu;
+    nes->ppu.mask = 0x1eu;                 /* background, sprites, leftmost pixels */
+    nes->ppu.mask_pending = nes->ppu.mask; /* no transition pending */
+    nes->ppu.mask_delay = 0u;
+}
+
+/* Advance the PPU one dot at a time until it reaches (scanline, dot). */
+static void run_to(struct nesturbator *nes, uint16_t scanline, uint16_t dot)
+{
+    unsigned guard = 0u;
+    while (!(nes->ppu.scanline == scanline && nes->ppu.dot == dot)) {
+        nesturbator__ppu_run_until(nes, nes->ppu.ppu_ticks + 8u);
+        CHECK(++guard < 200000u);
+    }
+}
+
+static void save_compare(struct nesturbator *a, struct nesturbator *b, uint32_t *video_a,
+                         uint32_t *audio_a, uint32_t *video_b, uint32_t *audio_b)
+{
+    size_t size = nesturbator_state_size(a);
+    uint8_t *final_a = (uint8_t *)malloc(size);
+    uint8_t *final_b = (uint8_t *)malloc(size);
+    CHECK(final_a != NULL && final_b != NULL);
+    for (uint32_t frame = 0u; frame < CONTINUE_FRAMES; ++frame) {
+        uint16_t buttons = st_buttons(frame + 1u);
+        CHECK_EQ_U64(st_frame(a, buttons, &video_a[frame], &audio_a[frame], NULL, NULL),
+                     NESTURBATOR_OK);
+        CHECK_EQ_U64(st_frame(b, buttons, &video_b[frame], &audio_b[frame], NULL, NULL),
+                     NESTURBATOR_OK);
+    }
+    CHECK_EQ_U64(nesturbator_save_state(a, final_a, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_save_state(b, final_b, size), NESTURBATOR_OK);
+    CHECK(memcmp(final_a, final_b, size) == 0);
+    free(final_b);
+    free(final_a);
+}
+
+static void run_cutpoint(const struct cutpoint *cut)
+{
+    struct nesturbator *a = ppu_fixture_load(0u, 0u);
+    struct nesturbator *b = ppu_fixture_load(0u, 0u);
+    size_t size;
+    uint8_t *state;
+    uint8_t window_a = 0u, window_b = 0u;
+    uint32_t video_a[CONTINUE_FRAMES], audio_a[CONTINUE_FRAMES];
+    uint32_t video_b[CONTINUE_FRAMES], audio_b[CONTINUE_FRAMES];
+
+    setup_sprites(a, cut->eight);
+    /* CHR ROM is cartridge identity, not saved state: give the twin the same
+       pattern data the reference renders with. */
+    memcpy(b->cart.chr, a->cart.chr, 8192u);
+    run_to(a, cut->scanline, cut->dot);
+
+    /* The cutpoint's in-flight values are the ones the state must carry. */
+    if (strcmp(cut->name, "first found") == 0) {
+        CHECK_EQ_U64(a->ppu.eval_count, 1u);
+        CHECK_EQ_U64(a->ppu.eval_copy_remaining, 3u);
+        CHECK_EQ_U64(a->ppu.oam2_addr, 1u);
+        CHECK_EQ_U64(a->ppu.oam2_overflow, 0u);
+    } else if (strcmp(cut->name, "frozen latch") == 0) {
+        CHECK_EQ_U64(a->ppu.eval_count, 8u);
+        CHECK_EQ_U64(a->ppu.oam2_overflow, 1u);
+        CHECK_EQ_U64(a->ppu.oam2_addr, 0u);
+    } else if (strcmp(cut->name, "pending $2001") == 0) {
+        CHECK_EQ_U64(a->ppu.mask, 0x1eu);
+        /* A rendering-enable change on an active line is pending for three dots. */
+        nesturbator__ppu_register_write(a, 0x2001u, 0x00u);
+        CHECK_EQ_U64(a->ppu.mask, 0x1eu);
+        CHECK_EQ_U64(a->ppu.mask_pending, 0x00u);
+        CHECK_EQ_U64(a->ppu.mask_delay, 3u);
+    }
+    if (cut->read_2004 != 0)
+        window_a = nesturbator__ppu_register_read(a, 0x2004u);
+
+    /* The state needs a tick count that covers the PPU position. */
+    a->ticks = a->ppu.ppu_ticks;
+    size = nesturbator_state_size(a);
+    state = (uint8_t *)malloc(size);
+    CHECK(state != NULL);
+    CHECK_EQ_U64(nesturbator_save_state(a, state, size), NESTURBATOR_OK);
+
+    /* Load into a poisoned instance holding the same cartridge. */
+    st_poison(b);
+    CHECK_EQ_U64(nesturbator_load_state(b, state, size), NESTURBATOR_OK);
+    /* Every new in-flight field survives the round trip byte for byte. The
+       behavioral omission control below can only exercise a field that changes
+       a rendered pixel within the window: oam2_addr is read only by the $2004
+       window (zero once the latch has frozen it) and by the fetch-counter
+       wrap, so it is asserted directly here rather than through a digest. */
+    CHECK_EQ_U64(b->ppu.oam2_addr, a->ppu.oam2_addr);
+    CHECK_EQ_U64(b->ppu.oam2_overflow, a->ppu.oam2_overflow);
+    CHECK_EQ_U64(b->ppu.mask_pending, a->ppu.mask_pending);
+    CHECK_EQ_U64(b->ppu.mask_delay, a->ppu.mask_delay);
+    if (cut->read_2004 != 0)
+        window_b = nesturbator__ppu_register_read(b, 0x2004u);
+    if (cut->read_2004 != 0)
+        CHECK_EQ_U64(window_a, window_b);
+
+    save_compare(a, b, video_a, audio_a, video_b, audio_b);
+    for (uint32_t frame = 0u; frame < CONTINUE_FRAMES; ++frame) {
+        CHECK_EQ_HEX(video_a[frame], video_b[frame]);
+        CHECK_EQ_HEX(audio_a[frame], audio_b[frame]);
+    }
+
+    /* Behavioral field-omission control: the pending-$2001 cutpoint proves the
+       serialized delay is live. Dropping it (the previous rebuild-from-mask
+       workaround) makes the resumed copy keep rendering enabled and diverge in
+       both video and the final state. */
+    if (strcmp(cut->name, "pending $2001") == 0) {
+        struct nesturbator *c = ppu_fixture_load(0u, 0u);
+        uint8_t *final_a;
+        uint8_t *final_c;
+        st_poison(c);
+        memcpy(c->cart.chr, a->cart.chr, 8192u);
+        CHECK_EQ_U64(nesturbator_load_state(c, state, size), NESTURBATOR_OK);
+        c->ppu.mask_delay = 0u;
+        c->ppu.mask_pending = c->ppu.mask;
+        final_a = (uint8_t *)malloc(size);
+        final_c = (uint8_t *)malloc(size);
+        CHECK(final_a != NULL && final_c != NULL);
+        for (uint32_t frame = 0u; frame < CONTINUE_FRAMES; ++frame) {
+            uint32_t v = 0u, au = 0u;
+            CHECK_EQ_U64(st_frame(c, st_buttons(frame + 1u), &v, &au, NULL, NULL), NESTURBATOR_OK);
+            if (frame == 0u)
+                CHECK(v != video_a[0]);
+        }
+        CHECK_EQ_U64(nesturbator_save_state(a, final_a, size), NESTURBATOR_OK);
+        CHECK_EQ_U64(nesturbator_save_state(c, final_c, size), NESTURBATOR_OK);
+        CHECK(memcmp(final_a, final_c, size) != 0);
+        free(final_c);
+        free(final_a);
+        ppu_fixture_free(c);
+    }
+
+    free(state);
+    ppu_fixture_free(b);
+    ppu_fixture_free(a);
+}
+
+int main(void)
+{
+    for (size_t i = 0u; i < sizeof CUTPOINTS / sizeof CUTPOINTS[0]; ++i) {
+        printf("cutpoint %s\n", CUTPOINTS[i].name);
+        run_cutpoint(&CUTPOINTS[i]);
+    }
+    CHECK_DONE();
+}
