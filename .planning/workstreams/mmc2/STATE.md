@@ -1,43 +1,39 @@
 ---
 gsd_state_version: "1.0"
 milestone: v14
-milestone_name: Bounded OAM evaluation accuracy
-current_phase: 33
-current_phase_name: Bounded OAM evaluation accuracy
-status: complete
-stopped_at: "Phase 33 complete: v0.1.22 published and verified; milestone audit next"
-last_updated: "2026-12-10T04:05:00.000Z"
+status: Awaiting next milestone
+stopped_at: "v14 complete and archived; next step is planning the next milestone"
+last_updated: "2026-12-10T15:50:00.000Z"
 last_activity: 2026-12-10
-last_activity_desc: Plan 33-05 completed; exact candidate merged, allow entries removed, v0.1.22 published and verified
-state_head: bc93e10
+last_activity_desc: Milestone v14 completed and archived; next milestone planning next
+state_head: ac57290
 progress:
   total_phases: 1
   completed_phases: 1
   total_plans: 6
   completed_plans: 6
+milestone_name: Bounded OAM evaluation accuracy
+current_phase: 33
+current_phase_name: Bounded OAM evaluation accuracy
 ---
 
 # Project State
 
 ## Project Reference
 
-v14 plans RM-018's bounded OAM evaluation cluster: `Misaligned OAM behavior`, `Frozen OAM2 Increment` and `Misaligned OAM2 Address`, plus the recurring bounded SEED-006 CI/documentation review. Phase 33 is the single planned phase.
+v14 shipped as v0.1.22 and is archived: [v14 roadmap](milestones/v14-ROADMAP.md), [v14 requirements](milestones/v14-REQUIREMENTS.md) and [v14 audit](milestones/v14-MILESTONE-AUDIT.md). v13 is archived too: [v13 roadmap](milestones/v13-ROADMAP.md), [v13 requirements](milestones/v13-REQUIREMENTS.md) and [v13 audit](milestones/v13-MILESTONE-AUDIT.md).
 
-v13 shipped and is archived: [v13 roadmap](milestones/v13-ROADMAP.md), [v13 requirements](milestones/v13-REQUIREMENTS.md) and [v13 audit](milestones/v13-MILESTONE-AUDIT.md).
-
-See the [shared project](../../PROJECT.md), [v14 roadmap](ROADMAP.md), [v14 requirements](REQUIREMENTS.md) and [product roadmap](../../PRODUCT-ROADMAP.md).
+See the [shared project](../../PROJECT.md), [roadmap](ROADMAP.md) and [product roadmap](../../PRODUCT-ROADMAP.md).
 
 **Core value:** Console behavior reproduced identically across platforms by a small MIT-licensed C core.
-**Current focus:** Phase 33 — Bounded OAM evaluation accuracy
+**Current focus:** Planning the next milestone
 
 ## Current Position
 
-Phase: 33 (Bounded OAM evaluation accuracy) — COMPLETE
-Plan: 6 of 6 (all plans complete)
-Status: Decision R-33-04 isolated the perf self-test and phase20/21 recomputation from the production allow file. The exact candidate `c74e161` passed all 17 required hosted jobs (CI `48458792916`; `perf` `ALLOWED` under R-33-03), merged as `1a9d7079`, and the resulting-main CI `48460667430` passed all 16 required jobs. The three temporary allow entries were removed in PR #96 (merged `7f68c8e`). The normal release path published immutable `v0.1.22` at `bc93e10` with all 20 assets, `SHA256SUMS`, attestations and the provider receipt verified by the plan's exact check. Phase verification then passed 19/19 must-haves with one recorded R-33-03 override; the verifier's three bookkeeping findings are fixed (OAM-06 checked, roadmap 6/6 and 33-05 complete, and the release ledger binds the real main run `48460667430` / head `1a9d7079`, with a corrected check re-verifying every stage and all 20 assets). Code review and the milestone audit are next.
-Last activity: 2026-12-10 — v14 audit passed 9/9 with one accepted performance override; code review and docs publication next
-
-Progress: [██████████] 100%
+Phase: Milestone v14 complete
+Plan: —
+Status: Awaiting next milestone. `v0.1.22` is published and verified; the phase passed 19/19 must-haves with the owner-approved R-33-03 performance override, and the milestone audit passed 9/9 requirements, 9/9 integration paths and 5/5 flows. The verified cross-project advice candidates are recorded under Near in the product roadmap for the next-scope decision.
+Last activity: 2026-12-10 — Milestone v14 completed and archived
 
 ## Performance Metrics
 
@@ -114,3 +110,7 @@ Next command: `$gsd-audit-milestone` to audit v14 against its requirements befor
 
 - None. R-33-04 resolved the allow-entry/test interaction; the exact candidate passed all required hosted gates, the temporary allow entries were removed in PR #96, and `v0.1.22` is published and verified. Evidence: `33-QUALIFICATION.md`, `33-HOSTED.md`, `33-RELEASE.md`, `33-05-SUMMARY.md`.
 - Plan 33-04 remains complete: the complete current-source campaign passes all three v14 targets and all five retained v13 targets, all 22 protected-union keys pass, every non-target delta is dispositioned, and the exact candidate passed the full local workflow with FULL enabled (704/704, 401 s). The 19 re-pinned `state/*` rows remain the expected consequence of format 7 and the four appended PPU bytes, not a determinism regression.
+
+## Operator Next Steps
+
+- Start the next milestone with /gsd-new-milestone

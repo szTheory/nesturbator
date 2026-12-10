@@ -235,6 +235,42 @@
 - Sessions: not tracked.
 - Notable: the exact corrected candidate passed the full local workflow with the full campaign in 365 s; hosted candidate, resulting-main and release checks passed on the actual tested source. Two historical Phase 21 deferred items were acknowledged at close; 15 earlier acknowledgements remain carried forward.
 
+## Milestone: v14 — Bounded OAM evaluation accuracy
+
+**Shipped:** 2026-12-10 (v0.1.22)
+**Phases:** 1 | **Plans:** 6
+
+### What Was Built
+- `Misaligned OAM behavior`, `Frozen OAM2 Increment` and `Misaligned OAM2 Address` pass at the unchanged AccuracyCoin pin, with 128 pass / 18 fail / 5 draw over the complete campaign.
+- The corrected OAM address walk, OAM2 counter/latch and dots-321-340 `$2004` readback, plus the documented `$2001` three-dot effect delay.
+- ABI 1 / behaviour revision 17 / state format 7, with four new serialized PPU fields and refusal of formats 0-6.
+- Exact-candidate qualification and immutable v0.1.22 with 20 verified assets and a release-bound receipt.
+
+### What Worked
+- Owned correct/wrong-model controls and the pinned campaign located each row's mechanism.
+- Serializing state early and deriving revision/format atomically kept save/load and identity coherent.
+- The hosted perf gate exposed a real regression; a bounded optimization halved it and honestly reported the floor.
+
+### What Was Inefficient
+- The perf recovery and the allow-list/test-harness interaction cost an extra plan, a failed release attempt and two owner decisions.
+- The audit found that the release-verification script bound the main stage to the release-source run, so that check was vacuous until corrected.
+- Local unpushed branches and a private archive block the pre-push hygiene hook, requiring a scoped exception for the docs push.
+
+### Patterns Established
+- Reviewed, expiring allow-list entries for a measured accuracy cost, removed in a follow-up PR.
+- Harness isolation: tests read an empty fixture allow file, never mutable production exceptions.
+- A recorded per-finding disposition ledger alongside the code review.
+
+### Key Lessons
+- A performance gate is only as good as its self-proof; add a seeded regression and per-ROM work pins.
+- Do not let test harnesses read mutable production configuration.
+- Verify each release stage against its own source SHA; a shared expected SHA can make a check vacuous.
+
+### Cost Observations
+- Plans: 6, including one recovery plan (33-06) and two owner decisions (R-33-03, R-33-04).
+- Hosted runs: candidate, resulting main, cleanup PR, release PR and release source; all required jobs green.
+- The full campaign plus local workflow stayed within the 30-minute cap (about 400 s).
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
@@ -247,6 +283,7 @@
 | v4 | — | 3 | Rolling product roadmap at both boundaries; loop recovery that binds acceptance to product behaviour |
 | v12 | — | 1 | Release-bound provider receipt; exact CI identities; explicit evidence override preserves local provenance gap |
 | v13 | — | 1 | Real-scheduler DMA oracles; separate candidate-acceptance path; identity derived from output-changing corrections |
+| v14 | — | 1 | Reviewed expiring perf exception removed after merge; harnesses isolated from production allow state; per-finding review disposition ledger |
 
 ### Cumulative Quality
 
@@ -258,6 +295,7 @@
 | v4 | 669 CTest tests in `ci` | 24 core functions beyond loader corpora (execution fuzz) | all (only `libretro.h` vendored) |
 | v12 | 702 CTest tests passed on retained earlier source-bound candidates; exact release CI passed | 5/6 requirements complete; 6/7 verification truths | all (only `libretro.h` vendored) |
 | v13 | 702 CTest tests in the full local workflow with the full campaign (365 s); exact candidate/main/release CI passed | 7/7 requirements; 8/8 verification truths | all (only `libretro.h` vendored) |
+| v14 | 704 CTest tests in the full local workflow with the full campaign (395-421 s); exact candidate/main/release CI passed | 9/9 requirements; 19/19 verification truths (one approved perf override) | all (only `libretro.h` vendored) |
 
 ### Top Lessons (Verified Across Milestones)
 

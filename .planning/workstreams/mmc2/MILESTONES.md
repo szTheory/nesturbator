@@ -1,5 +1,15 @@
 # Milestones
 
+## v14 Bounded OAM evaluation accuracy (Shipped: 2026-12-10)
+
+**Phases completed:** 1 phases, 6 plans, 2 tasks
+
+**Key accomplishments:**
+- R-33-04 isolated the perf harnesses from the production allow file; the exact candidate passed every required hosted gate, the allow entries were removed in a follow-up PR, and the normal release path published immutable `v0.1.22` with all 20 assets and the provider receipt verified.
+- Behavior-preserving restructuring of the inlined PPU loop cut the OAM instructions-per-frame regression from about +5.6-6.0% to +2.8-3.0%, but the remaining `$2001` countdown and OAM2 work cost more than the +1% budget, so the bounded attempt reports a measured floor of about 1.8% and stops.
+
+---
+
 ## v13 Complete NTSC DMA accuracy (Shipped: 2026-12-09)
 
 **Phases completed:** 1 phases, 12 plans, 24 tasks

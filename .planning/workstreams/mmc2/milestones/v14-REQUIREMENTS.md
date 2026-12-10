@@ -1,3 +1,12 @@
+# Requirements Archive: v14 Bounded OAM evaluation accuracy
+
+**Archived:** 2026-12-10
+**Status:** SHIPPED
+
+For current requirements, see `.planning/workstreams/mmc2/REQUIREMENTS.md`.
+
+---
+
 # Requirements: nesturbator
 
 **Milestone:** v14 — Bounded OAM evaluation accuracy
