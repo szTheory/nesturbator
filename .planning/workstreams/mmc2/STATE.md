@@ -35,7 +35,7 @@ See the [shared project](../../PROJECT.md), [v14 roadmap](ROADMAP.md), [v14 requ
 Phase: 33 (Bounded OAM evaluation accuracy) — COMPLETE
 Plan: 6 of 6 (all plans complete)
 Status: Decision R-33-04 isolated the perf self-test and phase20/21 recomputation from the production allow file. The exact candidate `c74e161` passed all 17 required hosted jobs (CI `48458792916`; `perf` `ALLOWED` under R-33-03), merged as `1a9d7079`, and the resulting-main CI `48460667430` passed all 16 required jobs. The three temporary allow entries were removed in PR #96 (merged `7f68c8e`). The normal release path published immutable `v0.1.22` at `bc93e10` with all 20 assets, `SHA256SUMS`, attestations and the provider receipt verified by the plan's exact check. Phase verification then passed 19/19 must-haves with one recorded R-33-03 override; the verifier's three bookkeeping findings are fixed (OAM-06 checked, roadmap 6/6 and 33-05 complete, and the release ledger binds the real main run `48460667430` / head `1a9d7079`, with a corrected check re-verifying every stage and all 20 assets). Code review and the milestone audit are next.
-Last activity: 2026-12-10 — Phase 33 verified 19/19; code review and milestone audit next
+Last activity: 2026-12-10 — v14 audit passed 9/9 with one accepted performance override; code review and docs publication next
 
 Progress: [██████████] 100%
 
