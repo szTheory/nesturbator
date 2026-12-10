@@ -1,7 +1,7 @@
 /* STATE-04 (D-03, D-04, D-16): a hostile or damaged state is refused with the right status and
    changes nothing. For each ROM a state is made after 20 frames, then:
      1. cross-ROM matrix and no-cartridge: ERR_STATE_CARTRIDGE
-     2. format_version 0 through 5 and 7: FORMAT; header_size 63 and 65: CHECKSUM, then INVALID with
+     2. format_version 0 through 6 and 8: FORMAT; header_size 63 and 65: CHECKSUM, then INVALID with
    the CRC recomputed
      3. truncation to every length below S, S + 1 bytes, NULL arguments, S itself loads
      4. flip every header byte and body byte: the D-04 class per offset (RAM bytes with a stride
@@ -179,11 +179,11 @@ static void case_header(struct rom *r)
     struct guard g;
     uint8_t *b = copy_state(r);
     guard_open(&g, r->inst);
-    for (unsigned v = 0u; v <= 5u; ++v) {
+    for (unsigned v = 0u; v <= 6u; ++v) {
         put_raw(b + H_VERSION, v, 2u);
         refuse(&g, b, r->state_size, NESTURBATOR_ERR_STATE_FORMAT, "format_version", r->path);
     }
-    put_raw(b + H_VERSION, 7u, 2u);
+    put_raw(b + H_VERSION, 8u, 2u);
     refuse(&g, b, r->state_size, NESTURBATOR_ERR_STATE_FORMAT, "format_version", r->path);
     put_raw(b + H_VERSION, NESTURBATOR_STATE_FORMAT_VERSION, 2u);
     for (unsigned hs = 63u; hs <= 65u; hs += 2u) {
@@ -275,7 +275,7 @@ static void case_two_faults(struct rom *r)
         b[H_ROM_CRC] ^= 0xffu;
         put_raw(b + H_HEADER_SIZE, 64u, 2u);
     }
-    put_raw(b + H_VERSION, 7u, 2u);
+    put_raw(b + H_VERSION, 8u, 2u);
     st_recrc(b, r->state_size);
     refuse(&g, b, r->state_size, NESTURBATOR_ERR_STATE_FORMAT, "future version", r->path);
     put_raw(b + H_VERSION, NESTURBATOR_STATE_FORMAT_VERSION, 2u);
@@ -438,6 +438,7 @@ static const struct row ROWS[] = {
     ROW(ppu.eval_n, 64),
     ROW(ppu.eval_m, 3),
     ROW(ppu.eval_remaining, 3),
+    ROW(ppu.mask_delay, 3),
     ARR(ppu.eval_sprite_zero, 8u, 1),
     ARR(ppu.sprite_zero, 8u, 1),
     ROW(ppu.bus_addr, 0x3fff),
@@ -478,6 +479,9 @@ static const struct special SPECIALS[] = {
     {"synth.integrator_q15", offsetof(struct nesturbator, synth.integrator_q15), 8u},
     {"ppu.status", offsetof(struct nesturbator, ppu.status), 1u},
     {"ppu.eval_copy_remaining", offsetof(struct nesturbator, ppu.eval_copy_remaining), 1u},
+    {"ppu.oam2_addr", offsetof(struct nesturbator, ppu.oam2_addr), 1u},
+    {"ppu.oam2_overflow", offsetof(struct nesturbator, ppu.oam2_overflow), 1u},
+    {"ppu.mask_pending", offsetof(struct nesturbator, ppu.mask_pending), 1u},
     {"ppu.ppu_ticks", offsetof(struct nesturbator, ppu.ppu_ticks), 8u},
 };
 
@@ -1036,6 +1040,55 @@ static void case_eval(struct rom *r)
     free(b);
 }
 
+/* The secondary-OAM address counter/latch and the $2001 pending-mask rules. */
+static void case_oam2(struct rom *r)
+{
+    uint8_t *b = copy_state(r);
+    size_t addr = special_off(r, "ppu.oam2_addr");
+    size_t ovf = special_off(r, "ppu.oam2_overflow");
+    size_t pending = special_off(r, "ppu.mask_pending");
+    size_t delay = locate(r, offsetof(struct nesturbator, ppu.mask_delay), 1u);
+    size_t mask = locate(r, offsetof(struct nesturbator, ppu.mask), 1u);
+    struct guard g;
+    CHECK(addr != 0u && ovf != 0u && pending != 0u && delay != 0u && mask != 0u);
+    if (addr == 0u || ovf == 0u || pending == 0u || delay == 0u || mask == 0u) {
+        free(b);
+        return;
+    }
+
+    /* Start from a canonical idle transition so each rule is tested alone. */
+    b[delay] = 0u;
+    b[pending] = b[mask];
+
+    /* A latched increment leaves the address at 0. */
+    b[ovf] = 1u;
+    b[addr] = 1u;
+    st_recrc(b, r->state_size);
+    guard_open(&g, r->inst);
+    refuse(&g, b, r->state_size, NESTURBATOR_ERR_STATE_INVALID, "oam2_overflow needs address 0",
+           r->path);
+    guard_close(&g);
+    b[addr] = 0u;
+    load_expect(r, b, NESTURBATOR_OK, NESTURBATOR_OK, "oam2_overflow=1 address=0");
+
+    /* With no transition pending the pending mask equals the applied mask. */
+    b[ovf] = 0u;
+    b[pending] = (uint8_t)(b[mask] ^ 0xffu);
+    st_recrc(b, r->state_size);
+    guard_open(&g, r->inst);
+    refuse(&g, b, r->state_size, NESTURBATOR_ERR_STATE_INVALID, "mask_delay 0 needs pending = mask",
+           r->path);
+    guard_close(&g);
+    b[pending] = b[mask];
+    load_expect(r, b, NESTURBATOR_OK, NESTURBATOR_OK, "mask_delay=0 pending=mask");
+
+    /* A pending transition may carry any value. */
+    b[delay] = 3u;
+    b[pending] = (uint8_t)(b[mask] ^ 0xffu);
+    load_expect(r, b, NESTURBATOR_OK, NESTURBATOR_OK, "mask_delay=3 pending free");
+    free(b);
+}
+
 /* ---- Case 8: the ppu_ticks gap ---- */
 
 static void case_ppu_gap(struct rom *r)
@@ -1117,6 +1170,7 @@ int main(int argc, char **argv)
             if (which == 0) {
                 case_synth(&roms[i]);
                 case_eval(&roms[i]);
+                case_oam2(&roms[i]);
                 case_ppu_gap(&roms[i]);
             }
         }

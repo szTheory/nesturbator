@@ -1228,7 +1228,7 @@ function(phase20_validate_perf root source_dir ci_run_id ci_attempt candidate_sh
   set(recomputed "${root}/artifacts/perf/recomputed-summary.md")
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -DMODE=gate "-DDIR=${perf_dir}"
-      "-DALLOW=${source_dir}/tests/perf/allow.txt" "-DOUT=${recomputed}"
+      "-DALLOW=${source_dir}/tests/perf/fixtures/allow-empty.txt" "-DOUT=${recomputed}"
       "-DBASE_SHA=${perf_base_sha}" "-DHEAD_SHA=${perf_head_sha}"
       "-DVALGRIND_VERSION=${perf_valgrind_version}" "-DGCC_VERSION=${perf_gcc_version}"
       -P "${source_dir}/tests/cmake/perf_compare.cmake"

@@ -343,10 +343,11 @@ static void flags_io(struct nesturbator__sio *io, uint8_t *p, size_t n, uint8_t 
 
 static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
 {
-    uint8_t status, eval_count, eval_copy_remaining;
+    uint8_t status, mask, oam2_addr, oam2_overflow, mask_delay, mask_pending;
+    uint8_t eval_count, eval_copy_remaining;
     uint64_t ppu_ticks;
     nesturbator__sio_u8(io, &p->control, 255u);
-    nesturbator__sio_u8(io, &p->mask, 255u);
+    mask = nesturbator__sio_u8(io, &p->mask, 255u);
     /* Only bits 7 to 5 are ever set. */
     nesturbator__sio_cross(io);
     status = nesturbator__sio_u8(io, &p->status, 255u);
@@ -384,6 +385,25 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
     nesturbator__sio_u8(io, &p->eval_latch, 255u);
     nesturbator__sio_u8(io, &p->eval_target, 255u);
     flags_io(io, p->eval_sprite_zero, sizeof p->eval_sprite_zero, 1u);
+    /* The secondary-OAM address is five bits. It advances four times per
+       copied sprite and at fetch offsets 0, 1, 2 and 7; a step past 31 wraps
+       to 0 and raises the latch, which inhibits further increments and freezes
+       fetches on OAM2[0]. A latched counter therefore always reads address 0.
+       [HWP.18 obj_eval; NESdev Wiki, PPU sprite evaluation] */
+    nesturbator__sio_cross(io);
+    oam2_addr = nesturbator__sio_u8(io, &p->oam2_addr, 31u);
+    nesturbator__sio_cross(io);
+    oam2_overflow = nesturbator__sio_u8(io, &p->oam2_overflow, 1u);
+    nesturbator__sio_check(io, oam2_overflow == 0u || oam2_addr == 0u);
+    /* The pending $2001 mask and its effect countdown are in-flight state: a
+       save taken mid-transition must resume the same three-dot delay. When the
+       delay is zero no transition is pending, so the pending value equals the
+       applied mask; a save carries that canonical value. [HWP.04] */
+    nesturbator__sio_cross(io);
+    mask_delay = nesturbator__sio_u8(io, &p->mask_delay, 3u);
+    nesturbator__sio_cross(io);
+    mask_pending = nesturbator__sio_u8(io, &p->mask_pending, 255u);
+    nesturbator__sio_check(io, mask_delay != 0u || mask_pending == mask);
     flags_io(io, p->sprite_zero, sizeof p->sprite_zero, 1u);
     nesturbator__sio_bytes(io, p->sprite_x, sizeof p->sprite_x);
     nesturbator__sio_bytes(io, p->sprite_attr, sizeof p->sprite_attr);
@@ -592,6 +612,9 @@ nesturbator_status nesturbator_load_state(nesturbator *inst, const void *buf, si
     for (unsigned slot = 0u; slot < 8u; slot++)
         if (inst->ppu.sprite_zero[slot] != 0u)
             inst->ppu.sprite_zero_slots |= (uint8_t)(1u << slot);
+    /* The $2001 effect-delay fields are serialized: a resumed instance reads
+       the saved pending mask and countdown instead of rebuilding them from the
+       applied mask. [HWP.04] */
     /* A restored mixed level must be checked on the next CPU clock, even
        when no oscillator or frame-counter event occurs on that clock. */
     inst->apu.mixed_level_valid = 0u;

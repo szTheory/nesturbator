@@ -1,0 +1,5 @@
+# Empty allow file for test harnesses.
+#
+# Self-tests and archived-evidence recomputation must not read the production
+# tests/perf/allow.txt: a real, reviewed exception would otherwise change their
+# synthetic controls. Only the hosted perf job reads the production file.

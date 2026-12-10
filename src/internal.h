@@ -178,6 +178,21 @@ struct nesturbator__ppu {
     uint8_t eval_copy_remaining;
     uint8_t eval_latch, eval_target;
     uint8_t eval_sprite_zero[8];
+    /* Secondary-OAM address counter and overflow latch. The counter advances
+       four times per copied sprite during evaluation and four times per fetch
+       slot at 8-dot offsets 0, 1, 2 and 7; a step past 31 wraps to 0 and raises
+       the latch, which inhibits further increments and freezes fetches on
+       OAM2[0]. Only the address resets at evaluation start and dot 257; the
+       latch clears at dots 63, 255 and 339 while rendering is enabled and is
+       not the $2002 sprite-overflow bit. Serialized with the state format 7
+       bump. [HWP.18 obj_eval; NESdev Wiki, PPU sprite evaluation] */
+    uint8_t oam2_addr, oam2_overflow;
+    /* A $2001 write that changes the rendering enable (bits 4-3) while the PPU
+       is on an active line takes effect after the documented effect delay of
+       about three dots; the pending register value and its countdown are
+       in-flight state. When no transition is pending the pending value equals
+       the applied mask. Serialized with the state format 7 bump. [HWP.04] */
+    uint8_t mask_pending, mask_delay;
     uint8_t sprite_zero[8], sprite_x[8], sprite_attr[8];
     uint8_t sprite_lo[8], sprite_hi[8];
     /* Fetch pipeline state. NESdev "PPU rendering": the PPU puts a 14-bit address on its pins,

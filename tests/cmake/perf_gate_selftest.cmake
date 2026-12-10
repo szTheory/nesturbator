@@ -129,7 +129,9 @@ foreach(who base_a base_b head)
   endforeach()
 endforeach()
 
-set(allow "${SOURCE_DIR}/tests/perf/allow.txt")
+# Default to an empty fixture. The production allow file is mutable reviewed
+# state; a real entry there must never change a self-test control.
+set(allow "${SOURCE_DIR}/tests/perf/fixtures/allow-empty.txt")
 if(DEFINED ${p}_ALLOW_TEXT)
   set(allow "${WORK}/allow.txt")
   set(allow_text "${${p}_ALLOW_TEXT}")

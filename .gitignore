@@ -21,6 +21,7 @@
 
 # Build output
 /build/
+/.planning/workstreams/libfuturo-nes-gameplay-handoff/phases/28-qualified-nes-gameplay-package/28-62-63-SCOPE.json
 /out/
 /CMakeUserPresets.json
 compile_commands.json

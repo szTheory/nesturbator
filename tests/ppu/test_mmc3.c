@@ -52,6 +52,7 @@ static struct nesturbator *start(uint8_t control, uint8_t mask)
     memset(nes->ppu.oam, 0xff, sizeof nes->ppu.oam);
     nes->ppu.control = control;
     nes->ppu.mask = mask;
+    nes->ppu.mask_pending = mask; /* no $2001 transition pending */
     return nes;
 }
 

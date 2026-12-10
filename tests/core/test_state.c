@@ -526,6 +526,7 @@ static void sprite_zero_eligibility_restored(void)
         a->ppu.scanline = 0u;
         a->ppu.dot = 1u;
         a->ppu.mask = 0x1eu;
+        a->ppu.mask_pending = a->ppu.mask; /* no $2001 transition pending */
         a->ppu.status = 0u;
         a->ppu.sprite_count = 8u;
         a->ppu.bg_shift_lo = 0x8000u;

@@ -1050,6 +1050,11 @@ target_include_directories(core.boundary PRIVATE ${PROJECT_SOURCE_DIR}/src)
 # the CRC vector and the D-04 and D-05 check orders; white box.
 nesturbator_core_test(core.state core/test_state.c ${PROJECT_SOURCE_DIR}/tests/roms/dabg.nes)
 target_include_directories(core.state PRIVATE ${PROJECT_SOURCE_DIR}/src)
+# OAM-06 (STATE-02, D-08): in-flight OAM evaluation save/load continuation at
+# the named dot cutpoints, including a pending $2001 rendering transition.
+nesturbator_core_test(core.state_oam core/test_state_oam.c)
+target_include_directories(core.state_oam PRIVATE ${PROJECT_SOURCE_DIR}/src)
+set_tests_properties(core.state_oam PROPERTIES TIMEOUT 300)
 # STATE-03 (D-08): the fork matrix. Every fork point of eight committed ROMs on six boards loads
 # into an instance pre-filled with nesteroids.nes and poisoned, then continues identically; saving
 # every frame changes nothing. NESTURBATOR_SHORT_RUNS (preset asan) uses forks {0, 1, 30} over 60 frames.
@@ -1141,6 +1146,12 @@ target_link_libraries(ppu.sprites PRIVATE nesturbator::nesturbator)
 target_include_directories(ppu.sprites PRIVATE ${PROJECT_SOURCE_DIR}/src)
 nesturbator_warnings(ppu.sprites)
 add_test(NAME ppu.sprites COMMAND ppu.sprites)
+# OAM-02..04: secondary-OAM counter, overflow latch and dots-321-340 readback.
+add_executable(ppu.oam2 ppu/test_oam2.c)
+target_link_libraries(ppu.oam2 PRIVATE nesturbator::nesturbator)
+target_include_directories(ppu.oam2 PRIVATE ${PROJECT_SOURCE_DIR}/src)
+nesturbator_warnings(ppu.oam2)
+add_test(NAME ppu.oam2 COMMAND ppu.oam2)
 # MAP-02, D-13: v, bus and A12 per dot.
 add_executable(ppu.fetch ppu/test_fetch.c)
 target_link_libraries(ppu.fetch PRIVATE nesturbator::nesturbator)
