@@ -24,12 +24,12 @@
   3. All previously protected AccuracyCoin PASS keys — including `DMA + $4015 Read`, `Misaligned OAM DMA`, `INC $4014`, `Sprite 0 Hit behavior` and `Arbitrary Sprite zero` — still pass at the same pin; six-platform frame/audio determinism and the existing performance limit stay intact, and any intentional hash change is limited to the necessary state/behavior change, explained and re-pinned.
   4. Save/load during affected in-flight OAM evaluation state resumes deterministically; ABI 1 is retained, behavior revision and state format are derived from the revalidated source baseline, and incompatible earlier states are still refused under the existing no-converter policy.
   5. The exact reviewed candidate passes the source-bound `cmake --workflow --preset ci` workflow and package checks within the 30-minute ceiling and stricter configured caps; required hosted candidate, resulting-main and release checks bind to the reviewed source/package identities and pass before the normal release path proceeds; the bounded CI/documentation review records measured job/step timings and critical path, landing only evidence-backed safe changes, and README/public-header/release guidance matches the resulting behavior and compatibility identity.
-**Plans**: 5/6 plans executed
+**Plans**: 6/6 plans executed
 - [x] 33-01-PLAN.md
 - [x] 33-02-PLAN.md
 - [x] 33-03-PLAN.md
 - [x] 33-04-PLAN.md
-- [ ] 33-05-PLAN.md
+- [x] 33-05-PLAN.md
 - [x] 33-06-PLAN.md
 
 Plan notes:

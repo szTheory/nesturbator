@@ -117,6 +117,17 @@ is published, non-draft, non-prerelease and immutable, that all 20 asset names,
 published digests and downloaded bytes match the workflow-derived hashes, and
 that the 18-entry `SHA256SUMS` mapping and the receipt attestation verify.
 
+**Evidence correction (2026-12-10).** The plan's verification script compared
+every non-release-PR stage against `release_sha`, so its `main` ledger entry
+could bind the release-source run twice and still pass. The scratch ledger now
+records the real resulting-main run `48460667430` (head `1a9d7079`, 16
+successful required jobs) with its own `main_sha`, and a corrected check
+verified the release PR, main and release stages each against their own source
+before re-verifying all 20 assets. The provider receipt already bound the
+correct main run, and no published artifact changed. This is an evidence-script
+defect, not a release defect; the same self-proving-oracle lesson is recorded in
+the cross-project advice section of `.planning/preparation/EMULATOR-LESSONS.md`.
+
 ## Timings
 
 Actual release-source and publication timings are in
