@@ -70,6 +70,18 @@ At each new-milestone and complete-milestone review, compare the current LibFutu
 
 Current check (2026-12-09, v14 opening): no fresh LibFuturo checkout was consulted; the 2026-12-07 read remains the latest evidence and the v13-close review found no new Nesturbator-owned gap. The Nesturbator provider result is now v0.1.21 (v0.1.20 still carries its release-bound receipt). LibFuturo's Phase 12 roadmap/addendum identify the v0.1.20 package as the candidate; `NesturbatorReleasePackage.cmake` still pins v0.1.15. Pending Plan 12-04 owns the package update and relocated installed-consumer proof; Plan 12-05 owns player and installer checks. Its older Phase 11 v0.1.15 proof remains historical evidence for that package only. No LibFuturo files were changed during this review.
 
+### Cross-project advice candidates (proposed, 2026-12-09)
+
+Owner-supplied cross-project advice was verified read-only against this repository at `04a12cf`; the full verdict table, provenance and corrections are in [EMULATOR-LESSONS.md](preparation/EMULATOR-LESSONS.md#owner-supplied-cross-project-advice-2026-12-09). These are proposed, not committed. At the next new-milestone step, choose the smallest set that improves visible results and trust.
+
+- **Process brake.** Repair bookkeeping or evidence-transport failures inside the current step, never as a new prerequisite plan, and keep `.planning` documents out of verification fingerprints. Promotion trigger: the next phase that would otherwise add a prerequisite plan for a bookkeeping failure.
+- **Self-proving performance gate.** Add a seeded regression that must fail plus a no-op twin, per-ROM frame-count and output-digest pins, and a twice-measured head. Promotion trigger: the next perf-gate change or any unexplained gate result.
+- **Real-time and cadence conformance.** State a headroom budget on a named runner using `--bench` percentiles, and add a host-cadence harness at 39,375,000/655,171 asserting 798/799 sample accounting and no cumulative drift. Promotion trigger: a reported slowdown, wobble or tearing symptom.
+- **Symptom triage.** One bounded owner-local investigation to classify Mega Man 3 slowdown, Shatterhand disturbances, scene wobble and audio tearing as core, adapter conversion or host pacing, then a rights-clean twin for any confirmed defect. Promotion trigger: owner time for one bounded local session.
+- **Claim ladder and oracle independence.** Record per-claim same-run evidence and what the model cannot prove; replace the state-bounds and DMA shared-source oracles; make the weak `vecconv` negative assert its case-specific cause. Promotion trigger: the next accuracy claim or test-hardening phase.
+- **Consumer contract gaps.** Add a runtime state-format and capability query, extend `docs/provider-ntsc.json` with state extent, supported boards, snapshot capability and a refusal sub-reason table, and expose a typed cartridge-refusal sub-reason; refresh the libfuturo pin after v0.1.22 (revision 17 / state 7). Promotion trigger: libfuturo's next pin refresh or a host integration request.
+- **Documentation hygiene.** Fix the README status and trim it, keep the restored sanitized playtesting files current, and reconcile stale branches and build outputs. Promotion trigger: milestone closeout.
+
 ### RM-001: Complete NTSC conformance evidence
 
 Sources: SEED-003 (baseline portion), Backlog 999.2, `tests/accuracy/scoreboard.txt`, `runner/main.c`, preparation CONFORMANCE.

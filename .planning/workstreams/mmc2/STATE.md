@@ -4,17 +4,17 @@ milestone: v14
 milestone_name: Bounded OAM evaluation accuracy
 current_phase: 33
 current_phase_name: Bounded OAM evaluation accuracy
-status: in_progress
-stopped_at: "Plan 33-05 local qualification passed on 8a73630 (704/704, campaign f690adba); hosted candidate next"
-last_updated: "2026-12-10T02:20:00.000Z"
+status: complete
+stopped_at: "Phase 33 complete: v0.1.22 published and verified; milestone audit next"
+last_updated: "2026-12-10T04:05:00.000Z"
 last_activity: 2026-12-10
-last_activity_desc: Plan 33-05 exact head 8a73630 passes the full local workflow 704/704 with the required campaign digest
-state_head: 8a73630
+last_activity_desc: Plan 33-05 completed; exact candidate merged, allow entries removed, v0.1.22 published and verified
+state_head: bc93e10
 progress:
   total_phases: 1
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 6
-  completed_plans: 5
+  completed_plans: 6
 ---
 
 # Project State
@@ -32,12 +32,12 @@ See the [shared project](../../PROJECT.md), [v14 roadmap](ROADMAP.md), [v14 requ
 
 ## Current Position
 
-Phase: 33 (Bounded OAM evaluation accuracy) — IN PROGRESS
-Plan: 6 of 6 (33-06 complete; 33-05 local qualification passed, hosted candidate next)
-Status: Decision R-33-04 isolated the perf self-test and phase20/21 recomputation from the production allow file with an empty fixture; the hosted `perf` job still reads `tests/perf/allow.txt`. On the exact head `8a73630` the full local workflow is 704/704 (campaign digest `f690adba…`), hygiene is 15/15, and package, archive and install-line checks pass. Next: publish the `8a73630` tree, pass the required hosted candidate jobs (including `perf` reporting `ALLOWED` under R-33-03), merge, verify resulting-main CI, remove the three allow entries in a follow-up PR, then run and verify the release.
-Last activity: 2026-12-10 — exact head 8a73630 passed local qualification; hosted candidate is next
+Phase: 33 (Bounded OAM evaluation accuracy) — COMPLETE
+Plan: 6 of 6 (all plans complete)
+Status: Decision R-33-04 isolated the perf self-test and phase20/21 recomputation from the production allow file. The exact candidate `c74e161` passed all 17 required hosted jobs (CI `48458792916`; `perf` `ALLOWED` under R-33-03), merged as `1a9d7079`, and the resulting-main CI `48460667430` passed all 16 required jobs. The three temporary allow entries were removed in PR #96 (merged `7f68c8e`). The normal release path published immutable `v0.1.22` at `bc93e10` with all 20 assets, `SHA256SUMS`, attestations and the provider receipt verified by the plan's exact check. Phase verification then passed 19/19 must-haves with one recorded R-33-03 override; the verifier's three bookkeeping findings are fixed (OAM-06 checked, roadmap 6/6 and 33-05 complete, and the release ledger binds the real main run `48460667430` / head `1a9d7079`, with a corrected check re-verifying every stage and all 20 assets). Code review and the milestone audit are next.
+Last activity: 2026-12-10 — v14 audit passed 9/9 with one accepted performance override; code review and docs publication next
 
-Progress: [████████░░] 83%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -102,15 +102,15 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-10T02:20:00.000Z
-Stopped at: 33-05 local qualification passed on `8a73630` (704/704, campaign `f690adba`); hosted candidate is next
+Last session: 2026-12-10T04:05:00.000Z
+Stopped at: Phase 33 complete and released as `v0.1.22`; milestone audit next
 Resume file: None
 
-Working checkout: primary checkout on `phase/33-oam-evaluation-alignment`; clean at `8a73630` plus the local qualification record. The published candidate `9c5c0b9` remains on `origin` and was not restarted.
+Working checkout: `docs/v14-evidence-and-advice`, based on remote `main` at `bc93e10` (the release commit), carrying the final phase evidence, the restored sanitized playtesting files, and the verified owner-supplied cross-project advice. PR #94 and the release PR #95 are merged, and PR #96 removed the temporary allow entries.
 
-Next command: continue plan 33-05 — push the publication commit for the `8a73630` tree, update PR #94, pass the required hosted candidate jobs (including `perf` reporting `ALLOWED` under R-33-03), merge, verify resulting-main CI, remove the three allow entries in a follow-up PR, then run and verify the release.
+Next command: `$gsd-audit-milestone` to audit v14 against its requirements before milestone closeout. You can clear context first; the phase evidence is in `33-05-SUMMARY.md`, `33-HOSTED.md` and `33-RELEASE.md`, and the advice verdicts are in `.planning/preparation/EMULATOR-LESSONS.md`.
 
 ### Blockers
 
-- **Resolved by R-33-04:** the R-33-03 entries previously broke 11 required tests because the perf self-test and phase20/21 recomputation read the production allow file. The empty `tests/perf/fixtures/allow-empty.txt` now serves both harnesses; the hosted `perf` job still reads `tests/perf/allow.txt`. On `8a73630` the full local workflow is 704/704 with campaign digest `f690adba…`, hygiene is 15/15, and package/archive/install-line checks pass. No assertion, threshold, pin, hash or identity changed. Evidence: `33-QUALIFICATION.md`, `33-05-SUMMARY.md`.
+- None. R-33-04 resolved the allow-entry/test interaction; the exact candidate passed all required hosted gates, the temporary allow entries were removed in PR #96, and `v0.1.22` is published and verified. Evidence: `33-QUALIFICATION.md`, `33-HOSTED.md`, `33-RELEASE.md`, `33-05-SUMMARY.md`.
 - Plan 33-04 remains complete: the complete current-source campaign passes all three v14 targets and all five retained v13 targets, all 22 protected-union keys pass, every non-target delta is dispositioned, and the exact candidate passed the full local workflow with FULL enabled (704/704, 401 s). The 19 re-pinned `state/*` rows remain the expected consequence of format 7 and the four appended PPU bytes, not a determinism regression.

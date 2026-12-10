@@ -40,7 +40,7 @@ Requirements for the committed v14 scope. Each maps to Phase 33.
 - [x] **OAM-03**: The same campaign passes `Misaligned OAM2 Address`, with the address-alignment behavior recorded separately from the observed core behavior.
 - [x] **OAM-04**: Each distinct corrected behavior has source-backed cycle-level evidence and an owned wrong-model control. Hardware behavior (HWP.18), AccuracyCoin expectation and observed core behavior are recorded separately, and no common cause is claimed unless evidence demonstrates it.
 - [x] **OAM-05**: All previously protected AccuracyCoin PASS keys, including `DMA + $4015 Read`, `Misaligned OAM DMA`, `INC $4014`, `Sprite 0 Hit behavior` and `Arbitrary Sprite zero`, remain passing at the same pin; deterministic cross-platform outputs and the existing performance limit remain intact. Any intentional hash change is limited to the necessary state/behavior change and is explained and re-pinned.
-- [ ] **OAM-06**: Save/load during affected in-flight OAM evaluation state resumes deterministically. Behavior revision and serialized-state format are derived from the revalidated source baseline, ABI 1 is retained, and incompatible earlier states continue to be refused under the existing no-converter policy.
+- [x] **OAM-06**: Save/load during affected in-flight OAM evaluation state resumes deterministically. Behavior revision and serialized-state format are derived from the revalidated source baseline, ABI 1 is retained, and incompatible earlier states continue to be refused under the existing no-converter policy.
 
 ### CI and documentation review
 
@@ -82,7 +82,7 @@ Which phases cover which requirements. Phase 33 is the single v14 phase.
 | OAM-03 | Phase 33 | Complete |
 | OAM-04 | Phase 33 | Complete |
 | OAM-05 | Phase 33 | Complete |
-| OAM-06 | Phase 33 | Pending |
+| OAM-06 | Phase 33 | Complete |
 | TUNE-12 | Phase 33 | Complete |
 | DOC-02 | Phase 33 | Complete |
 | QUAL-02 | Phase 33 | Complete |

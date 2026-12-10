@@ -167,3 +167,60 @@ wall is well inside the 30-minute ceiling; the failure is a real source
 regression, not a timing or queue problem. The diagnosis and decision needed
 are in [`33-HOSTED.md`](33-HOSTED.md). No timing edit is justified by this
 failed candidate.
+
+## Plan 33-05 qualified candidate, resulting main and follow-up measurement
+
+`timing_change: none` is unchanged. The qualified candidate `c74e161` (tree
+`b487a78e`), its squash merge `1a9d7079`, the follow-up allow-removal PR #96
+(head `aee7d50`, merged `7f68c8e`) and release PR #95 were measured from their
+actual GitHub runs. No workflow, job, test, cap or lane was changed.
+
+### Hosted candidate CI `48458792916` attempt 1
+
+| Item | Value |
+|---|---|
+| Run wall (first job start to last job end) | 680 s |
+| Critical path | `build (macos-15)` 275 s after an arm64 queue -> `hash-equality` 5 s -> `CI required` 4 s |
+| Longest execution | `build (windows-2025)` 588 s |
+| `perf` | 232 s, `ALLOWED` (+2.81% / +3.02% / +3.01%) |
+| `PR title` | 4 s, success |
+
+### Resulting-main CI `48460667430` attempt 1
+
+| Item | Value |
+|---|---|
+| Run wall (first job start to last job end) | 1,050 s |
+| Critical path | `build (macos-15)` 275 s after an arm64 queue -> `hash-equality` 6 s -> `CI required` 3 s |
+| Longest execution | `build (macos-15-intel)` 625 s |
+| `perf` | skipped by design on a push |
+
+### Follow-up allow-entry removal PR #96 CI `48461483712` attempt 1
+
+| Item | Value |
+|---|---|
+| Run wall (first job start to last job end) | 1,783 s |
+| Critical path | `build (macos-15-intel)` 864 s after a queue -> `hash-equality` 11 s -> `CI required` 5 s |
+| `perf` | 278 s, pass (neutral: emulation source unchanged) |
+
+### Release PR #95 CI `48460713250` attempt 1
+
+All 17 required jobs succeeded, including `perf` on the unchanged +1% gate; the
+`PR title` run `48460713334` succeeded.
+
+### Release-source run `48465471315` attempt 1
+
+| Item | Value |
+|---|---|
+| Run wall (first job start to last job end) | 1,680 s |
+| Critical path | `ci / build (macos-15-intel)` 703 s after a queue -> `ci / hash-equality` 8 s -> `ci / CI required` 2 s -> `publish` 124 s |
+| Longest execution | `ci / build (macos-15-intel)` 703 s |
+| `release-please` | 12 s, success |
+| `publish` | 124 s, success |
+| `ci / perf` | skipped by design on a push |
+
+### Interpretation
+
+The macOS arm64 and Intel runner queues dominate each wall, not the test work.
+The critical path is the last-finishing macOS build plus the 5-11 s
+`hash-equality` and 2-5 s `CI required` rollups; publication adds about 124 s.
+No gate, cap or lane change is justified; every existing cap remains.

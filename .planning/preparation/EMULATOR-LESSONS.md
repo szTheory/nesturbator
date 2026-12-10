@@ -151,3 +151,54 @@ The product roadmap remains the place where one of these becomes Immediate.
 | playstead | MIT | README, docs, planning research, adapter pin | 2026-12-09 |
 | an unlicensed Lynx core | none chosen | README, docs, CI only | 2026-12-09 |
 | an unlicensed GBA core | none | README, docs, CI only | 2026-12-09 |
+
+## Owner-supplied cross-project advice (2026-12-09)
+
+**Provenance.** The owner supplied a read-only meta-analysis of about twenty sibling emulator projects and their shared host interface (libfuturo), dated 2026-12-09. It read planning records, docs and git history only; nothing was built or run. Five read-only lenses verified its claims against this repository at `04a12cf` on 2026-12-09: visible-result/process, tests/oracles, libfuturo fit, repository hygiene, and performance/pacing. This section records what held, what was stale, and what was adopted, adapted or rejected. It is input, not authority: existing stops, rights limits, budgets and owner-decision gates still apply.
+
+**Not verified.** Claims about other projects' internals, anything needing a live run, and the owner's play observations (taken as given). No private repository or path is named here.
+
+### Verdicts
+
+| Advice claim | Verdict | Evidence | Disposition |
+|---|---|---|---|
+| A real game ran in RetroArch on day 6 (`5919ac1`) | Holds | Phase 3 merge; CI run 37860982545; Nesteroids is a licensed MIT homebrew fixture | Keep; it proves one homebrew title, not broad compatibility |
+| A play-from-boot check every milestone caught the PPUCTRL NMI-edge bug | Adapt | Check added in v2 (`d9084bf`); red evidence was `core.nmi_edge` (1086 NMIs at frame 10) | Keep the check; correct "every milestone" to "v2 onward" |
+| Phase 16 had 62 consecutive docs commits and 56 plans for 13 live | Holds | `forensics/report-20261022-234424.md`; `RETROSPECTIVE.md:149` | Use as the runaway case study |
+| Phase 28 had 26 plans, 45+ decision cycles, ended by a missing sentence | Adapt | 26 is the active STATE total; 72 plan records and 54 `D-*` refs exist across refs; D45 was one terminal route, later D46/D51 accepted | Cite the larger true scale; drop "ended by" |
+| Closeouts by override | Holds | `MILESTONES.md` records v1-v4 and v12 override closeouts; v13 passed normally | Treat as a pressure valve, not proof of clean verification |
+| README still says Status: v3 at 2,605 lines | Holds | `README.md:6`; exact line count | Fix status and trim as closeout hygiene |
+| Tests can pass a shared misreading | Holds | State-bounds sweep generated from the production table it judges; DMA sweeps compare a test-local copy to production; palette regen compares generator output to generated source | Replace the two shared-source oracles; keep the independent fixed palette samples |
+| CPU vectors best-covered; bugs live at seams | Adapt | 675 registered tests; 260 `cpu.*` entries (one data-driven suite), no CTest name contains `dma`; DMA is embedded in `bus.unit` | Do not cut CPU vectors; make seam coverage visible and independently keyed |
+| Keep a claim ladder saying what the model cannot prove | Adopt | T1-T4 source tiers and per-suite "proves/does not prove" exist; no formal claim ladder | Add a ladder that states model limits, not just source provenance |
+| Negative controls must prove cause | Adapt | Strong cause-specific controls exist; `vecconv_negative.cmake:131` accepts any exit 1 printing "offset N" | Upgrade the weak control; audit a few "diagnostic only" checks |
+| Three unclassified symptoms remain | Holds (four observations) | `PRODUCT-ROADMAP.md`; detailed record on the dirty-archive branch; `.planning/playtesting/` is missing from main | Run one bounded owner-local triage; restore the sanitized playtesting docs |
+| Rights-clean evidence plus an owner-local diagnosis lane | Holds | `ASSET_POLICY.md:33-36`, ignored `private/`, `AGENTS.md:174`; enforcement is outside the hygiene scan | Keep; add a retention/cleanup rule and a rights-clean twin checklist |
+| Instruction-count gate with an expiring allowlist | Holds | Gate, selftest and 60-day allow rule; live R-33-03 entries at 3.50% | Keep; add the seeded-regression control below |
+| Self-prove the gate with a seeded regression | Adopt | Synthetic selftest is strong; the real hosted path has no seeded regression, one head measurement, no output/work pins | Add seeded regression plus no-op twin and per-ROM digest/work pins |
+| Performance is a human correctness bar; set a real-time target | Adopt | README: "Wall time is never measured or gated"; `--bench` numbers are never compared | Add a stated real-time headroom budget on a named runner |
+| Host assumes 60/1 Hz while NTSC is 39,375,000/655,171 | Holds | Core exposes the exact fraction; libfuturo's player assumes 60 Hz; ~98 ms drift/min and ~79 samples/s audio deficit | Add a host-cadence conformance harness; do not change core pacing |
+| libfuturo pins v0.1.20 (revision 10 / state 4); current is 17/7 | Holds, stale doc | libfuturo profile; current header; rev 17/state 7 landed in `694cd81`, not in v0.1.21 | Refresh the pin after the current release publishes 17/7 |
+| libfuturo release binding pending | Holds, deliberate | Package profile is `candidate-only`; the separate release receipt is the binding | No core change; explain in consumer docs |
+| Missing snapshots are a core gap | Reject | State format 7 exists; libfuturo advertises the capability for qualified fixtures | Real gap is interoperability, not absence |
+| One button mask sampled at frame start | Adapt | The mask packs both ports into one `uint32_t` | Correct the wording in consumer docs |
+| Measure CI and record a run ID beside each timeout | Holds | All 18 timeout lines carry a run ID; checker is lexical | Keep; consider binding the ID to the job and duration |
+| Push, merge phase branches, prune worktrees and build dirs | Adapt | One worktree; 46 local branches, ~20 stale; build/ is 40 GB | Reconcile branches and reclaim named build outputs; keep private assets |
+
+### Adopted for the next milestone (proposed, not committed)
+
+1. **Process brake.** Make "repair a bookkeeping or evidence-transport failure inside the current step, never as a new prerequisite plan" a standing rule, and keep `.planning` documents out of verification fingerprints so a doc edit cannot stale a phase. This attacks the 62-commit/56-plan cascade and the override-closeout treadmill.
+2. **Self-proving performance gate.** Add a seeded regression that must fail and a no-op twin that must pass in the real hosted path, with per-ROM frame-count and output-digest pins; measure the head twice and reject drift.
+3. **Real-time and cadence conformance.** State a real-time headroom budget on a named runner using `--bench` percentiles, and add a host-cadence harness that drives the adapter at 39,375,000/655,171 and at 60/1, asserting 798/799 sample accounting and no cumulative drift.
+4. **Owner-local symptom triage.** One bounded, uncommitted investigation to classify Mega Man 3 slowdown, Shatterhand disturbances, scene wobble and audio tearing as core, adapter conversion or host pacing; then a rights-clean twin for any confirmed defect.
+5. **Claim ladder.** One row per public claim: same-run evidence, source tier, and what the model cannot prove; fail a claim when the inventory or source identity changes without a fresh run.
+6. **Oracle independence.** Replace the state-bounds sweep's production-table source with an independent layout table, and judge DMA sweeps against an external key rather than a test-local copy of production; make the weak `vecconv` negative assert its case-specific cause.
+7. **Consumer contract gaps.** Add a runtime state-format/capability query, extend `docs/provider-ntsc.json` with state extent, supported boards, snapshot capability and a refusal sub-reason table, and expose a typed cartridge-refusal sub-reason. Refresh the libfuturo pin only after the current release publishes revision 17 / state 7.
+8. **Documentation hygiene.** Fix the stale README status and trim it, reconcile PROJECT/STATE with git and the release, restore the reviewed sanitized `.planning/playtesting/` files from the archive branch, and reconcile stale branches and build outputs.
+
+### Rejected or not applicable
+
+- Cutting CPU vectors to "rebalance" coverage: the 260 `cpu.*` entries are one data-driven suite; make seam coverage visible instead.
+- Treating libfuturo qualification as proof a game plays: it is generated-fixture qualification only.
+- Importing reference-emulator source: the clean-room rule allows released binaries for triage only.
+- Adding a dependency for any of the above: every adopted item uses existing code, the standard library or owned fixtures.

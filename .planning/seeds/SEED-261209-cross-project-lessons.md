@@ -37,3 +37,5 @@ Review this seed at `$gsd-new-milestone` alongside the product roadmap and curre
 ## Notes
 
 These are proposals, not approved scope. The survey deliberately excluded unlicensed sibling source and named only public projects.
+
+On 2026-12-09 the owner supplied a further cross-project advice block. It was verified read-only by five lenses; the verdict table and the expanded candidate set are in the "Owner-supplied cross-project advice (2026-12-09)" section of `EMULATOR-LESSONS.md`, and the roadmap candidates are recorded under Near in `.planning/PRODUCT-ROADMAP.md`.
