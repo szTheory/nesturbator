@@ -2,11 +2,11 @@
 gsd_state_version: "1.0"
 milestone: v14
 status: Awaiting next milestone
-stopped_at: "Phase 33 complete: v0.1.22 published and verified; milestone audit next"
-last_updated: "2026-12-10T15:41:21.462Z"
+stopped_at: "v14 complete and archived; next step is planning the next milestone"
+last_updated: "2026-12-10T15:50:00.000Z"
 last_activity: 2026-12-10
-last_activity_desc: Milestone v14 completed and archived
-state_head: 9c6c7b5b12bfe23c9999bbd7753a7ec7b3c985ed
+last_activity_desc: Milestone v14 completed and archived; next milestone planning next
+state_head: ac57290
 progress:
   total_phases: 1
   completed_phases: 1
@@ -21,20 +21,18 @@ current_phase_name: Bounded OAM evaluation accuracy
 
 ## Project Reference
 
-v14 plans RM-018's bounded OAM evaluation cluster: `Misaligned OAM behavior`, `Frozen OAM2 Increment` and `Misaligned OAM2 Address`, plus the recurring bounded SEED-006 CI/documentation review. Phase 33 is the single planned phase.
+v14 shipped as v0.1.22 and is archived: [v14 roadmap](milestones/v14-ROADMAP.md), [v14 requirements](milestones/v14-REQUIREMENTS.md) and [v14 audit](milestones/v14-MILESTONE-AUDIT.md). v13 is archived too: [v13 roadmap](milestones/v13-ROADMAP.md), [v13 requirements](milestones/v13-REQUIREMENTS.md) and [v13 audit](milestones/v13-MILESTONE-AUDIT.md).
 
-v13 shipped and is archived: [v13 roadmap](milestones/v13-ROADMAP.md), [v13 requirements](milestones/v13-REQUIREMENTS.md) and [v13 audit](milestones/v13-MILESTONE-AUDIT.md).
-
-See the [shared project](../../PROJECT.md), [v14 roadmap](ROADMAP.md), [v14 requirements](REQUIREMENTS.md) and [product roadmap](../../PRODUCT-ROADMAP.md).
+See the [shared project](../../PROJECT.md), [roadmap](ROADMAP.md) and [product roadmap](../../PRODUCT-ROADMAP.md).
 
 **Core value:** Console behavior reproduced identically across platforms by a small MIT-licensed C core.
-**Current focus:** Phase 33 — Bounded OAM evaluation accuracy
+**Current focus:** Planning the next milestone
 
 ## Current Position
 
 Phase: Milestone v14 complete
 Plan: —
-Status: Awaiting next milestone
+Status: Awaiting next milestone. `v0.1.22` is published and verified; the phase passed 19/19 must-haves with the owner-approved R-33-03 performance override, and the milestone audit passed 9/9 requirements, 9/9 integration paths and 5/5 flows. The verified cross-project advice candidates are recorded under Near in the product roadmap for the next-scope decision.
 Last activity: 2026-12-10 — Milestone v14 completed and archived
 
 ## Performance Metrics
