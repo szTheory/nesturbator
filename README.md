@@ -3,10 +3,12 @@
 A NES emulator core in C: a library you can embed, a headless runner for
 automation, and a libretro adapter.
 
-**Status: v3.** The core supports mappers 0, 1, 2, 3, 4 and 7, plus only the bounded
+**Status: v14 (v0.1.22).** The core supports mappers 0, 1, 2, 3, 4 and 7, plus only the bounded
 NES 2.0 mapper 9/submapper 0 profile described below, with battery saves and the soft reset
-(`nesturbator_reset()`, which RetroArch's Reset button runs). v3 adds save states in the library
-and the runner (`nesturbator_save_state`, `--state-at-frame`, `--load-state`, `--hash-state`),
+(`nesturbator_reset()`, which RetroArch's Reset button runs). Save states arrived in v3 and are
+now at state format 7; v14 completes the bounded OAM evaluation cluster and publishes behaviour
+revision 17. The library and runner expose save states
+(`nesturbator_save_state`, `--state-at-frame`, `--load-state`, `--hash-state`),
 rewind and run-ahead in RetroArch (the core declares the `deterministic` save state level), a
 runner stop contract (SIGINT and SIGTERM, Ctrl+C and Ctrl+Break finish the frame and the save,
 and an exit table), frame timing (`--bench`, `--bench-state`) and a `perf` gate that fails a pull

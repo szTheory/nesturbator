@@ -12,6 +12,12 @@ That makes route qualification a serious next-scope candidate alongside conditio
 
 ## Current Nesturbator state
 
+**Later state (2026-12-10).** v14 shipped as immutable `v0.1.22` at source
+`bc93e10`, with ABI 1, behaviour revision 17 and state format 7, 20 verified
+assets and a release-bound provider receipt. The v8 snapshot below is
+historical; a current libfuturo pin refresh should target v0.1.22 rather than
+the older pinned package.
+
 Milestone v8, “PAL region support,” was archived on 2026-11-03. The audit reports 7/7 requirements satisfied, 4/4 phase verifications passed, 7/7 requirement paths wired, and 5/5 end-to-end flows complete. The project records a current-source local workflow with 722 tests passed and the library, runner, and libretro packages produced; this is recorded evidence, not a fresh run in this handoff. No next milestone is committed. The then-current state was v8 complete with no next milestone committed. See the [product roadmap](../../.planning/PRODUCT-ROADMAP.md), [v8 audit](../../.planning/milestones/v8-MILESTONE-AUDIT.md), and [v8 closeout](../../.planning/milestones/v8-CLOSEOUT.md).
 
 The checkout's public header reports library version 0.1.11, ABI 1, behavior revision 17, and native state format 6. Project records identify v0.1.12 as the latest published package; that release predates v8. V8 made no package release or milestone tag. Treat the current source, version macros, and published package as separate identities; do not infer that a release contains v8.
