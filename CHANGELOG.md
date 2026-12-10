@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.22](https://github.com/szTheory/nesturbator/compare/v0.1.21...v0.1.22) (2026-12-10)
+
+
+### Features
+
+* **oam:** correct bounded OAM evaluation accuracy ([#94](https://github.com/szTheory/nesturbator/issues/94)) ([1a9d707](https://github.com/szTheory/nesturbator/commit/1a9d7079909b38f81087fd0ff88e5cfdf29e7d91))
+
 ## [0.1.21](https://github.com/szTheory/nesturbator/compare/v0.1.20...v0.1.21) (2026-12-09)
 
 
