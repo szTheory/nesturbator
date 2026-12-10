@@ -140,3 +140,30 @@ timing.
 - Any future timing proposal must preserve all required jobs, tests,
   acceptance gates and caps, and must be presented as a separate bounded
   addendum for review.
+
+## Plan 33-05 hosted candidate measurement (failed perf gate)
+
+`timing_change: none` is unchanged. The exact candidate `9c5c0b9` ran as CI
+`48431868701` attempt 1 on `pull_request`. The run is terminal: 15 required
+jobs passed, the PR-only `perf` gate failed, and `CI required` therefore
+failed. No workflow, job, test, cap or lane was changed.
+
+| Item | Value |
+|---|---|
+| Run wall (first job start to last job end) | 662 s |
+| Critical path | `build (macos-15-intel)` 634 s -> `hash-equality` 8 s -> `CI required` 6 s |
+| Longest job | `build (macos-15-intel)` 634 s |
+| Second longest | `build (windows-2025)` 588 s |
+| `session-controls (macos-15)` | 511 s |
+| `perf` | 226 s (failed on the unchanged +1% gate) |
+| `asan` | 378 s |
+| `retroarch-e2e` | 309 s |
+| Linux x64 build (full campaign) | 297 s |
+| PR title | 8 s, success |
+
+The measured `perf` result was a uniform +5.60% (nesteroids), +5.98% (runner)
+and +6.03% (M4_P256K_C256K) instructions-per-frame regression. The 662 s run
+wall is well inside the 30-minute ceiling; the failure is a real source
+regression, not a timing or queue problem. The diagnosis and decision needed
+are in [`33-HOSTED.md`](33-HOSTED.md). No timing edit is justified by this
+failed candidate.

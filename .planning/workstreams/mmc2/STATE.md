@@ -4,17 +4,17 @@ milestone: v14
 milestone_name: Bounded OAM evaluation accuracy
 current_phase: 33
 current_phase_name: Bounded OAM evaluation accuracy
-status: executing
-stopped_at: Completed 33-04-PLAN.md
-last_updated: "2026-12-09T23:22:37.297Z"
-last_activity: 2026-12-09
-last_activity_desc: Phase 33 plan 04 complete
-state_head: bcfdd0412651bdc7b7d05cb5729605e60a4d1901
+status: in_progress
+stopped_at: "Plan 33-05 local qualification passed on 8a73630 (704/704, campaign f690adba); hosted candidate next"
+last_updated: "2026-12-10T02:20:00.000Z"
+last_activity: 2026-12-10
+last_activity_desc: Plan 33-05 exact head 8a73630 passes the full local workflow 704/704 with the required campaign digest
+state_head: 8a73630
 progress:
   total_phases: 1
   completed_phases: 0
-  total_plans: 5
-  completed_plans: 4
+  total_plans: 6
+  completed_plans: 5
 ---
 
 # Project State
@@ -32,12 +32,12 @@ See the [shared project](../../PROJECT.md), [v14 roadmap](ROADMAP.md), [v14 requ
 
 ## Current Position
 
-Phase: 33 (Bounded OAM evaluation accuracy) — EXECUTING
-Plan: 5 of 5
-Status: Ready to execute plan 33-05 (hosted qualification and release)
-Last activity: 2026-12-09 — Phase 33 plan 04 complete
+Phase: 33 (Bounded OAM evaluation accuracy) — IN PROGRESS
+Plan: 6 of 6 (33-06 complete; 33-05 local qualification passed, hosted candidate next)
+Status: Decision R-33-04 isolated the perf self-test and phase20/21 recomputation from the production allow file with an empty fixture; the hosted `perf` job still reads `tests/perf/allow.txt`. On the exact head `8a73630` the full local workflow is 704/704 (campaign digest `f690adba…`), hygiene is 15/15, and package, archive and install-line checks pass. Next: publish the `8a73630` tree, pass the required hosted candidate jobs (including `perf` reporting `ALLOWED` under R-33-03), merge, verify resulting-main CI, remove the three allow entries in a follow-up PR, then run and verify the release.
+Last activity: 2026-12-10 — exact head 8a73630 passed local qualification; hosted candidate is next
 
-Progress: [████████░░] 80%
+Progress: [████████░░] 83%
 
 ## Performance Metrics
 
@@ -56,6 +56,7 @@ their original candidates.
 | Phase 33 P02 | 80m | 2 tasks | 6 files |
 | Phase 33 P03 | ~40m (recovery) | 2 tasks | 21 files |
 | Phase 33 P04 | 14m | 2 tasks | 5 files |
+| Phase 33 P06 | ~55m | 1 task | 3 files |
 
 ## Accumulated Context
 
@@ -73,6 +74,8 @@ their original candidates.
 - [Phase 33]: Plan 33-04 appended the three v14 targets and two guard keys to the mutable candidate gate and ran one complete campaign: 128 PASS / 18 FAIL / 5 DRAW, 22/22 pages, all eight targets and all 22 protected-union keys pass at source f5d46a1.
 - [Phase 33]: The documented $2001 render-enable effect delay also fixes the non-target BG Serial In row, whose pinned test requires a 2-5 dot write delay; 23 non-target deltas are dispositioned with source-backed causes and no non-target pass-to-fail regression.
 - [Phase 33]: The exact candidate 97f704c passed the full local workflow with FULL enabled (exit 0, 401 s, 704/704 tests, package complete); timing_change is none with the required retroarch-session critical path (272.52 s of 400.20 s).
+- [Phase 33]: Plan 33-05 task 1 passed the local hygiene, archive and install-line checks on exact candidate 2ef5c2a. The published candidate 9c5c0b9 (PR #94, CI run 48431868701 attempt 1) passed 15 of 17 required hosted jobs, including all six platform builds, hash equality and both no-FP lanes, but failed the required perf gate with +5.60% to +6.03% instructions per frame. The candidate was not merged and no release was attempted; a bounded hot-path optimization decision is pending.
+- [Phase 33]: Plan 33-06 moved the OAM2 overflow-latch clear into the existing dot dispatch (dots 63/255 in `background_access` case 6, dot 339 in the dummy fetch), moved the dot-257 OAM2 address reset into fetch offset 0, and computed the X-byte re-test address only on the fourth copy. The measured regression fell from +5.60/5.98/6.03% to +2.82/3.02/3.01% instructions per frame, with the campaign digest and all 704 tests unchanged. The +1% gate is still not met: the `$2001` countdown test alone is about 268,000 Ir/frame (1.10%), so the measured floor is about 1.8%. No allow-list entry, gate change, test removal or identity change was used. Evidence: `33-PERF-OPTIMIZATION.md`, `33-06-SUMMARY.md`.
 
 ### Pending Todos
 
@@ -99,14 +102,15 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-09T23:22:37.281Z
-Stopped at: Completed 33-04-PLAN.md
+Last session: 2026-12-10T02:20:00.000Z
+Stopped at: 33-05 local qualification passed on `8a73630` (704/704, campaign `f690adba`); hosted candidate is next
 Resume file: None
 
-Working checkout: primary checkout on `phase/33-oam-evaluation-alignment`; clean, with no extra worktrees.
+Working checkout: primary checkout on `phase/33-oam-evaluation-alignment`; clean at `8a73630` plus the local qualification record. The published candidate `9c5c0b9` remains on `origin` and was not restarted.
 
-Next command: `$gsd-autonomous --ws mmc2` — continues Phase 33 at plan 33-05, the hosted candidate/main/release qualification and publication step for the exact local candidate recorded in 33-QUALIFICATION.md.
+Next command: continue plan 33-05 — push the publication commit for the `8a73630` tree, update PR #94, pass the required hosted candidate jobs (including `perf` reporting `ALLOWED` under R-33-03), merge, verify resulting-main CI, remove the three allow entries in a follow-up PR, then run and verify the release.
 
 ### Blockers
 
-- None blocking. Plan 33-04 is complete: the complete current-source campaign passes all three v14 targets and all five retained v13 targets, all 22 protected-union keys pass, every non-target delta is dispositioned, and the exact candidate passed the full local workflow with FULL enabled (704/704, 401 s). Plan 33-05 owns the required hosted candidate/main/release checks and publication; no hosted inference is made from the local pass. The 19 re-pinned `state/*` rows remain the expected consequence of format 7 and the four appended PPU bytes, not a determinism regression.
+- **Resolved by R-33-04:** the R-33-03 entries previously broke 11 required tests because the perf self-test and phase20/21 recomputation read the production allow file. The empty `tests/perf/fixtures/allow-empty.txt` now serves both harnesses; the hosted `perf` job still reads `tests/perf/allow.txt`. On `8a73630` the full local workflow is 704/704 with campaign digest `f690adba…`, hygiene is 15/15, and package/archive/install-line checks pass. No assertion, threshold, pin, hash or identity changed. Evidence: `33-QUALIFICATION.md`, `33-05-SUMMARY.md`.
+- Plan 33-04 remains complete: the complete current-source campaign passes all three v14 targets and all five retained v13 targets, all 22 protected-union keys pass, every non-target delta is dispositioned, and the exact candidate passed the full local workflow with FULL enabled (704/704, 401 s). The 19 re-pinned `state/*` rows remain the expected consequence of format 7 and the four appended PPU bytes, not a determinism regression.

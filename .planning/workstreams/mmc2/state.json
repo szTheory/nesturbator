@@ -6,13 +6,13 @@
     {
       "number": "33",
       "name": "Bounded OAM evaluation accuracy",
-      "status": "in_progress"
+      "status": "blocked"
     }
   ],
   "next": {
-    "command": "/gsd-progress --next",
-    "label": "Advance to the next step",
-    "reason": "Phase 1 of 1 · executing"
+    "command": "/gsd-autonomous --ws mmc2",
+    "label": "Resume plan 33-05 after a bounded performance-fix decision",
+    "reason": "Blocked at the required candidate perf gate"
   },
-  "updated_at": "2026-12-09T23:22:22.034Z"
+  "updated_at": "2026-12-09T23:48:30.000Z"
 }

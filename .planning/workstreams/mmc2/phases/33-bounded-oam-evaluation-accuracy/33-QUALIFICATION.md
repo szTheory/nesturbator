@@ -205,3 +205,112 @@ release targets. The candidate is not pushed red: hygiene, archive and
 install-line gates pass locally, and the no-FP requirement passes with the
 known host-only symbol check recorded.
 
+## Plan 33-05 re-run: exact candidate blocked by allow-entry/test interaction
+
+**Result: BLOCKED. The exact reviewed head `f3f757e` produces all three
+deliverable archives and passes hygiene, the archive inventory, the macOS
+install-line check and the no-FP scan. The accepted full local workflow,
+however, is 693/704 because the three committed `tests/perf/allow.txt` entries
+(R-33-03) are read by the perf gate self-tests and the phase20/21 hosted-evidence
+controls. Those harnesses assume the production allow file is empty. No test,
+gate, workload pin, hash or identity was changed, and the candidate was not
+pushed.**
+
+| Item | Value |
+|---|---|
+| Candidate commit (`git rev-parse HEAD`) | `f3f757e229f288bf82959fb334748288f0128181` |
+| Checkout status (`git status --porcelain`) | clean |
+| Branch | `phase/33-oam-evaluation-alignment` |
+| Configure | `cmake --preset ci -DNESTURBATOR_ACCURACYCOIN_FULL=ON`, exit 0 |
+| Full workflow | `cmake --workflow --preset ci`, **exit 8**, 397 s wall, 396.21 s test time, **693/704** |
+| Campaign | `accuracycoin.campaign` pass; `accuracycoin.activation` pass (report digest unchanged at `f690adba…`) |
+| Hygiene | `cmake --workflow --preset hygiene`, exit 0, 49 s, **15/15** |
+| No-FP | `cmake --workflow --preset nofp`, exit 8, 1 s, 4/5; `abi.float_scan` passes; `abi.undefined_symbols` is the documented macOS Apple `stack_chk_fail`/`stack_chk_guard` limitation |
+| Package | `cpack --preset ci`, exit 0, three ZIPs |
+| Archive inventory | `cmake -DDIR=build/ci -P tests/cmake/check_archives.cmake`, all three `ok` |
+| Install line | `cmake -DREADME=README.md -DPACKAGES=build/ci/packages -DOUT=build/phase33-install-line -P tests/cmake/check_install_line.cmake`, exit 0, extracts `cores/nesturbator_libretro.dylib` and `info/nesturbator_libretro.info` |
+
+### Failing tests (11 of 704)
+
+| Test | Cause |
+|---|---|
+| `perf.gate_selftest.identical` | selftest reads the real allow file with frozen `TODAY=2026-10-12`; the 2027-02-01 expiry is more than 60 days ahead, so `perf_compare.cmake` fatals |
+| `perf.gate_selftest.plus_100` | same |
+| `perf.gate_selftest.plus_101` | same; also the 3.50% nesteroids cap would turn its synthetic +1.01% into `ALLOWED` where the case requires `FAIL` |
+| `perf.gate_selftest.improvement` | same frozen-date fatal |
+| `perf.gate_selftest.unstable` | same |
+| `perf.gate_selftest.missing_head` | same |
+| `perf.gate_selftest.report_na` | same |
+| `perf.gate_selftest.missing_base_gate` | same |
+| `perf.gate_selftest.missing_head_and_base` | same |
+| `phase20.hosted_evidence.controls` | `phase20_validate_perf` recomputes with the real allow file; the 3.50% runner cap turns the control's synthetic +1.33% regression into `ALLOWED`, so its `FAIL` summary and recomputation disagree |
+| `phase21.hosted_evidence.controls` | same shared validator |
+
+Root cause: `tests/cmake/perf_gate_selftest.cmake` defaults `ALLOW` to
+`${SOURCE_DIR}/tests/perf/allow.txt` and `phase20_hosted_evidence.cmake`
+recomputes with `-DALLOW=${source_dir}/tests/perf/allow.txt`. Both were written
+when the production allow file was empty. The owner-approved entries are the
+first real entries, and their 3.50% caps cover the synthetic deltas the
+controls use to prove rejection.
+
+### Proof of cause
+
+With the three entries temporarily removed from a copy of the allow file, the
+25 affected tests pass (`ctest --preset ci -R '^(perf[.]gate_selftest[.]|phase2[01][.]hosted_evidence[.]controls$)'` → 25/25, exit 0). The committed file was then restored byte-identical (`git status --porcelain` clean; three entries present). The three package digests on the exact head are:
+
+| Package | SHA-256 |
+|---|---|
+| `nesturbator-0.1.21-library-macos-arm64.zip` | `a5d9a5224c729c16d2e8ad3c21726f7b5b76eea36b02c3c2b754d6211b5558a5` |
+| `nesturbator-0.1.21-libretro-macos-arm64.zip` | `c6ae2a4a9797d4a95e0740ab9c3959a1c6514f40bd4a931e5535dce35c0d106f` |
+| `nesturbator-0.1.21-runner-macos-arm64.zip` | `8adae412b11a3215f0a4461bcc2ca80511216e5d3a9149ca110468b3654f5ca5` |
+
+### Why this stops the plan
+
+The plan requires the exact candidate to pass `cmake --workflow --preset ci`
+(704/704) before pushing. The same 11 tests run in the hosted `ci-build` lane on
+all six platform build jobs, so a hosted candidate carrying the entries would be
+red and could not merge. R-33-03 and this plan both forbid changing any test or
+the gate, and removing the entries now would fail the required hosted `perf`
+job. The approved exception therefore cannot be executed as written without an
+owner-authorized amendment.
+
+Recommended minimal amendment (needs owner authorization because it changes
+test harness files): give the perf self-test harness and the phase20/21 perf
+recomputation their own empty fixture allow file, so they no longer read the
+mutable production `tests/perf/allow.txt`. This preserves every assertion, gate
+threshold, workload pin, hash and identity; it only restores test isolation.
+
+## Plan 33-05 resumed: R-33-04 resolution and exact-candidate qualification
+
+**Result: QUALIFIED locally. Decision R-33-04 isolates the two harnesses from
+the production allow file with `tests/perf/fixtures/allow-empty.txt`; the hosted
+`perf` job still reads `tests/perf/allow.txt`. On the exact head `8a73630` the
+accepted full local workflow is 704/704 with the required campaign digest, and
+every release-facing check passes.**
+
+| Item | Value |
+|---|---|
+| Candidate commit (`git rev-parse HEAD`) | `8a73630a1752a0727fcd7c2aa7d14cba0879c0b8` |
+| Checkout status (`git status --porcelain`) | clean |
+| Full workflow | `cmake --preset ci -DNESTURBATOR_ACCURACYCOIN_FULL=ON && cmake --workflow --preset ci`, **exit 0**, 395 s wall, 393.84 s test time, **704/704** |
+| Campaign report | `build/ci/accuracycoin/full/report.tsv` SHA-256 `f690adba3e96bf731a6e6e9afa4e5ddc26ba99221446419e9ce00cc1d638a92c` (unchanged); `accuracycoin.activation` passes |
+| Hygiene | exit 0, 36 s, **15/15** |
+| No-FP | exit 8, 4/5; `abi.float_scan` passes; `abi.undefined_symbols` is the documented macOS Apple limitation |
+| Package | three 0.1.21 macOS arm64 ZIPs from the workflow's package step |
+| Archive inventory | all three `ok` |
+| Install line | extracts `cores/nesturbator_libretro.dylib` and `info/nesturbator_libretro.info`, exit 0 |
+
+### Package digests on `8a73630`
+
+| Package | SHA-256 |
+|---|---|
+| `nesturbator-0.1.21-library-macos-arm64.zip` | `6d16e77c4ea4081ec25333ae7b4f625d5cdb8a222ea977f7c45c6efc814f565f` |
+| `nesturbator-0.1.21-libretro-macos-arm64.zip` | `ddb26845696705b68a91b73f98275bc83a2fc4673618f699cb578c38addcfe2b` |
+| `nesturbator-0.1.21-runner-macos-arm64.zip` | `d8962ca0bba90b7b843eb519782506195603d0177e374c2d3effa7216d526ddc` |
+
+The 11 failures recorded above are gone with the R-33-04 fixture isolation; the
+production allow entries remain committed for the hosted `perf` job and are
+removed in the follow-up pull request after the phase pull request merges. This
+local pass does not replace the required hosted candidate, resulting-main and
+release checks.
+

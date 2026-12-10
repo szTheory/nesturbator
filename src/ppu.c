@@ -167,6 +167,12 @@ static void background_access(struct nesturbator *nes)
         ppu->bg_lo = read_dot(nes, bg_pattern_address(nes, 0u));
         break;
     case 6u:
+        /* Dots 63 and 255 are the case-6 background dots that clear the OAM2
+           overflow latch while rendering is active (this path runs only then).
+           Testing the latch first keeps the cost to one check on the other
+           case-6 dots. [HWP.18 obj_eval; AccuracyCoin Frozen OAM2 Increment] */
+        if (ppu->oam2_overflow != 0u && (ppu->dot == 63u || ppu->dot == 255u))
+            ppu->oam2_overflow = 0u;
         address_dot(nes, bg_pattern_address(nes, 1u));
         break;
     default:
@@ -269,12 +275,12 @@ static void sprite_evaluate(struct nesturbator *nes)
         ppu->eval_target = ppu->scanline == 261u ? 0u : (uint8_t)(ppu->scanline + 1u);
         memset(ppu->secondary_oam, 0xff, sizeof ppu->secondary_oam);
     }
-    /* The OAM2 overflow latch clears only at dots 63, 255 and 339 while
-       rendering is enabled. It survives disabled scanlines and the dot-257
+    /* The OAM2 overflow latch clears at dots 63, 255 and 339 while rendering
+       is enabled. Those clears live in the fetch path, where the dot dispatch
+       already exists, so the common per-dot evaluation path carries no extra
+       latch test. The latch survives disabled scanlines and the dot-257
        address reset. [AccuracyCoin Frozen OAM2 Increment, tests 2-4; NESdev
        Wiki, PPU sprite evaluation] */
-    if (ppu->dot == 63u || ppu->dot == 255u || ppu->dot == 339u)
-        ppu->oam2_overflow = 0u;
     if (ppu->dot < 65u || ppu->dot > 256u)
         return;
     if (ppu->eval_n >= 64u)
@@ -290,7 +296,6 @@ static void sprite_evaluate(struct nesturbator *nes)
     }
     if (ppu->eval_copy_remaining != 0u) {
         uint16_t slot_base = (uint16_t)(ppu->eval_count - 1u) * 4u;
-        uint16_t byte_address = (uint16_t)((uint16_t)ppu->eval_n * 4u + ppu->eval_m);
         /* Secondary OAM is filled in copy order, not indexed by the primary byte offset. */
         ppu->secondary_oam[slot_base + (4u - ppu->eval_copy_remaining)] = ppu->eval_latch;
         oam2_increment(ppu); /* four secondary-OAM writes per copied sprite */
@@ -298,10 +303,14 @@ static void sprite_evaluate(struct nesturbator *nes)
         /* The X byte is the fourth copied byte and repeats the Y range test. Out of
            range it advances one byte and masks with $FC, whatever secondary OAM
            holds; an aligned sprite lands on the next sprite and is unchanged.
+           The address arithmetic is needed only on that fourth copy.
            [AccuracyCoin Misaligned OAM behavior, tests 4-7] */
-        if (ppu->eval_copy_remaining == 0u && !sprite_in_range(ppu, ppu->eval_latch)) {
-            set_eval_address(ppu, (uint16_t)(byte_address + 1u), 0xfcu);
-            return;
+        if (ppu->eval_copy_remaining == 0u) {
+            uint16_t byte_address = (uint16_t)((uint16_t)ppu->eval_n * 4u + ppu->eval_m);
+            if (!sprite_in_range(ppu, ppu->eval_latch)) {
+                set_eval_address(ppu, (uint16_t)(byte_address + 1u), 0xfcu);
+                return;
+            }
         }
         ppu->eval_m = (uint8_t)((ppu->eval_m + 1u) & 3u);
         if (ppu->eval_m == 0u)
@@ -401,16 +410,20 @@ static void sprite_access(struct nesturbator *nes)
        2C02G corruption that accompanies it is not modelled. [NESdev Wiki, PPU registers, OAMADDR
        values during rendering] */
     ppu->oam_addr = 0u;
-    /* Only the secondary-OAM address resets at dot 257, then the first fetch
-       offset advances it; the overflow latch persists. */
-    if (ppu->dot == 257u)
-        ppu->oam2_addr = 0u;
     int filled = slot < ppu->eval_count;
     switch (offset & 7u) {
     case 0u:
+        /* Only the secondary-OAM address resets at dot 257, which is fetch
+           offset 0; the first fetch offset then advances it. The overflow
+           latch persists. */
+        if (ppu->dot == 257u)
+            ppu->oam2_addr = 0u;
+        address_dot(nes, nt_address(nes));
+        oam2_increment(ppu); /* fetch offset 0 advances the counter */
+        break;
     case 2u:
         address_dot(nes, nt_address(nes));
-        oam2_increment(ppu); /* fetch offsets 0 and 2 advance the counter */
+        oam2_increment(ppu); /* fetch offset 2 advances the counter */
         break;
     case 1u:
         (void)read_dot(nes, nt_address(nes));
@@ -483,6 +496,11 @@ static void fetch_step(struct nesturbator *nes)
         if (ppu->scanline == 261u && dot >= 280u && dot <= 304u)
             copy_vertical(nes);
     } else if ((dot & 1u) != 0u) {
+        /* Dot 339 is the third OAM2 latch clear; it falls in this dummy-fetch
+           path, which already runs only while rendering is active. [HWP.18
+           obj_eval; AccuracyCoin Frozen OAM2 Increment] */
+        if (ppu->oam2_overflow != 0u && dot == 339u)
+            ppu->oam2_overflow = 0u;
         address_dot(nes, nt_address(nes));
     } else {
         (void)read_dot(nes, nt_address(nes));
