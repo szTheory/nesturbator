@@ -2,7 +2,7 @@
 
 ## Milestones
 
-- 🚧 **v14 Bounded OAM evaluation accuracy** — Phase 33 (in progress); pass the three failing OAM rows at the unchanged AccuracyCoin pin, plus the bounded CI/documentation review and exact-candidate qualification.
+- ✅ **v14 Bounded OAM evaluation accuracy** — Phase 33 shipped 2026-12-10 in v0.1.22; all three named OAM rows pass at the unchanged AccuracyCoin pin, every protected PASS and determinism gate holds, and the exact candidate and release are verified.
 - ✅ **v13 Complete NTSC DMA accuracy** — Phase 32 shipped 2026-12-09 in v0.1.21; all five selected DMA behaviors pass with deterministic save/load and exact-candidate qualification. See the [v13 archive](milestones/v13-ROADMAP.md), [requirements](milestones/v13-REQUIREMENTS.md), [audit](milestones/v13-MILESTONE-AUDIT.md), and [phase evidence](milestones/v13-phases/32-current-source-ntsc-dma-completion/).
 - ✅ **v12 Version-bound NTSC provider handoff** — Phase 31 published immutable v0.1.20 with its release-bound provider receipt. Closed under an owner-accepted DELIVERY-01 override; the raw phase verification remains `human_needed` and DELIVERY-01 remains partial. See the [v12 archive](milestones/v12-ROADMAP.md), [requirements](milestones/v12-REQUIREMENTS.md), [audit](milestones/v12-MILESTONE-AUDIT.md), and [phase evidence](milestones/v12-phases/31-ntsc-provider-release-and-receipt/).
 - ✅ **v11 MMC2 mainline compatibility port** — Phase 30 shipped in v0.1.14; see [v11 archive](milestones/v11-ROADMAP.md) and [audit](milestones/v11-MILESTONE-AUDIT.md).
@@ -10,7 +10,7 @@
 
 ## Phases
 
-- [ ] **Phase 33: Bounded OAM evaluation accuracy** - Pass `Misaligned OAM behavior`, `Frozen OAM2 Increment` and `Misaligned OAM2 Address` at the unchanged AccuracyCoin pin while every protected PASS, deterministic output and qualification gate stays intact.
+- [x] **Phase 33: Bounded OAM evaluation accuracy** - Pass `Misaligned OAM behavior`, `Frozen OAM2 Increment` and `Misaligned OAM2 Address` at the unchanged AccuracyCoin pin while every protected PASS, deterministic output and qualification gate stays intact. **Complete: v0.1.22.**
 
 ## Phase Details
 
