@@ -1,18 +1,18 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v14 — Bounded OAM evaluation accuracy",
+  "milestone": "v14",
   "phases": [
     {
       "number": "33",
       "name": "Bounded OAM evaluation accuracy",
-      "status": "blocked"
+      "status": "in_progress"
     }
   ],
   "next": {
-    "command": "/gsd-autonomous --ws mmc2",
-    "label": "Resume plan 33-05 after a bounded performance-fix decision",
-    "reason": "Blocked at the required candidate perf gate"
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
   },
-  "updated_at": "2026-12-09T23:48:30.000Z"
+  "updated_at": "2026-12-10T15:41:21.470Z"
 }
