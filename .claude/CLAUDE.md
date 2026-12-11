@@ -16,6 +16,7 @@ nesturbator is a NES emulator core written in C. It ships as a library other pro
 - **Determinism**: integer-only core with all state in the instance — the same inputs give identical frame and audio hashes on every platform.
 - **Legal**: no ROM or BIOS bytes beyond licensed test ROMs; nothing taken from GPL or LGPL emulators — the repository is public and MIT.
 - **Privacy**: no personal paths, addresses or names in tracked files or release artifacts — the repository is public.
+- **Planning privacy**: `.planning/` is a private submodule; the public repository tracks only the pointer. Owner-specific notes about the local ROM or library inventory, personal paths, logs or this machine go in the ignored `/.local/` directory or outside the repository.
 - **Verification**: every behaviour is shown by a command: `cmake --workflow --preset ci` for the main suite, the other presets and the nightly jobs for the rest — nothing waits on a person.
 - **Delivery**: the owner creates each phase's branch; it merges by pull request into a green `main` and is released automatically — each phase ends in something to download and run.
 

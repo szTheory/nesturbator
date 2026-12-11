@@ -1,0 +1,5 @@
+# Private planning store. Only the maintainer can initialize this submodule;
+# CI checks out the public repository without it.
+[submodule "planning"]
+	path = .planning
+	url = https://github.com/szTheory/nesturbator-planning.git
