@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.23](https://github.com/szTheory/nesturbator/compare/v0.1.22...v0.1.23) (2026-12-11)
+
+
+### Features
+
+* **compat:** fix StarTropics RAM, accept Punch-Out!!, and add Game Genie cheats ([#99](https://github.com/szTheory/nesturbator/issues/99)) ([c65bbb7](https://github.com/szTheory/nesturbator/commit/c65bbb73c315aa0da68420fd2baa0e4bc232ff3b))
+
 ## [0.1.22](https://github.com/szTheory/nesturbator/compare/v0.1.21...v0.1.22) (2026-12-10)
 
 
