@@ -6,10 +6,10 @@ current_phase: 34
 current_phase_name: Compatibility blockers and test productivity
 status: ready_for_verification
 stopped_at: Completed 34-08-PLAN.md; v0.1.23 published and verified
-last_updated: "2026-12-11T11:34:21.798Z"
+last_updated: "2026-12-11T13:24:16.314Z"
 last_activity: 2026-12-11
 last_activity_desc: v0.1.23 published immutable with 20 verified assets; Phase 34 is 8/8 plans complete
-state_head: 16bda6823836d8e17805da8b683d9773faec7ca3
+state_head: fdbadc6af056ff334a73a41ae04d53af2ffdd4af
 progress:
   total_phases: 1
   completed_phases: 1
@@ -33,7 +33,7 @@ See the [shared project](../../PROJECT.md), [roadmap](ROADMAP.md) and [product r
 Phase: 34 (Compatibility blockers and test productivity) — COMPLETE, released v0.1.23
 Plan: 8 of 8 — both tasks complete
 Status: Ready for verification
-Last activity: 2026-12-11 — Hosted candidate and resulting-main CI green; release-source attempt 1 timed out on a slow Intel runner, attempt 2 passed all CI but `publish` hit a GitHub transparency-log 500, and the authorized targeted `publish` retry (attempt 3) published immutable v0.1.23 with 20 verified assets
+Last activity: 2026-12-11 — Completed quick task 261211-ajz: CI docs-only fast path, Intel hash-only PR lane with nightly full suite, and bounded release attestation retries
 
 Progress: [██████████] 100%
 
@@ -137,3 +137,9 @@ Next command: `$gsd-verify-work 34` to validate the phase against the published 
 ### Blockers
 
 - None. The release-source transparency-log `500` was resolved by the authorized targeted `publish` retry, which published `v0.1.23` on attempt 3 with all 20 assets verified.
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 261211-ajz | CI efficiency: docs-only fast path, Intel hash-only PR lane with nightly full suite, bounded release attestation retries | 2026-12-11 | fdbadc6 | [261211-ajz-ci-efficiency-add-a-docs-only-fast-path-](./quick/261211-ajz-ci-efficiency-add-a-docs-only-fast-path-/) |
