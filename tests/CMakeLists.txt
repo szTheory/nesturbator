@@ -684,11 +684,11 @@ add_test(NAME runner.write_hashes
 # no cost history. On CI run 38011892333 runner.write_hashes and the two
 # vectors.registration_policy tests took up to 48 s, 107 s and 21 s of the
 # macos-15-intel and asan legs, so they start first.
-set_tests_properties(runner.write_hashes PROPERTIES FIXTURES_SETUP hashes_txt COST 50)
+set_tests_properties(runner.write_hashes PROPERTIES FIXTURES_SETUP hashes_txt COST 50 LABELS hash-inventory)
 add_test(NAME runner.write_hashes.content
   COMMAND ${CMAKE_COMMAND} -E compare_files
     ${CMAKE_CURRENT_BINARY_DIR}/hashes.txt ${CMAKE_CURRENT_SOURCE_DIR}/runner/hashes.txt)
-set_tests_properties(runner.write_hashes.content PROPERTIES FIXTURES_REQUIRED hashes_txt)
+set_tests_properties(runner.write_hashes.content PROPERTIES FIXTURES_REQUIRED hashes_txt LABELS hash-inventory)
 endif()
 
 # D-15: the state_format row of runner/hashes.txt equals NESTURBATOR_STATE_FORMAT_VERSION.

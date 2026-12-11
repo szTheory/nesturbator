@@ -112,6 +112,8 @@ jobs:
     # was the slowest of 22 successful Intel samples; 2,302 s rounds up to 39 minutes, ENGINEERING section 5.
     # Linux x64's maximum was 1,104 s in run 38612400197 (33 samples). In run 38633432440, the Intel job was
     # cancelled at 24m04s by the old cap after its CI step passed; that incomplete run is not a successful sample.
+    # The Intel PR lane runs only the hash inventory (ci-hash); the full Intel suite runs nightly in
+    # .github/workflows/nightly.yml's intel-suite job.
     timeout-minutes: 39
     strategy:
       fail-fast: false
@@ -120,7 +122,7 @@ jobs:
           - { runner: ubuntu-24.04, preset: ci, workflow: ci-build, os: linux, arch: x64 }
           - { runner: ubuntu-24.04-arm, preset: ci, workflow: ci-build, os: linux, arch: arm64 }
           - { runner: macos-15, preset: ci, workflow: ci-build, os: macos, arch: arm64 }
-          - { runner: macos-15-intel, preset: ci, workflow: ci-build, os: macos, arch: x64 }
+          - { runner: macos-15-intel, preset: ci, workflow: ci-hash, hash_only: true, os: macos, arch: x64 }
           - { runner: windows-2025, preset: ci-msvc, os: windows, arch: x64 }
           - { runner: windows-11-arm, preset: ci-msvc, os: windows, arch: arm64 }
     steps:
@@ -181,7 +183,7 @@ jobs:
             cp "$RUNNER_TEMP/nesturbator-scoreboard-main-metadata.txt" "$evidence/protected-main/metadata.txt"
           fi
       - name: Upload AccuracyCoin evidence
-        if: always()
+        if: always() && matrix.hash_only != true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: accuracycoin-evidence-${{ matrix.os }}-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}

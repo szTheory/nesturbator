@@ -148,7 +148,7 @@ function(check_policy ci_source release_source nightly_source out_errors)
       "runner: ubuntu-24.04, preset: ci, workflow: ci-build, os: linux, arch: x64"
       "runner: ubuntu-24.04-arm, preset: ci, workflow: ci-build, os: linux, arch: arm64"
       "runner: macos-15, preset: ci, workflow: ci-build, os: macos, arch: arm64"
-      "runner: macos-15-intel, preset: ci, workflow: ci-build, os: macos, arch: x64"
+      "runner: macos-15-intel, preset: ci, workflow: ci-hash, hash_only: true, os: macos, arch: x64"
       "runner: windows-2025, preset: ci-msvc, os: windows, arch: x64"
       "runner: windows-11-arm, preset: ci-msvc, os: windows, arch: arm64")
     require_fragment("${ci}" "${platform}" "ci-build-matrix" missing)
