@@ -25,11 +25,18 @@ if [ ! -e .planning/.git ]; then
   exit 0
 fi
 
-if [ -n "$(git -C .planning status --porcelain)" ]; then
+# A git hook exports GIT_DIR and GIT_INDEX_FILE for the parent repository.
+# Clear them so a submodule command targets the submodule, not the parent.
+sub_git() {
+  env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX \
+    git -C .planning "$@"
+}
+
+if [ -n "$(sub_git status --porcelain)" ]; then
   message=$(head -n 1 "$(git rev-parse --git-dir)/COMMIT_EDITMSG" 2>/dev/null || true)
   [ -n "$message" ] || message="planning: sync"
-  git -C .planning add -A
-  git -C .planning -c core.hooksPath=/dev/null commit -q -m "$message"
+  sub_git add -A
+  sub_git -c core.hooksPath=/dev/null commit -q -m "$message"
 fi
 
 git add .planning

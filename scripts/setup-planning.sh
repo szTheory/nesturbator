@@ -12,5 +12,9 @@ if [ -e .planning/.git ]; then
 fi
 
 git submodule update --init .planning
-git -C .planning checkout main 2>/dev/null || true
-echo "planning: initialized at $(git -C .planning rev-parse --short HEAD)"
+sub_git() {
+  env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX \
+    git -C .planning "$@"
+}
+sub_git checkout main 2>/dev/null || true
+echo "planning: initialized at $(sub_git rev-parse --short HEAD)"
