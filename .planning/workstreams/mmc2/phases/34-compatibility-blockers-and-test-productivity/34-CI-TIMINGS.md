@@ -155,3 +155,111 @@ hosted timing.
 - Any future timing proposal must preserve all required jobs, tests,
   acceptance gates and caps, and must be presented as a separate bounded
   addendum for review.
+
+## Hosted candidate timings (Plan 34-08)
+
+Measured from candidate CI run `48692216615`, attempt 1, on head `b7809c0` and
+tested merge `851ece19`. All 17 jobs succeeded. `timing_change: none`.
+
+| Job | Seconds | Result |
+|---|---|---|
+| `build (macos-15-intel, ci, ci-build, macos, x64)` | 515 | success |
+| `build (macos-15, ci, ci-build, macos, arm64)` | 450 | success |
+| `session-controls (macos-15)` | 444 | success |
+| `build (windows-2025, ci-msvc, windows, x64)` | 472 | success |
+| `build (windows-11-arm, ci-msvc, windows, arm64)` | 411 | success |
+| `retroarch-e2e` | 279 | success |
+| `session-controls (ubuntu-24.04)` | 296 | success |
+| `build (ubuntu-24.04, ci, ci-build, linux, x64)` | 276 | success |
+| `asan` | 259 | success |
+| `build (ubuntu-24.04-arm, ci, ci-build, linux, arm64)` | 237 | success |
+| `perf` | 229 | success |
+| `hygiene` | 32 | success |
+| `nofp (ubuntu-24.04)` | 39 | success |
+| `nofp (ubuntu-24.04-arm)` | 22 | success |
+| `vector-inventory` | 18 | success |
+| `hash-equality` | 9 | success |
+| `CI required` | 3 | success |
+
+Run wall from first job start to last job end: **6,315 s**
+(01:41:42Z to 03:26:57Z). Critical path: `build (macos-15)` 450 s after a
+95-minute queue -> `hash-equality` 9 s -> `CI required` 3 s. The critical
+`build (macos-15)` job spent 409 s in `cmake --workflow --preset ci-build`, 11 s
+in `check_archives` and 1 s in `check_install_line`.
+
+Queue observation: the four macOS jobs started 72 to 95 minutes after the run
+start, so the run wall exceeded the 1,800-second policy ceiling without any job
+exceeding its own cap or failing. The owner chose to observe the same run to
+completion rather than restart it. The measured execution times (longest single
+job 515 s; Linux x64 build 276 s; asan 259 s) are consistent with the Phase 33
+hosted baseline and show no new workflow, job or test cost. No timing change is
+proposed.
+
+Non-required Nightly run `48692216624` succeeded; its longest jobs were
+`suite-flake` 1,228 s and `session-controls` 601 s, unchanged in character.
+
+## Resulting main and release timings (Plan 34-08)
+
+All three runs below were green or stopped exactly as recorded; `timing_change:
+none`.
+
+| Run | Identity | Wall | Critical path |
+|---|---|---|---|
+| Resulting main | `48706487889`, push, `c65bbb7`, success | 6,456 s | `build (macos-15)` 414 s after a 100-minute queue -> `hash-equality` 16 s -> `CI required` 3 s |
+| Release PR | `48706726683`, pull_request, `1ddbdd4`, success | 10,123 s | `build (macos-15)` 348 s after a queue -> `hash-equality` 8 s -> `CI required` 3 s |
+| Release source attempt 1 | `48727866130`, push, `6d7ed21`, **failure** | 1,679 s | `ci / build (macos-15-intel)` 838 s -> `ci / CI required` 4 s (failed); `publish` skipped |
+| Release source attempt 3 | `48727866130`, push, `6d7ed21`, success | 1,230 s | `ci / build (macos-15-intel)` 594 s -> `hash-equality` 8 s -> `CI required` 3 s -> `publish` 121 s |
+
+The resulting-main and release-PR walls exceeded the 1,800-second ceiling only
+from macOS runner queue time: their four macOS jobs started 41-100 minutes and
+about 100-160 minutes after the run start respectively, while every job stayed
+inside its own cap. The release-source run was under the ceiling.
+
+Longest single jobs: resulting main `build (macos-15-intel)` 701 s; release PR
+`build (macos-15-intel)` 668 s; release source `ci / build (macos-15-intel)`
+838 s. The release-source failure is a slow-runner timeout of the unchanged
+`phase20.hosted_evidence.controls` test at its 120 s cap: the whole Intel suite
+took 780.51 s there versus 462.92-617.52 s in the three preceding passing runs,
+where the same test took 61-90 s. No workflow, job, test or cap change is
+proposed; the measured execution costs are consistent with the existing
+baseline and the failure is host contention, not new work.
+
+### Authorized release-source retry (attempt 2)
+
+`gh run rerun 48727866130 --failed` retained the successful `release-please`
+job and re-ran only the failed Intel build and its dependents. Every
+called-CI job passed; `publish` failed on a GitHub attestation
+transparency-log `500`. `timing_change: none`.
+
+| Job | Seconds | Result |
+|---|---|---|
+| `ci / build (macos-15-intel, ci, ci-build, macos, x64)` | 594 | success |
+| `ci / hash-equality` | 8 | success |
+| `ci / CI required` | 3 | success |
+| `publish` | 18 | failure (attestation transparency-log 500) |
+
+Run wall: **639 s** (11:08:18Z to 11:18:57Z). Critical path: `ci / build
+(macos-15-intel)` 594 s -> `hash-equality` 8 s -> `CI required` 3 s ->
+`publish` 18 s, failing at the `actions/attest` step before any upload. The
+Intel job's 594 s is consistent with the 515-838 s range measured on the
+earlier runs, so no timing change is proposed; the publish failure is an
+external service error, not new work.
+
+### Authorized `publish` retry (attempt 3, success)
+
+`gh run rerun 48727866130 --failed` re-ran only the failed `publish` job (all CI
+was already green on attempt 2). `timing_change: none`.
+
+| Job | Seconds | Result |
+|---|---|---|
+| `ci / build (macos-15-intel, ci, ci-build, macos, x64)` | 594 | success |
+| `ci / hash-equality` | 8 | success |
+| `ci / CI required` | 3 | success |
+| `publish` | 121 | success |
+
+Run wall: **1,230 s** (11:08:24Z to 11:28:54Z), under the 30-minute ceiling.
+`publish` waited 8 m 18 s in the runner queue after `ci / CI required`, then ran
+121 s; its longest steps were "Each archive verifies" 69 s, "Generate the
+release-bound provider receipt" 21 s and "Attest provider receipt" 5 s. The
+publish duration is consistent with the Phase 33 record (124 s), so no timing
+change is proposed.
