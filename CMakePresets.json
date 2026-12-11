@@ -93,6 +93,11 @@
       "filter": { "exclude": { "label": "retroarch-session" } }
     },
     {
+      "name": "ci-hash",
+      "inherits": "ci",
+      "filter": { "include": { "label": "hash-inventory" } }
+    },
+    {
       "name": "ci-msvc",
       "configurePreset": "ci-msvc",
       "output": { "outputOnFailure": true },
@@ -168,6 +173,15 @@
         { "type": "configure", "name": "ci" },
         { "type": "build", "name": "ci" },
         { "type": "test", "name": "ci-build" },
+        { "type": "package", "name": "ci" }
+      ]
+    },
+    {
+      "name": "ci-hash",
+      "steps": [
+        { "type": "configure", "name": "ci" },
+        { "type": "build", "name": "ci" },
+        { "type": "test", "name": "ci-hash" },
         { "type": "package", "name": "ci" }
       ]
     },

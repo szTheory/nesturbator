@@ -245,7 +245,7 @@ function(nesturbator_phase20_write_evidence_fixture root source_dir inventory)
     "build (ubuntu-24.04, ci, ci-build, linux, x64)"
     "build (ubuntu-24.04-arm, ci, ci-build, linux, arm64)"
     "build (macos-15, ci, ci-build, macos, arm64)"
-    "build (macos-15-intel, ci, ci-build, macos, x64)"
+    "build (macos-15-intel, ci, ci-hash, true, macos, x64)"
     "build (windows-2025, ci-msvc, windows, x64)"
     "build (windows-11-arm, ci-msvc, windows, arm64)")
   set(ci_job_id 9000)

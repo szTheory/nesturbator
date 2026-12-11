@@ -115,9 +115,42 @@ jobs:
       # The shasum -a 256 format: digest, two spaces, file name.
       - name: Write SHA256SUMS
         run: cd dist && sha256sum -- *.zip > SHA256SUMS
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      # On 2026-12-11 a transient GitHub transparency-log 500 failed the
+      # SHA256SUMS attestation after every archive verified. Retry each subject
+      # at most three times with 15 s and 30 s backoff; fail only when all three
+      # attempts fail, so a transient upstream error cannot publish unattested
+      # assets and cannot block a healthy release.
+      - name: Attest checksums (attempt 1)
+        id: attest-sums-1
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: dist/SHA256SUMS
+      - name: Wait before the checksum attestation retry
+        if: steps.attest-sums-1.outcome == 'failure'
+        run: sleep 15
+      - name: Attest checksums (attempt 2)
+        id: attest-sums-2
+        if: steps.attest-sums-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - name: Wait before the final checksum attestation retry
+        if: steps.attest-sums-1.outcome == 'failure' && steps.attest-sums-2.outcome == 'failure'
+        run: sleep 30
+      - name: Attest checksums (attempt 3)
+        id: attest-sums-3
+        if: steps.attest-sums-1.outcome == 'failure' && steps.attest-sums-2.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - name: Require the checksum attestation
+        if: steps.attest-sums-1.outcome == 'failure' && steps.attest-sums-2.outcome == 'failure' && steps.attest-sums-3.outcome == 'failure'
+        run: |
+          echo "::error::the SHA256SUMS attestation failed on all three attempts"
+          exit 1
       - name: Upload to the draft release
         run: gh release upload "$TAG" dist/*.zip dist/SHA256SUMS --repo "$GITHUB_REPOSITORY"
       - name: Each archive verifies
@@ -132,9 +165,36 @@ jobs:
             "-DRUN_ATTEMPT=$GITHUB_RUN_ATTEMPT" -DASSET_DIR=dist \
             -P tests/cmake/provider_receipt.cmake
       - name: Attest provider receipt
+        id: attest-receipt-1
+        continue-on-error: true
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/provider-ntsc-release.json
+      - name: Wait before the provider receipt attestation retry
+        if: steps.attest-receipt-1.outcome == 'failure'
+        run: sleep 15
+      - name: Attest provider receipt (attempt 2)
+        id: attest-receipt-2
+        if: steps.attest-receipt-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/provider-ntsc-release.json
+      - name: Wait before the final provider receipt attestation retry
+        if: steps.attest-receipt-1.outcome == 'failure' && steps.attest-receipt-2.outcome == 'failure'
+        run: sleep 30
+      - name: Attest provider receipt (attempt 3)
+        id: attest-receipt-3
+        if: steps.attest-receipt-1.outcome == 'failure' && steps.attest-receipt-2.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/provider-ntsc-release.json
+      - name: Require the provider receipt attestation
+        if: steps.attest-receipt-1.outcome == 'failure' && steps.attest-receipt-2.outcome == 'failure' && steps.attest-receipt-3.outcome == 'failure'
+        run: |
+          echo "::error::the provider receipt attestation failed on all three attempts"
+          exit 1
       - name: Verify provider receipt attestation
         run: gh attestation verify dist/provider-ntsc-release.json --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA"
       # A copy with its last byte flipped must not verify.

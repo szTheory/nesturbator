@@ -136,17 +136,57 @@ function(check_policy config workflow out_errors)
     string(APPEND errors "${gate_errors}")
   endif()
 
-  # Nothing inside publish may weaken, skip or hide the gate.
+  # Nothing inside publish may weaken, skip or hide the gate. The one sanctioned
+  # exception is the bounded attestation retry: its three attempts may carry
+  # continue-on-error and its waits/gates may carry a step-level if:, but only
+  # with the exact ids and conditions below. Every other continue-on-error or
+  # step condition is rejected. The retry is only safe when a final gate fails
+  # the job after all three attempts fail, so both gates are required.
   encode_text("${RELEASE_PUBLISH_IF}" canonical_publish_if)
+  set(retry_attest_ids attest-sums-1 attest-sums-2 attest-sums-3
+    attest-receipt-1 attest-receipt-2 attest-receipt-3)
+  set(retry_conditions
+    "steps.attest-sums-1.outcome == 'failure'"
+    "steps.attest-sums-1.outcome == 'failure' && steps.attest-sums-2.outcome == 'failure'"
+    "steps.attest-sums-1.outcome == 'failure' && steps.attest-sums-2.outcome == 'failure' && steps.attest-sums-3.outcome == 'failure'"
+    "steps.attest-receipt-1.outcome == 'failure'"
+    "steps.attest-receipt-1.outcome == 'failure' && steps.attest-receipt-2.outcome == 'failure'"
+    "steps.attest-receipt-1.outcome == 'failure' && steps.attest-receipt-2.outcome == 'failure' && steps.attest-receipt-3.outcome == 'failure'")
+  set(in_publish_steps FALSE)
+  set(current_step_id "")
   foreach(line IN LISTS publish_lines)
+    if(line MATCHES "^    steps:")
+      set(in_publish_steps TRUE)
+      set(current_step_id "")
+    elseif(line MATCHES "^      - ")
+      set(current_step_id "")
+    elseif(line MATCHES "^        id: (.*)$")
+      set(current_step_id "${CMAKE_MATCH_1}")
+    endif()
     if(line MATCHES "continue-on-error")
-      string(APPEND errors "publish-continue-on-error: publication must not tolerate failures\n")
+      if(NOT in_publish_steps OR NOT current_step_id IN_LIST retry_attest_ids
+         OR NOT line STREQUAL "        continue-on-error: true")
+        string(APPEND errors "publish-continue-on-error: publication must not tolerate failures\n")
+      endif()
     endif()
     if(line MATCHES "^ +(- )?if:" AND NOT line STREQUAL canonical_publish_if)
-      string(APPEND errors "publish-step-if: publish steps must not carry their own condition\n")
+      set(sanctioned_if FALSE)
+      if(line MATCHES "^        if: (.*)$" AND CMAKE_MATCH_1 IN_LIST retry_conditions)
+        set(sanctioned_if TRUE)
+      endif()
+      if(NOT sanctioned_if)
+        string(APPEND errors "publish-step-if: publish steps must not carry their own condition\n")
+      endif()
     endif()
     if(line MATCHES "(^|[ ])(-|[A-Za-z0-9_-]+:)[ ]+[&*][A-Za-z0-9_-]" OR line MATCHES "<<:")
       string(APPEND errors "publish-anchor: YAML anchors, aliases and merge keys are not allowed in publish\n")
+    endif()
+  endforeach()
+  foreach(subject IN ITEMS sums receipt)
+    set(gate_condition "steps.attest-${subject}-1.outcome == 'failure' && steps.attest-${subject}-2.outcome == 'failure' && steps.attest-${subject}-3.outcome == 'failure'")
+    list(FIND publish_lines "        if: ${gate_condition}" gate_index)
+    if(gate_index LESS 0)
+      string(APPEND errors "publish-attestation-gate: the ${subject} retry must fail the job when all three attempts fail\n")
     endif()
   endforeach()
 
@@ -263,6 +303,10 @@ if(SELFTEST)
 
   mutate(m "continue-on-error" "${publish_gate}" "${publish_gate}    continue-on-error: true\n")
   expect_rejected("continue-on-error in publish" "${config}" "${m}")
+
+  set(sums_gate "      - name: Require the checksum attestation\n        if: steps.attest-sums-1.outcome == 'failure' && steps.attest-sums-2.outcome == 'failure' && steps.attest-sums-3.outcome == 'failure'\n        run: |\n          echo \"::error::the SHA256SUMS attestation failed on all three attempts\"\n          exit 1\n")
+  mutate(m "checksum attestation gate removed" "${sums_gate}" "")
+  expect_rejected("a checksum retry without its all-failed gate" "${config}" "${m}")
 
   mutate(m "second publisher"
     "did not expose the exact 18 archives, SHA256SUMS, and provider receipt as immutable assets\"\n          exit 1\n"

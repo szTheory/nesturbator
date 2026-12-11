@@ -35,9 +35,29 @@ def formatter():
     raise RuntimeError("clang-format 18 is required; set CLANG_FORMAT to its executable")
 
 
+def pushed_commits():
+    """Commits reachable from the refs git is actually pushing, if any.
+
+    git supplies "<local ref> <local sha> <remote ref> <remote sha>" on stdin.
+    Scanning only those refs keeps a stale local branch from blocking an
+    unrelated push; a later push of that branch still checks it.
+    """
+    shas = []
+    for line in sys.stdin:
+        parts = line.split()
+        if len(parts) >= 4 and set(parts[1]) != {"0"}:
+            shas.append(parts[1])
+    if not shas:
+        return None
+    return git("rev-list", *shas, "--not", "--remotes").splitlines()
+
+
 def main():
     os.chdir(os.fsdecode(git("rev-parse", "--show-toplevel").strip()))
-    commits = git("rev-list", "--branches", "--not", "--remotes").splitlines()
+    commits = pushed_commits()
+    if commits is None:
+        # No refs on stdin (a manual run): keep the broad safety net.
+        commits = git("rev-list", "--branches", "--not", "--remotes").splitlines()
     blobs = {}
     for commit in commits:
         revision = commit.decode("ascii")
