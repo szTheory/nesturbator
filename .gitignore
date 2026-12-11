@@ -19,18 +19,17 @@
 .env.*
 !.env.example
 
+# Owner-specific notes that must never be published
+/.local/
+
 # Build output
 /build/
-/.planning/workstreams/libfuturo-nes-gameplay-handoff/phases/28-qualified-nes-gameplay-package/28-62-63-SCOPE.json
 /out/
 /CMakeUserPresets.json
 compile_commands.json
 
-# GSD and agent state that is local to one machine
-/.planning/state.json
-/.planning/sessions/
-/.planning/milestone.lock
-/.planning/research/.cache/
+# GSD and agent state that is local to one machine. Planning-local state is
+# ignored inside the private .planning submodule, not here.
 /.gsd/
 /.claude/worktrees/
 /.claude/settings.local.json
