@@ -119,7 +119,8 @@ static inline uint8_t bus_read_data(struct nesturbator *nes, uint16_t addr, uint
 {
     /* CPU RAM mirrors, PPU registers, and NROM PRG are decoded here. */
     if (addr >= 0x4020u) {
-        nes->bus.open_bus = nesturbator__map_cpu_read(nes, addr);
+        nes->bus.open_bus =
+            nesturbator__cheat_read(nes, addr, nesturbator__map_cpu_read(nes, addr));
     } else if (addr == 0x4016u || addr == 0x4017u) {
         uint8_t port = (uint8_t)(addr - 0x4016u);
         uint8_t bit;
@@ -171,7 +172,8 @@ static uint8_t dmc_dma(struct nesturbator *nes, uint16_t parked_read, uint8_t *s
         ppu_catch_up(nes);
     }
     (void)cycle(nes, 0u, 1u, 1u); /* DMC memory get. [HWC.01, HWC.09] */
-    uint8_t fetched = nesturbator__map_cpu_read(nes, dmc->address);
+    uint8_t fetched =
+        nesturbator__cheat_read(nes, dmc->address, nesturbator__map_cpu_read(nes, dmc->address));
     dmc->sample_buffer = fetched;
     /* Register select takes address bits 4-0 from the bus (the DMA fetch
        address) and bits 15-5 from the core (the parked CPU address). So a
@@ -285,7 +287,8 @@ static void oam_dmc_get(struct nesturbator *nes, uint8_t *dmc_sample_ready)
     /* A fetched byte is not visible to the immediately following output edge,
        so the next OAM cycle's APU clock gets sample_ready 0. */
     *dmc_sample_ready = 0u;
-    dmc->sample_buffer = nesturbator__map_cpu_read(nes, dmc->address);
+    dmc->sample_buffer =
+        nesturbator__cheat_read(nes, dmc->address, nesturbator__map_cpu_read(nes, dmc->address));
     nes->bus.open_bus = dmc->sample_buffer;
     sample_interrupt_lines(nes);
     ppu_catch_up(nes);

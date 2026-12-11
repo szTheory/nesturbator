@@ -31,6 +31,7 @@
 #define NESTURBATOR_INFO_SIZE_V1 ((uint32_t)sizeof(nesturbator_info))
 #define NESTURBATOR_FRAME_SIZE_V1 ((uint32_t)sizeof(nesturbator_frame))
 #define NESTURBATOR_INPUT_SIZE_V1 ((uint32_t)sizeof(nesturbator_input))
+#define NESTURBATOR_CHEAT_SIZE_V1 ((uint32_t)sizeof(nesturbator_cheat))
 
 enum nesturbator_entry_origin {
     NESTURBATOR_ENTRY_NONE = 0,
@@ -250,6 +251,15 @@ struct nesturbator__profile {
 #define NESTURBATOR_RP2A03G_ANE_MAGIC 0xEEu
 #define NESTURBATOR_RP2A03G_LXA_MAGIC 0xEEu
 
+/* One validated read-time substitution. Host configuration, not machine
+   state: never serialized. */
+struct nesturbator__cheat_entry {
+    uint16_t address;
+    uint8_t value;
+    uint8_t compare;
+    uint8_t has_compare;
+};
+
 struct nesturbator {
     nesturbator_allocator allocator; /* copy of the config's, defaults filled in */
     uint64_t frame_number;           /* frames run since power-on, restored by a state load */
@@ -276,7 +286,29 @@ struct nesturbator {
     struct nesturbator__profile profile; /* chip-dependent constants */
     uint32_t audio_rem;                  /* sample fraction carried over, in units
                                             of 1/315000 sample per tick */
+    /* Read-time ROM substitution (CHEAT-01). Host configuration: kept by reset
+       and state load, cleared by a successful load and by unload, never
+       serialized. Zero from create, so an empty table is the default. */
+    uint32_t cheat_count;
+    struct nesturbator__cheat_entry cheats[NESTURBATOR_CHEAT_MAX];
 };
+
+/* Applies the host's read-time substitution table to a CPU read-cycle value.
+   Only $8000-$FFFF is eligible. The first entry whose address matches and
+   whose compare is absent or equal to the original byte wins. One fast-path
+   branch keeps an empty table at the cost of a load and a compare. */
+static inline uint8_t nesturbator__cheat_read(const struct nesturbator *nes, uint16_t addr,
+                                              uint8_t value)
+{
+    if (nes->cheat_count != 0u && addr >= 0x8000u) {
+        for (uint32_t i = 0u; i < nes->cheat_count; ++i) {
+            const struct nesturbator__cheat_entry *cheat = &nes->cheats[i];
+            if (cheat->address == addr && (cheat->has_compare == 0u || cheat->compare == value))
+                return cheat->value;
+        }
+    }
+    return value;
+}
 
 /* A 1 KiB PRG page by bank number. A true modulo against the loader-validated
    size, because NES2 sizes need not be powers of two, so a register value
@@ -363,7 +395,6 @@ static inline uint8_t nesturbator__map_cpu_read(struct nesturbator *nes, uint16_
 /* One CPU read cycle at addr: advances time by one CPU cycle and returns the
    value on the data bus (src/bus.c in the library). */
 uint8_t nesturbator__bus_read(struct nesturbator *nes, uint16_t addr);
-
 /* One CPU write cycle of value to addr (src/bus.c in the library). */
 void nesturbator__bus_write(struct nesturbator *nes, uint16_t addr, uint8_t value);
 /* dmc_sample_ready is 0 on the resumed read immediately after a DMC memory

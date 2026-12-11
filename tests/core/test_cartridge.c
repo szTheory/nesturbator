@@ -351,6 +351,7 @@ static const struct board_row board_rows[] = {
     {"axrom-sub2", 7, 1, 2, 2, 0, 0, 0, 0, 0, OK_},
     {"mapper-4-ines1-16k", 4, 0, 0, 1, 1, 0, 0, 0, 0, OK_},
     {"mmc2-nes2-128k", 9, 1, 0, 8, 16, 0, 0, 0, 0, OK_},
+    {"mmc2-ines1-128k", 9, 0, 0, 8, 16, 0, 0, 0, 0, OK_},
     /* refuse: mappers without a board */
     {"mapper-5", 5, 0, 0, 1, 1, 0, 0, 0, 0, BAD_},
     {"mapper-6", 6, 0, 0, 1, 1, 0, 0, 0, 0, BAD_},

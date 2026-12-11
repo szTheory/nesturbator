@@ -202,3 +202,61 @@ The product roadmap remains the place where one of these becomes Immediate.
 - Treating libfuturo qualification as proof a game plays: it is generated-fixture qualification only.
 - Importing reference-emulator source: the clean-room rule allows released binaries for triage only.
 - Adding a dependency for any of the above: every adopted item uses existing code, the standard library or owned fixtures.
+
+## On-track check (2026-12-10)
+
+**Provenance.** The owner supplied a follow-up meta-analysis dated 2026-12-10,
+written from planning records and git history only. This section records what
+was verified against the repository, not the outside read's authority. It does
+not change v15's owner-approved scope, existing stops, rights limits, budgets
+or owner-decision gates.
+
+**Verdict: on track with caveats.** Verified: v0.1.22 is published at source
+`bc93e10` with ABI 1 / revision 17 / state format 7, 20 assets and an attested
+receipt (`fd999f5d…`); the campaign is 128 PASS / 18 FAIL / 5 DRAW; the exact
+candidate passed the full local workflow (704/704); the worktree is clean and
+the v15 setup is committed. The outside read's delivery-cadence and
+three-accuracy-milestones observations hold.
+
+**High-signal takeaways.**
+
+1. **Game-relevance evidence for the three v15 rows is thin.** No named game is
+   linked to `$2007 Stress Test`, `Stale BG Shift Registers` or `ALE + Read` in
+   the preparation or playtesting records. The strongest link is
+   `Stale BG Shift Registers` through mid-frame rendering, which is the same
+   area as the Marble Madness text-box probe. Keep v15's approved scope; add a
+   cheap Marble Madness scene probe to Phase 34 acceptance so the accuracy work
+   is tied to a named scene, and run the owner-local symptom triage when time
+   permits.
+2. **Committed vs proposed from the 2026-12-09 eight.** Committed in v15: the
+   self-proving performance gate (PERF-01) and README/header drift (DOC-03).
+   Proposed or trigger-gated: process brake, real-time/cadence conformance,
+   owner-local symptom triage, claim ladder, oracle independence, consumer
+   contract gaps, and branch/build cleanup. The consumer contract items are
+   deferred by v15's explicit no-API-change bound; after v15, consider a
+   consumer-facing capability/refusal milestone if host compatibility is the
+   priority.
+3. **Process brake adopted as standing guidance.** Repair a bookkeeping or
+   evidence-transport failure inside the current step, never as a new
+   prerequisite plan; keep `.planning` documents out of verification
+   fingerprints. No code or requirement change.
+4. **libfuturo pin is consumer-owned and may stall.** Its checkout pins v0.1.20
+   (revision 10 / state 4); v0.1.22 is revision 17 / state 7 and refuses older
+   state formats. A self-contained note is prepared at
+   [LIBFUTURO-V0.1.22-CONSUMER-NOTE.md](LIBFUTURO-V0.1.22-CONSUMER-NOTE.md);
+   relay it to the LibFuturo session. Nothing is missing on the Nesturbator
+   provider path; the capability/refusal items are not committed.
+5. **Symptom triage is prepared and partially classified.** The one-session
+   checklist is at
+   [SYMPTOM-TRIAGE-CHECKLIST.md](../playtesting/SYMPTOM-TRIAGE-CHECKLIST.md).
+   It classifies the four owner symptoms as core, adapter conversion, host
+   pacing or original behavior, and keeps raw media and private paths out of
+   Git. **2026-12-10 update:** the owner still sees Mega Man 3 crowded/damage
+   slowdown, and a public longplay shows the same behavior, so it is classified
+   as likely original game-side slowdown, not a core fault. Shatterhand, scene
+   wobble and audio tearing remain open.
+
+**Decision the owner would need to make:** keep v15 as the approved PPU
+rendering-reads milestone (recommended; it is already set up and bounded), or
+swap it for a symptom-triage milestone if visible play quality is the higher
+priority. No scope change is made by this check.

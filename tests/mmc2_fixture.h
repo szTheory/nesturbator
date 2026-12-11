@@ -19,8 +19,9 @@
 
 /* Build 16 PRG banks with eight independently marked 1 KiB pages each, 32
    CHR banks, and fixed-bank code/vectors. Expected marker tables stay outside
-   this generator so they remain independent behavior oracles. */
-static size_t mmc2_fixture_build(uint8_t *out, size_t cap, uint8_t vertical)
+   this generator so they remain independent behavior oracles. nes2 selects the
+   header format: 1 for NES 2.0, 0 for the legacy iNES 1 shape. */
+static size_t mmc2_fixture_build_format(uint8_t *out, size_t cap, uint8_t vertical, uint8_t nes2)
 {
     /* Keep each 6502 instruction grouped with its byte operands and annotation. */
     // clang-format off
@@ -64,7 +65,7 @@ static size_t mmc2_fixture_build(uint8_t *out, size_t cap, uint8_t vertical)
     memset(&spec, 0, sizeof spec);
     spec.prg_16k = 8u;
     spec.chr_8k = 16u;
-    spec.nes2 = 1u;
+    spec.nes2 = nes2;
     spec.mapper = 9u;
     spec.submapper = 0u;
     spec.mirroring_vertical = vertical;
@@ -98,6 +99,11 @@ static size_t mmc2_fixture_build(uint8_t *out, size_t cap, uint8_t vertical)
     for (unsigned bank = 0u; bank < 32u; ++bank)
         memset(chr + (size_t)bank * MMC2_BANK_4K, (int)(0xa0u + bank), MMC2_BANK_4K);
     return size;
+}
+
+static size_t mmc2_fixture_build(uint8_t *out, size_t cap, uint8_t vertical)
+{
+    return mmc2_fixture_build_format(out, cap, vertical, 1u);
 }
 
 #endif /* NESTURBATOR_TESTS_MMC2_FIXTURE_H */

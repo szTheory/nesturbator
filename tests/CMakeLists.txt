@@ -965,6 +965,9 @@ nesturbator_core_test(core.api core/test_api.c)
 nesturbator_core_test(core.frame core/test_frame.c)
 set_tests_properties(core.frame PROPERTIES TIMEOUT 30)
 nesturbator_core_test(core.apu core/test_apu.c)
+# CHEAT-01, CHEAT-02: read-time ROM substitution through the public API.
+nesturbator_core_test(core.cheats core/test_cheats.c)
+target_include_directories(core.cheats PRIVATE ${PROJECT_SOURCE_DIR}/src)
 nesturbator_core_test(core.synth core/test_synth.c)
 target_include_directories(core.synth PRIVATE ${PROJECT_SOURCE_DIR}/src)
 nesturbator_core_test(core.cartridge core/test_cartridge.c)
@@ -1170,6 +1173,13 @@ target_link_libraries(ppu.mmc3 PRIVATE nesturbator::nesturbator)
 target_include_directories(ppu.mmc3 PRIVATE ${PROJECT_SOURCE_DIR}/src)
 nesturbator_warnings(ppu.mmc3)
 add_test(NAME ppu.mmc3 COMMAND ppu.mmc3)
+# RENDER-01: an MMC3 CPU IRQ through a real handler to a rendered $2005 split,
+# with hand-derived rows and a wrong-timing control.
+add_executable(ppu.irq_split ppu/test_irq_split.c)
+target_link_libraries(ppu.irq_split PRIVATE nesturbator::nesturbator)
+target_include_directories(ppu.irq_split PRIVATE ${PROJECT_SOURCE_DIR}/src)
+nesturbator_warnings(ppu.irq_split)
+add_test(NAME ppu.irq_split COMMAND ppu.irq_split)
 
 # The same entry point is linked into the Linux libFuzzer binary and replayed
 # from checked-in seeds on every CI platform. Refuse an empty corpus at configure
@@ -1818,6 +1828,15 @@ add_test(NAME libretro.mmc2.parity
   COMMAND libretro.host --mmc2-parity $<TARGET_FILE:nesturbator_libretro>
     $<TARGET_FILE:nesturbator-run> ${NESTURBATOR_MMC2_PARITY_DIR})
 set_tests_properties(libretro.mmc2.parity PROPERTIES TIMEOUT 30)
+
+# CHEAT-01, CHEAT-02: Game Genie codes through the module's cheat callbacks,
+# with refusal, index order, the 16-code cap and the table lifecycle.
+set(NESTURBATOR_LIBRETRO_CHEATS_DIR ${CMAKE_CURRENT_BINARY_DIR}/libretro-cheats)
+file(MAKE_DIRECTORY ${NESTURBATOR_LIBRETRO_CHEATS_DIR})
+add_test(NAME libretro.cheats
+  COMMAND libretro.host --cheats $<TARGET_FILE:nesturbator_libretro>
+    ${NESTURBATOR_LIBRETRO_CHEATS_DIR})
+set_tests_properties(libretro.cheats PROPERTIES TIMEOUT 30)
 
 # Pin the full-path selector boundary before authenticating fixture bytes.
 add_test(NAME libretro.fixture_roles

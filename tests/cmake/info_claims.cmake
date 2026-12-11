@@ -273,10 +273,10 @@ function(nesturbator_info__support_text_mmc2 text source out_error)
 
   if(source MATCHES "(nesturbator\\.h|-header\\.h)$")
     set(expected
-      "Supported NTSC MMC2: mapper 9, NES 2-format submapper 0 only, 128 KiB PRG and CHR ROM, with no trainer, RAM or four-screen")
+      "Supported NTSC MMC2: mapper 9, iNES 1 or NES 2-format submapper 0, 128 KiB PRG and CHR ROM, with no trainer, RAM or four-screen")
   else()
     set(expected
-      "Supported NTSC MMC2: mapper 9, NES 2.0 submapper 0 only; exactly 128 KiB PRG and CHR ROM; no trainer, RAM or four-screen")
+      "Supported NTSC MMC2: mapper 9, iNES 1 or NES 2.0 submapper 0; exactly 128 KiB PRG and CHR ROM; no trainer, RAM or four-screen")
   endif()
   if(NOT clause STREQUAL expected)
     set(${out_error}
@@ -559,7 +559,7 @@ endfunction()
 
 set(support_clause "Supported NTSC MMC3: mapper 4, submappers 0/4; MMC6=no; four-screen=no.")
 set(mmc2_clause
-  "Supported NTSC MMC2: mapper 9, NES 2.0 submapper 0 only; exactly 128 KiB PRG and CHR ROM; no trainer, RAM or four-screen.")
+  "Supported NTSC MMC2: mapper 9, iNES 1 or NES 2.0 submapper 0; exactly 128 KiB PRG and CHR ROM; no trainer, RAM or four-screen.")
 set(contradictory_clause
   "Supported NTSC MMC3: mapper 4, submappers 0/4; MMC6=yes; four-screen=no.")
 string(REPLACE "${support_clause}" "" no_support_info "${valid_info}")
@@ -601,7 +601,7 @@ expect_support_error(later_header_contradiction "${valid_info}" "${valid_readme}
 string(REPLACE "${mmc2_clause}" "" missing_mmc2_info "${valid_info}")
 expect_support_error(missing_mmc2_clause "${missing_mmc2_info}" "${valid_readme}"
   "${valid_header}" "missing localized MMC2 support clause")
-string(REPLACE "submapper 0 only" "submapper 0 or 1" broad_mmc2_submapper "${valid_info}")
+string(REPLACE "NES 2.0 submapper 0" "NES 2.0 submapper 0 or 1" broad_mmc2_submapper "${valid_info}")
 expect_support_error(broader_mmc2_submapper "${broad_mmc2_submapper}" "${valid_readme}"
   "${valid_header}" "unsupported MMC2 support clause")
 string(REPLACE "${mmc2_clause}" "${mmc2_clause} ${mmc2_clause}" duplicate_mmc2

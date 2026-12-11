@@ -21,16 +21,16 @@ full reports and the [controls](CONTROLS.md) for reset/capture shortcuts.
 
 | Target | Current evidence |
 |---|---|
-| OCEAN logo | Owner sees tearing during wobble; private cold-boot audiovisual capture/checkpoint exists. Cause remains unconfirmed. |
-| Marble Madness | Owner completed first race and some second race, generally good; timer glyph holes/blue outline questioned. Native close-up has blue edging and a small opening in 4. Intro text box was not separately accepted. |
-| Crystalis | Owner sees a moving seam during vertical camera scrolling; status-bar displacement unclear. Keep separate from the earlier top-edge strip and original HUD/dialogue-line quirks. |
+| OCEAN logo | Owner sees tearing during wobble; private cold-boot audiovisual capture/checkpoint exists. Cause remains unconfirmed. **2026-12-10, v0.1.22:** owner still sees horizontal-line displacement/tearing during the wobble; a public Jurassic Park longplay around 0:10 does not show it. Not conclusive (capture/scaling unknown); a second-core or native-frame comparison is still needed. |
+| Marble Madness | Owner completed first race and some second race, generally good; timer glyph holes/blue outline questioned. Native close-up has blue edging and a small opening in 4. Intro text box was not separately accepted. **2026-12-10, v0.1.22:** owner reports the timer fonts render correctly and the race-introduction text box looks good with no issues on Steam Deck via ES-DE. Cause not attributed. |
+| Crystalis | Owner sees a moving seam during vertical camera scrolling; status-bar displacement unclear. Keep separate from the earlier top-edge strip and original HUD/dialogue-line quirks. **2026-12-10, v0.1.22:** the moving seam may be fixed or diminished. A small diagonal slice-like displacement remains just above the life meter and is not visible in the public longplay around 2:42 ([reference](https://youtu.be/Vx39m1u6d-E?t=162)); this is the concrete status-bar observation. A second-core comparison is still needed. |
 | Balloon Trip | Owner explicitly reports static HUD and no star issues; positive named-scene observation. |
 | Mario 3 first power-up | Owner explicitly reports normal vertical emergence with no visual issue noticed; positive named-scene observation. |
-| Zelda vertical transitions | Not specifically reported. |
+| Zelda vertical transitions | Not specifically reported. **2026-12-10, v0.1.22:** owner saw no particular glitch on a single upward vertical transition. No specific prior defect existed; this was a general probe. Drop unless a multi-transition regression appears. |
 | Battletoads level two | Not specifically reported. |
 | Scheherazade battle damage | Not reached/reported; village gameplay looks good, NPC layering matched an unspecified video. User confirmed the title. |
-| Little Nemo Mushroom Forest | Scrolling edges, a jump-time horizontal disturbance and flicker immediately above the status border are three separate open observations. |
-| Mega Man 3 | Private stage-select capture includes the line's reported region above Shadow Man. Top Man vertical scrolling/falls show a reported seam. Crowding/damage slowdown and high jumps are confounded by confirmed duplicate P1/P2 host mapping; the relaunched corrected-port retest still showed crowd/damage slowdown near 59.97 output FPS. The owner regards high jumps as possibly a level mechanic. |
+| Little Nemo Mushroom Forest | Scrolling edges, a jump-time horizontal disturbance and flicker immediately above the status border are three separate open observations. **2026-12-10, v0.1.22:** the status-bar flicker matches the public longplay around 3:31 ([reference](https://youtu.be/xlf_Fmq7lKw?t=211)), so it is likely original. Two observations remain and are not in the longplay: an extra line thickness near the same location as the Crystalis status-bar slice, and a horizontal line seam when jumping while the screen scrolls vertically. Keep all three separate. |
+| Mega Man 3 | Private stage-select capture includes the line's reported region above Shadow Man. Top Man vertical scrolling/falls show a reported seam. Crowding/damage slowdown and high jumps are confounded by confirmed duplicate P1/P2 host mapping; the relaunched corrected-port retest still showed crowd/damage slowdown near 59.97 output FPS. The owner regards high jumps as possibly a level mechanic. **2026-12-10, v0.1.22:** owner still sees crowded/damage slowdown and compared it with a public longplay showing the same behavior; classified as likely original game-side slowdown, not a core fault. The longplay is a reference, not a hardware oracle. |
 
 The owner later confirmed Gradius's positive result; this is confirmation of the
 same title, not an additional distinct game result.
@@ -50,7 +50,7 @@ remains an optional new scene if convenient.
 | 4 | **Balloon Fight (USA): Balloon Trip** | Watch the fixed HUD against the scrolling sky and the background stars; report unexplained split jumps or corruption. | Select Balloon Trip directly at the title menu. Ordinary stages are a different probe. |
 | 5 | **Super Mario Bros. 3: item emerging from a block** | The emerging item should layer correctly against its block/background. | World 1-1: hit a power-up block and watch the emergence. |
 | 6 | **The Legend of Zelda: vertical screen transitions** | Report persistent bad rows or displaced scrolling after several transitions. Brief quirks need reference comparison. | Use the existing save; cross several north/south screen boundaries. |
-| 7 | **Battletoads (USA): level two / Wookie Hole descent** | Report a hang, blank playfield with continuing music, or unstable HUD/playfield alignment. | Beat stage one normally. The target is the descent itself, not another opening-level success. |
+| 7 | **Battletoads (USA): level two / Wookie Hole descent** | Report a hang, blank playfield with continuing music, or unstable HUD/playfield alignment. | Beat stage one normally. The target is the descent itself, not another opening-level success. **2026-12-10 access note:** Battletoads has no built-in level select or password. The `ZAXAALAA` Level 2 code is a Game Genie code, and Nesturbator exports empty cheat callbacks and no system RAM, so neither Game Genie nor the RetroArch cheat menu works. GameFAQs lists in-game warps to levels 3, 5, 6, 8 and 11, not Level 2. The built-in 5-lives code (Down + A + B + Start at the title) may help; verify its audio cue. |
 | 8 | **The Magic of Scheherazade (USA): damage during a menu-based party battle** | Check that the game continues when an enemy damages a party member. Overworld action damage is a different path. | Choose CONTINUE, enter **5W**, then move between outdoor screens until an RPG battle occurs; use ordinary commands until hit. Encounter timing is uncertain, so keep this optional/lower priority. |
 
 The technical motivations come from [NESdev's tricky-game notes](https://www.nesdev.org/wiki/Tricky-to-emulate_games),
@@ -138,7 +138,23 @@ captured the actual first-stage fence/platform location. This drifting/wrapping
 motion strengthens a presentation-tearing hypothesis; it is not evidence of an
 NES counter overflow. Shatterhand has documented raster/parallax use in
 [Area B](https://forums.nesdev.org/viewtopic.php?t=14064), which does not classify
-this first-stage Area A observation.
+this first-stage Area A observation. **2026-12-10 online precedence:** no
+Shatterhand-specific emulator bug surfaced in Mesen, Nestopia or FCEUX
+compatibility lists or forum threads. Shatterhand is MMC3 (mapper 4,
+NES-TLROM-03). The general "multicolored flickering line" at a scanline split is
+standard NES palette-change behavior ([NESdev](https://forums.nesdev.org/viewtopic.php?t=10808));
+the ROMhacking HD-pack thread notes the game's heavy palette-shift flicker, not
+a line glitch. This does not classify the Area A observation; a native-frame or
+second-core comparison is still needed. **2026-12-10 follow-up:** the owner
+still sees the line when moving. A targeted search of GameFAQs, Reddit and
+NESdev found no Shatterhand-specific line-glitch thread; the nearest references
+remain the general scanline-split line and the HD-pack palette-flicker/tile-bug
+note. "Only when moving" is more consistent with host presentation/tearing or a
+scroll/split interaction than a static split line, but it is still unclassified.
+**2026-12-10 longplay comparison:** the owner did not notice the line in a
+public longplay around 2:25 ([reference](https://youtu.be/R1VCf_pDSKY?t=145)).
+Not conclusive: the capture method, compression and scaling are unknown. The
+second-core check is deferred.
 
 The base host config had regular VSync and Adaptive VSync both enabled. A
 backed-up owned Nesturbator append override now sets regular VSync on and

@@ -3,11 +3,11 @@
 A NES emulator core in C: a library you can embed, a headless runner for
 automation, and a libretro adapter.
 
-**Status: v14 (v0.1.22).** The core supports mappers 0, 1, 2, 3, 4 and 7, plus only the bounded
-NES 2.0 mapper 9/submapper 0 profile described below, with battery saves and the soft reset
+**Status: v15.** The core supports mappers 0, 1, 2, 3, 4 and 7, plus the bounded
+mapper 9/submapper 0 profile described below, with battery saves and the soft reset
 (`nesturbator_reset()`, which RetroArch's Reset button runs). Save states arrived in v3 and are
-now at state format 7; v14 completes the bounded OAM evaluation cluster and publishes behaviour
-revision 17. The library and runner expose save states
+now at state format 7; v15 adds the bounded cartridge compatibility fixes and Game Genie
+through the libretro cheat callbacks, and publishes behaviour revision 18. The library and runner expose save states
 (`nesturbator_save_state`, `--state-at-frame`, `--load-state`, `--hash-state`),
 rewind and run-ahead in RetroArch (the core declares the `deterministic` save state level), a
 runner stop contract (SIGINT and SIGTERM, Ctrl+C and Ctrl+Break finish the frame and the save,
@@ -29,7 +29,7 @@ comparison still see overflow clear. This is
 not full game compatibility: cartridges load through a per-board mapper
 interface (page tables, a four-entry nametable map, a CPU-cycle-stamped write
 hook, a mapper IRQ ORed with the APU's, and PPU A12 edges reported to the
-board), with NROM, MMC1, UxROM, CNROM, MMC3, AxROM and the bounded MMC2 profile. The behaviour revision is 17: the corrected primary OAM address walk re-tests the copied X byte and applies the exact full-OAM2 carry, a five-bit secondary-OAM address counter and overflow latch freeze fetches on OAM2[0], a rendering-active `$2004` read during dots 321-340 returns that secondary-OAM byte, and a `$2001` rendering-enable change takes effect after the documented three-dot delay. Revision 16: the DMC reader stop one CPU clock before the reload boundary pre-arms the ordinary four-cycle PUT reload instead of cancelling it, and only a write whose own cycle is the abort's halt clock suppresses the two-or-three-clock aborted halt. Revision 15: the OAM DMA arbiter takes its source and destination slots from the global APU get/put phase, removing a locally started alternation and a tick-parity alignment that could shift a transfer by a half cycle. Revision 14 makes the DMC output unit clock continuous silent eight-bit cycles when the sample buffer is empty, so silence gates the DAC and not the bit counter, and a byte fetched by a DMC memory get is not visible to the immediately following output edge; a non-looping last byte then takes the same one-shot aborted halt as an explicit stop, fetches no phantom second byte and keeps the DMC IRQ, with the early-G ordering keeping the pinned Loop3 offsets 8/9 at 0. Revision 13 makes a DMC sample fetch use the split register decode, so a fetch ending `$15`-`$17` hits `$4015`-`$4017` while the CPU is parked in `$4000`-`$401F`. Reading `$4015` clears the frame IRQ without driving the external bus; `$4016`/`$4017` clock one controller and merge the fetched byte's D5-D7 into the open bus. Revision 12 adds the DMC reader stop two or three CPU clocks before the reload boundary, leaving one halted read with no sample fetch that a CPU write suppresses. Revision 11 makes DMC DMA during OAM DMA take an OAM get slot and cost two cycles in the interior (one or three at the end) instead of a full independent steal, while every OAM byte still transfers once and in order. Revision 10 adds a watched MMC2 pattern read that returns the selected byte before switching its CHR latch. Revision 9 retains accepted IRQs at the instruction poll; revision 8 captures rising edges on the derived PPU NMI line, and instruction-specific poll cycles decide when a captured request is serviced. A captured request survives later line deassertion. `$2002` samples bit 7 at M2 rise and the remaining status bits at M2 fall. Revision 7 clears OAMADDR during sprite tile loading
+board), with NROM, MMC1, UxROM, CNROM, MMC3, AxROM and the bounded MMC2 profile. The behaviour revision is 18: iNES 1 mapper 4 images keep their 8 KiB PRG RAM enabled and writable regardless of $A001. Revision 17: the corrected primary OAM address walk re-tests the copied X byte and applies the exact full-OAM2 carry, a five-bit secondary-OAM address counter and overflow latch freeze fetches on OAM2[0], a rendering-active `$2004` read during dots 321-340 returns that secondary-OAM byte, and a `$2001` rendering-enable change takes effect after the documented three-dot delay. Revision 16: the DMC reader stop one CPU clock before the reload boundary pre-arms the ordinary four-cycle PUT reload instead of cancelling it, and only a write whose own cycle is the abort's halt clock suppresses the two-or-three-clock aborted halt. Revision 15: the OAM DMA arbiter takes its source and destination slots from the global APU get/put phase, removing a locally started alternation and a tick-parity alignment that could shift a transfer by a half cycle. Revision 14 makes the DMC output unit clock continuous silent eight-bit cycles when the sample buffer is empty, so silence gates the DAC and not the bit counter, and a byte fetched by a DMC memory get is not visible to the immediately following output edge; a non-looping last byte then takes the same one-shot aborted halt as an explicit stop, fetches no phantom second byte and keeps the DMC IRQ, with the early-G ordering keeping the pinned Loop3 offsets 8/9 at 0. Revision 13 makes a DMC sample fetch use the split register decode, so a fetch ending `$15`-`$17` hits `$4015`-`$4017` while the CPU is parked in `$4000`-`$401F`. Reading `$4015` clears the frame IRQ without driving the external bus; `$4016`/`$4017` clock one controller and merge the fetched byte's D5-D7 into the open bus. Revision 12 adds the DMC reader stop two or three CPU clocks before the reload boundary, leaving one halted read with no sample fetch that a CPU write suppresses. Revision 11 makes DMC DMA during OAM DMA take an OAM get slot and cost two cycles in the interior (one or three at the end) instead of a full independent steal, while every OAM byte still transfers once and in order. Revision 10 adds a watched MMC2 pattern read that returns the selected byte before switching its CHR latch. Revision 9 retains accepted IRQs at the instruction poll; revision 8 captures rising edges on the derived PPU NMI line, and instruction-specific poll cycles decide when a captured request is serviced. A captured request survives later line deassertion. `$2002` samples bit 7 at M2 rise and the remaining status bits at M2 fall. Revision 7 clears OAMADDR during sprite tile loading
 (dots 257-320 while rendering) and sprite evaluation starts at OAMADDR, so the first sprite
 evaluated acts as sprite 0 wherever it sits in OAM; this changes the frames of programs that
 leave OAMADDR nonzero while rendering. Revision 6's PPUCTRL NMI edge
@@ -1403,7 +1403,7 @@ valid for the same format version, ROM and board, and it is byte-identical on
 every platform. The library does no file I/O and never allocates for a state;
 the host owns the buffer and decides where states live.
 
-The current state format is 7 and the behavior revision is 17. Format 7 adds
+The current state format is 7 and the behavior revision is 18. Format 7 adds
 the five-bit secondary-OAM address counter and its overflow latch, and the
 pending `$2001` mask with its three-dot effect countdown, so a save taken during
 sprite evaluation or a rendering-enable transition resumes the same counter,
@@ -1640,7 +1640,7 @@ at `build/ci/runner/nesturbator-run`. The public header is
 ## The runner
 
 `nesturbator-run` runs the core without a window and accepts mapper 0, 1, 2, 3, 4 or 7 images,
-or only the bounded NES 2.0 mapper 9/submapper 0 profile, with `--rom FILE`.
+or the bounded mapper 9/submapper 0 profile, with `--rom FILE`.
 The loader validates the entire image before allocating
 cartridge state. It rejects unsupported mapper, console, region, RAM and ROM
 geometries, truncation, trailing bytes, and images larger than 64 MiB; the
@@ -1740,7 +1740,7 @@ nesturbator-run --version
   (UxROM, submappers 0 to 2), or 16 or 32 KiB PRG with 8, 16 or 32 KiB CHR ROM
   for mapper 3 (CNROM, submappers 0 to 2), or 32 to 256 KiB PRG in 32 KiB banks
   with 8 KiB declared CHR RAM for mapper 7 (AxROM, submappers 0 to 2), or the
-  mapper 1, mapper 4 and mapper 9 shapes below; mapper 9 requires NES 2.0 submapper 0, exactly 128 KiB PRG and CHR ROM, and no trainer or RAM. Optional trainers for other boards are included in the validated
+  mapper 1, mapper 4 and mapper 9 shapes below; mapper 9 accepts iNES 1 or NES 2.0 submapper 0, exactly 128 KiB PRG and CHR ROM, and no trainer or RAM. Optional trainers for other boards are included in the validated
   file length. UxROM writes to `$8000-$FFFF` select the bank at `$8000`; the
   last bank stays at `$C000`. Submappers 0 and 2 AND the written value with
   the ROM byte under the write (submapper 0 is the project default), and
@@ -1767,7 +1767,7 @@ nesturbator-run --version
   follow from the header sizes (hardware: NESdev Wiki "MMC1" and "SxROM").
   `nesturbator_reset` keeps the MMC1 registers and the battery RAM, because
   the cartridge sees no reset line.
-Supported NTSC MMC2: mapper 9, NES 2.0 submapper 0 only; exactly 128 KiB PRG and CHR ROM; no trainer, RAM or four-screen.
+Supported NTSC MMC2: mapper 9, iNES 1 or NES 2.0 submapper 0; exactly 128 KiB PRG and CHR ROM; no trainer, RAM or four-screen.
 
 - Mapper 9 (MMC2) uses one switchable 8 KiB PRG bank and three fixed final banks, four 4 KiB CHR selectors, and switchable horizontal/vertical mirroring. PPU reads in the selected FD/FE trigger rows return the old-bank byte before updating that half's latch. The initial FE latch and header-derived mirroring are deterministic project policy. The adopted full-row latch behavior is supported by a secondary reference; it is not silicon validation or a broad mapper/title claim.
 
@@ -1784,7 +1784,10 @@ Supported NTSC MMC3: mapper 4, submappers 0/4; MMC6=no; four-screen=no.
   writes it, `$A000` picks the mirroring (bit 0 clear is vertical), and
   `$A001` enables (bit 7) and write-protects (bit 6) the RAM at
   `$6000-$7FFF`, which reads as open bus when disabled. At power-on the RAM
-  is enabled and writable. Banks wrap modulo the file size, so 16 KiB of PRG
+  is enabled and writable. For an iNES 1 mapper 4 image the 8 KiB PRG RAM at
+  `$6000-$7FFF` stays enabled and writable and `$A001` bits 7 and 6 are
+  ignored, while a NES 2.0 MMC3 image keeps the enable and write-protect
+  gating. Banks wrap modulo the file size, so 16 KiB of PRG
   repeats. `nesturbator_reset` keeps the registers and the battery RAM
   (hardware: NESdev Wiki "MMC3").
 - `--hash-frame N` prints a line after frame N has run. N must be between 1
@@ -1992,6 +1995,10 @@ soft reset, which keeps RAM and cartridge RAM; it does not unload or reload the
 game. With no content it changes nothing. `libretro.host` compares the frames
 after a reset with those of a direct-API instance given the same frames, reset
 and frames.
+
+Game Genie 6- and 8-letter codes are accepted through the libretro cheat
+callbacks, with up to 16 active codes and unsupported codes refused with a
+warning.
 
 The native frame call returns `NESTURBATOR_STOP_JAM` with its instance latched;
 its output buffers are unspecified on that stop. In a loaded libretro session,
@@ -2526,7 +2533,7 @@ The current source binding preserves the historical AccuracyCoin identity
 d4802809ff41 as explicitly dirty and checks its pinned historical input map
 separately from current checker bytes. The reconstructed map does not
 independently authenticate that dirty tree, and neither identity proves
-hardware behavior. The current profile is ABI 1, behavior revision 17, state
+hardware behavior. The current profile is ABI 1, behavior revision 18, state
 format 7 and ordinary-loader NTSC only. Local acceptance, the actual
 AccuracyCoin campaign and package publication remain pending; no release is
 claimed by this maintenance change.

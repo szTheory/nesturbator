@@ -101,7 +101,7 @@ static int board_profile_ok(uint16_t mapper, uint8_t submapper, size_t prg_size,
         return chr_is_ram && submapper <= 2u && prg_size >= 32768u && prg_size <= 262144u &&
                prg_size % 32768u == 0u;
     case 9u:
-        /* This port admits only NES 2-format mapper 9/submapper 0, with 128 KiB
+        /* This port admits iNES 1 or NES 2-format mapper 9/submapper 0, with 128 KiB
            each of PRG and CHR ROM; all RAM forms are refused above. */
         return submapper == 0u && !chr_is_ram && prg_size == 131072u && chr_size == 131072u;
     case 1u: {
@@ -221,7 +221,7 @@ static int validate_image(const uint8_t *image, size_t size, struct cartridge_la
         }
     }
     layout->battery = (image[6] & 2u) != 0u;
-    if (mapper == 9u && (!nes2 || layout->trainer_size != 0u))
+    if (mapper == 9u && layout->trainer_size != 0u)
         return 0;
     if (!board_profile_ok(mapper, submapper, layout->prg_size, layout->chr_size, layout->chr_is_ram,
                           layout->ram_work, layout->ram_nv, layout->chr_nv, layout->battery))
@@ -246,6 +246,8 @@ void nesturbator_unload_cartridge(nesturbator *inst)
         inst->allocator.free(inst->allocator.user, inst->cart.bytes, inst->cart.size);
     }
     memset(&inst->cart, 0, sizeof inst->cart);
+    /* The cheat table belongs to the cartridge it was written for. */
+    inst->cheat_count = 0u;
     nesturbator__power_on_no_cartridge(inst);
 }
 
@@ -397,5 +399,9 @@ nesturbator_status nesturbator_load_cartridge(nesturbator *inst, const void *dat
        time. */
     inst->cpu.pc = (uint16_t)(nesturbator__map_cpu_read(inst, 0xfffcu) |
                               ((uint16_t)nesturbator__map_cpu_read(inst, 0xfffdu) << 8));
+    /* The previous image's read-time substitutions no longer apply. A refused
+       load returns above this point, so it keeps both the active cartridge and
+       its cheat table. */
+    inst->cheat_count = 0u;
     return NESTURBATOR_OK;
 }

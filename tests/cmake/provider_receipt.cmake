@@ -5326,7 +5326,7 @@ function(pr_receipt_controls work)
     "profile|inputs.profile_sha256|\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"|profile-mismatch"
     "scenario_guide|inputs.guide_sha256|\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"|scenario-mismatch"
     "scenario_rom|inputs.rom_sha256|\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"|scenario-mismatch"
-    "metadata|compatibility.behaviour_revision|18|metadata-mismatch"
+    "metadata|compatibility.behaviour_revision|19|metadata-mismatch"
     "bad_digest|archives.0.sha256|\"bad\"|bad-digest"
     "checksum_disagreement|archives.0.sha256|\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"|checksum-disagreement"
     "attestation_missing|archives.0.attestation|null|attestation-missing"

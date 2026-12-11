@@ -96,11 +96,23 @@ static void mmc3_rebuild(struct nesturbator *nes)
        disabled and bit 6 set means protected. A disabled RAM is NULL pages in
        both directions (open bus reads, dropped writes) and a protected RAM is
        NULL write pages only, so the bus needs no branch (NESdev Wiki "MMC3",
-       "PRG RAM protect"). Bits 5-0 are not read. */
-    nesturbator__map_prg_ram_8k(nes, (m->reg.mmc3.a001_x & 0x80u) == 0u ? nes->cart.prg_ram : NULL);
-    if ((m->reg.mmc3.a001_x & 0x40u) != 0u) {
-        for (uint32_t i = 8u; i < 16u; ++i)
-            map->cpu_w[i] = NULL;
+       "PRG RAM protect"). Bits 5-0 are not read.
+
+       iNES 1 cannot name MMC6, the board on StarTropics, whose $A001 enables
+       are the high nibble: $F0 enables both 512-byte banks (NESdev Wiki
+       "MMC6"). Applying the MMC3 gate to that byte write-protects the 8 KiB
+       window, so an iNES 1 mapper 4 image keeps its PRG RAM enabled and
+       writable regardless of the written value. The workaround is deliberately
+       independent of the value; NES 2-format MMC3 keeps the exact gating above. */
+    if ((nes->cart.bytes[7] & 0x0cu) != 0x08u) {
+        nesturbator__map_prg_ram_8k(nes, nes->cart.prg_ram);
+    } else {
+        nesturbator__map_prg_ram_8k(nes,
+                                    (m->reg.mmc3.a001_x & 0x80u) == 0u ? nes->cart.prg_ram : NULL);
+        if ((m->reg.mmc3.a001_x & 0x40u) != 0u) {
+            for (uint32_t i = 8u; i < 16u; ++i)
+                map->cpu_w[i] = NULL;
+        }
     }
 }
 
