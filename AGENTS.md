@@ -78,8 +78,10 @@ A NES emulator core in C. This repository ships three things: a C library, a
 headless command-line runner, and a libretro adapter. RetroArch or another host
 provides the window.
 
-Project state lives in `.planning/` (PROJECT.md, REQUIREMENTS.md, ROADMAP.md,
-STATE.md). Reference material with sources is indexed in
+Project state lives in `.planning/`, a private git submodule
+(`szTheory/nesturbator-planning`). Initialize it with
+`scripts/setup-planning.sh` (maintainer access only); CI checks out the public
+repository without it. Reference material with sources is indexed in
 `.planning/preparation/README.md`; open the file it points to before designing
 or building a subsystem.
 
@@ -139,6 +141,24 @@ or building a subsystem.
    is Immediate/committed; future direction remains proposed. At closeout,
    archive the agreed direction with the milestone. Do not run another
    lifecycle command to perform this upkeep.
+
+## Private planning store
+
+`.planning/` is a private submodule. The public repository tracks only the
+submodule pointer and `.gitmodules`.
+
+- Planning changes are committed by `scripts/planning-sync.sh` from the
+  `pre-commit` and `pre-push` hooks; do not hand-commit `.planning` paths.
+  GSD runs with `commit_docs: false`.
+- The pre-push hook pushes the private planning repository before the public
+  push.
+- CI never initializes the submodule. Code, tests and the release path must not
+  read `.planning`; deliberately public release evidence lives under `docs/`.
+- Owner-specific notes about the local ROM or library inventory, personal
+  paths, logs or this machine go in the ignored `/.local/` directory or outside
+  the repository, never in a tracked file.
+- The public history still contains planning content from before the submodule
+  migration. Removing it from history is a separate, explicit rewrite decision.
 
 ## Style
 

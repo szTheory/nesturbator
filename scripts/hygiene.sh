@@ -45,6 +45,12 @@ leaks() { grep -I -E -e "$1" | grep -v -E -e "$2" | grep -q .; }
 # True if $1 is the first field of a line in the test-ROM manifest.
 in_manifest() { [ -f "$MANIFEST" ] && awk -v p="$1" '$1 == p { f = 1 } END { exit !f }' "$MANIFEST"; }
 
+# A submodule is a gitlink, not a readable file. Its contents live in the
+# private planning repository and are not part of this public scan.
+is_submodule() {
+  git ls-files -s -- "$1" 2>/dev/null | awk '$1 == "160000" { found = 1 } END { exit !found }'
+}
+
 # A historical snapshot is judged by the manifest that shipped with it. A
 # fixture can be retired or relocated later without making its earlier,
 # documented commit invalid.
@@ -54,6 +60,7 @@ in_manifest_at() { git show "$1:$MANIFEST" 2>/dev/null | awk -v p="$2" '$1 == p 
 # content cannot be read is a finding, so the scan fails closed.
 check_file() {
   [ "$1" = "$SELF" ] && return 0
+  is_submodule "$1" && return 0
   if ! $2 "$1" >/dev/null 2>&1; then
     found 'cannot read file' "$1"
     return 0
@@ -179,6 +186,8 @@ case $mode in
       for b in $(git diff-tree -r --root --no-commit-id --numstat "$c" |
         awk -F '\t' '$1 == "-" && $2 == "-" { print $3 }'); do
         [ "$b" = "$SELF" ] && continue
+        # A submodule entry is a commit, not a file; skip it.
+        if [ "$(git cat-file -t "$c:$b" 2>/dev/null)" = commit ]; then continue; fi
         if git cat-file -e "$c:$b" 2>/dev/null; then
           in_manifest_at "$c" "$b" || found 'binary file not in manifest' "$b (in history)"
         fi
