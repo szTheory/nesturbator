@@ -138,3 +138,38 @@ head is green.
 
 No commercial ROM bytes, saves, captures, output hashes or personal paths are
 included in this record.
+
+## Hosted candidate identity
+
+| Item | Value |
+|---|---|
+| Pull request | #99 `feat(compat): fix StarTropics RAM, accept Punch-Out!!, and add Game Genie cheats` |
+| Candidate head / tree | `b7809c00f2471aad47de6c9c83f78651be5c5928` / `091615ab2732216d30e8efbc770d61ef14cf0d3e` |
+| Base | `f5a527a2698a952bccd279f1cde3244b845ce5ff` |
+| Tested merge | `851ece19c8bb1fee718f51794e6154b14d470469` (`refs/pull/99/merge`) |
+| Candidate CI | run `48692216615`, attempt 1, event `pull_request`, success, 17/17 required jobs |
+| PR title | run `48692216713`, attempt 1, success |
+| Perf gate | nesteroids +0.68%, runner +0.74%, M4_P256K_C256K +0.76%; all under +1% |
+| Nightly (non-required) | run `48692216624`, attempt 1, success |
+| Run wall | 6,315 s; over the 1,800 s ceiling only from a 72-95 minute macOS runner queue; observed, not restarted |
+
+The local candidate `eb5df66` (tree `ffc3b048`) is the production source of the
+publication tree `091615ab`; the only difference is the eight `.planning`
+evidence and bookkeeping files added by commits `7904a62` and `3f6210e`. The
+hosted run re-ran the archive and install-line checks on that publication tree.
+
+The exact job timings, the queue-induced ceiling breach and the perf detail are
+in `34-HOSTED.md`; the same run's timings are appended to `34-CI-TIMINGS.md`.
+
+## Hosted release identity
+
+| Item | Value |
+|---|---|
+| Implementation main | `c65bbb73c315aa0da68420fd2baa0e4bc232ff3b` (PR #99 squash merge), resulting-main CI `48706487889` success |
+| Release PR | #100 `chore(main): release 0.1.23`, head `1ddbdd4`, tested merge `ff77318`, merge commit `6d7ed21`, required CI `48706726683` success |
+| Release-source run | `48727866130`, attempt 3, head `6d7ed21`, success (17/17 required jobs) |
+| Published release | `v0.1.23`, 2026-12-11T11:28:51Z, immutable, 20 assets |
+| Compatibility | ABI 1, behaviour revision 18, state format 7 |
+
+The published release's assets and provider receipt bind this exact candidate,
+main and release identity; the digests are recorded in `34-RELEASE.md`.

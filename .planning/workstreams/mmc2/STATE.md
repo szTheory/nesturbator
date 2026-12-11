@@ -4,17 +4,17 @@ milestone: v15
 milestone_name: Compatibility blockers and test productivity
 current_phase: 34
 current_phase_name: Compatibility blockers and test productivity
-status: planning
-stopped_at: Completed 34-07-PLAN.md
-last_updated: "2026-12-11T01:28:21.438Z"
-last_activity: 2026-12-10
-last_activity_desc: Eight plans created across waves 1-7; final targeted revision pass applied
-state_head: 7904a6279a5437a65534a2dde0bfe59b05b537af
+status: ready_for_verification
+stopped_at: Completed 34-08-PLAN.md; v0.1.23 published and verified
+last_updated: "2026-12-11T11:34:21.798Z"
+last_activity: 2026-12-11
+last_activity_desc: v0.1.23 published immutable with 20 verified assets; Phase 34 is 8/8 plans complete
+state_head: 16bda6823836d8e17805da8b683d9773faec7ca3
 progress:
   total_phases: 1
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 8
-  completed_plans: 7
+  completed_plans: 8
 ---
 
 # Project State
@@ -30,12 +30,12 @@ See the [shared project](../../PROJECT.md), [roadmap](ROADMAP.md) and [product r
 
 ## Current Position
 
-Phase: 34 (Compatibility blockers and test productivity) — READY TO EXECUTE
-Plan: 7 of 8
-Status: Planned
-Last activity: 2026-12-10 — Eight plans created across waves 1-7; final targeted revision pass applied
+Phase: 34 (Compatibility blockers and test productivity) — COMPLETE, released v0.1.23
+Plan: 8 of 8 — both tasks complete
+Status: Ready for verification
+Last activity: 2026-12-11 — Hosted candidate and resulting-main CI green; release-source attempt 1 timed out on a slow Intel runner, attempt 2 passed all CI but `publish` hit a GitHub transparency-log 500, and the authorized targeted `publish` retry (attempt 3) published immutable v0.1.23 with 20 verified assets
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -55,6 +55,7 @@ The deferred self-proving performance gate is not part of this scope.
 | Phase 34 P05 | 21 min | 1 tasks | 10 files |
 | Phase 34 P06 | 12 min | 2 tasks | 6 files |
 | Phase 34 P07 | 31 min | 1 tasks | 13 files |
+| Phase 34 P08 | 25 min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -93,6 +94,7 @@ The deferred self-proving performance gate is not part of this scope.
 - [Phase 34]: timing_change: none; the local critical path is the required retroarch-session coverage and no same-source safe saving exists
 - [Phase 34]: The macOS-only abi.undefined_symbols failure is the documented Apple stack-protector limitation; abi.float_scan passes and hosted Linux remains the authority
 - [Phase 34]: Two Rule 1 fixes: the oversized cheat-size test now uses an in-bounds buffer, and earlier phase sources were formatted with clang-format 18 with NES 2-format comments
+- [Phase 34]: v0.1.23 published immutable from 6d7ed21 on release-source attempt 3: 18 archives, SHA256SUMS and the provider receipt all match workflow-derived digests; ABI 1, revision 18, state format 7
 
 ### Pending Todos
 
@@ -119,14 +121,19 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-11T01:28:21.420Z
-Stopped at: Completed 34-07-PLAN.md
+Last session: 2026-12-11T11:34:21.779Z
+Stopped at: Completed 34-08-PLAN.md; v0.1.23 published and verified
 Resume file: None
 
-Working checkout: `gsd/phase-34-compatibility-blockers-and-test-productivity` at the plan commit. Phase 34 plans are `34-01` through `34-08`; wave 1 runs `34-01` and `34-04` in parallel.
+Working checkout: `gsd/phase-34-compatibility-blockers-and-test-productivity` at `16bda68`. Phase 34 plans are `34-01` through `34-08`; all eight are complete and `v0.1.23` is published. The phase branch is not on `main` (PR #99 was squash-merged), so the phase evidence lands on `main` through a docs-only PR.
 
-Next command: `$gsd-execute-phase 34` to run the full phase work its readiness gates permit. You can clear context first; the plans are in `phases/34-compatibility-blockers-and-test-productivity/`.
+Next command: `$gsd-verify-work 34` to validate the phase against the published release and the recorded evidence. You can clear context first; the evidence is in `phases/34-compatibility-blockers-and-test-productivity/34-RELEASE.md` and `34-HOSTED.md`.
 
 ## Operator Next Steps
 
-- Run `$gsd-execute-phase 34`; verification and the release path follow.
+- Run `$gsd-verify-work 34`, then `$gsd-complete-milestone` to close v15. Recommendation: verify first, then close the milestone; the release itself is published and immutable.
+- Land the Phase 34 evidence on `main` through a docs-only PR if it has not merged yet; no source change is needed because PR #99 already squash-merged the implementation.
+
+### Blockers
+
+- None. The release-source transparency-log `500` was resolved by the authorized targeted `publish` retry, which published `v0.1.23` on attempt 3 with all 20 assets verified.

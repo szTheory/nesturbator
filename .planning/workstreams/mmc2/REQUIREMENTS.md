@@ -58,9 +58,9 @@ Requirements for the committed v15 scope. Each maps to Phase 34.
 
 ### Qualification, documentation and CI
 
-- [ ] **QUAL-04**: The exact reviewed candidate passes the source-bound `cmake --workflow --preset ci` workflow and package checks within the 30-minute ceiling and stricter configured caps; the new cartridge, cheat and rendering tests pass; required hosted candidate, resulting-main and release checks bind to the reviewed identities before the normal release path proceeds.
+- [x] **QUAL-04**: The exact reviewed candidate passes the source-bound `cmake --workflow --preset ci` workflow and package checks within the 30-minute ceiling and stricter configured caps; the new cartridge, cheat and rendering tests pass; required hosted candidate, resulting-main and release checks bind to the reviewed identities before the normal release path proceeds.
 - [x] **DOC-04**: README, public-header comments and the libretro `.info` claims match the resulting support boundary (MMC6, legacy iNES MMC2, Game Genie, NTSC-only region).
-- [ ] **TUNE-14**: Required local and hosted CI job/step timings are measured and the critical path recorded. A timing change lands only with before/after evidence that preserves every required job, test, acceptance gate and configured cap.
+- [x] **TUNE-14**: Required local and hosted CI job/step timings are measured and the critical path recorded. A timing change lands only with before/after evidence that preserves every required job, test, acceptance gate and configured cap.
 
 ## Future Requirements
 
@@ -95,9 +95,9 @@ Which phases cover which requirements. Phase 34 is the single v15 phase.
 | CHEAT-02 | Phase 34 | Complete |
 | RENDER-01 | Phase 34 | Complete |
 | RENDER-02 | Phase 34 | Complete |
-| QUAL-04 | Phase 34 | Pending |
+| QUAL-04 | Phase 34 | Complete |
 | DOC-04 | Phase 34 | Complete |
-| TUNE-14 | Phase 34 | Pending |
+| TUNE-14 | Phase 34 | Complete |
 
 **Coverage:**
 - v1 requirements: 11 total
