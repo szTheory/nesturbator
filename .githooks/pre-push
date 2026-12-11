@@ -1,7 +1,11 @@
 #!/bin/sh
-# Scans every local-branch commit that no remote has yet, so the first push
-# covers the whole history and later pushes cover only what is new.
+# Catch planning-only changes, push the private planning repository, then run
+# the public hygiene and formatting scans on the outgoing refs.
 set -eu
 root=$(git rev-parse --show-toplevel)
+"$root/scripts/planning-sync.sh" --commit
+if [ -e "$root/.planning/.git" ]; then
+  git -C "$root/.planning" push origin HEAD:main
+fi
 "$root/scripts/hygiene.sh" --history --branches --not --remotes
 exec python3 "$root/scripts/check_push_format.py"
