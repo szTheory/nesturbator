@@ -5,6 +5,9 @@ set(release_push_guard
 set(perf_guard
   "(${release_push_guard}) && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.control))")
 set(required_guard "always() && (${release_push_guard})")
+set(docs_guard "needs.changes.outputs.docs_only != 'true'")
+set(gated_guard "(${docs_guard}) && (${release_push_guard})")
+set(gated_perf_guard "(${docs_guard}) && ${perf_guard}")
 set(nightly_pr_guard
   "github.event_name != 'pull_request' || github.event.pull_request.user.login != 'nesturbator-release[bot]' || !startsWith(github.event.pull_request.title, 'chore(main): release ')")
 
@@ -128,11 +131,13 @@ function(check_policy ci_source release_source nightly_source out_errors)
   foreach(job IN LISTS ci_jobs)
     job_if("${ci_job_${job}}" expression)
     if(job STREQUAL "perf")
-      set(expected "${perf_guard}")
+      set(expected "${gated_perf_guard}")
     elseif(job STREQUAL "ci-required")
       set(expected "${required_guard}")
-    else()
+    elseif(job STREQUAL "hygiene" OR job STREQUAL "changes")
       set(expected "${release_push_guard}")
+    else()
+      set(expected "${gated_guard}")
     endif()
     if(NOT expression STREQUAL expected)
       string(APPEND errors "ci-job-guard: ${job} must own the canonical direct-release-push guard (got '${expression}')\n")
@@ -154,8 +159,8 @@ function(check_policy ci_source release_source nightly_source out_errors)
       "path: build/\${{ matrix.preset }}/packages/*.zip"
       "name: hashes-\${{ matrix.os }}-\${{ matrix.arch }}"
       "path: build/\${{ matrix.preset }}/tests/hashes.txt"
-      "needs: [hygiene, vector-inventory, session-controls, build, asan, nofp, hash-equality, retroarch-e2e, perf]"
-      "run: echo \"\$NEEDS\" | jq -e --arg event \"\$EVENT\" 'to_entries | all(.value.result == \"success\" or (.key == \"perf\" and .value.result == \"skipped\" and \$event != \"pull_request\"))'")
+      "needs: [changes, hygiene, vector-inventory, session-controls, build, asan, nofp, hash-equality, retroarch-e2e, perf]"
+      "run: echo \"\$NEEDS\" | jq -e --arg event \"\$EVENT\" --arg docs \"\$DOCS_ONLY\" 'to_entries | all(.value.result == \"success\" or (.key == \"perf\" and .value.result == \"skipped\" and \$event != \"pull_request\") or (\$docs == \"true\" and .value.result == \"skipped\"))'")
     require_fragment("${ci}" "${fragment}" "ci-required-and-artifacts" missing)
     string(APPEND errors "${missing}")
   endforeach()
@@ -449,26 +454,18 @@ function(run_selftest ci_source release_source nightly_source)
   foreach(job IN LISTS ci_jobs)
     job_if("${ci_job_${job}}" expression)
     if(job STREQUAL "perf")
-      set(component_guard "${expression}")
+      set(expected "${gated_perf_guard}")
     elseif(job STREQUAL "ci-required")
-      set(component_guard "${expression}")
-      if(NOT component_guard STREQUAL required_guard)
-        message(FATAL_ERROR "ci_release_push_policy self-test: ci-required guard is not the pinned expression")
-      endif()
-      set(component_guard "${release_push_guard}")
+      set(expected "${required_guard}")
+    elseif(job STREQUAL "hygiene" OR job STREQUAL "changes")
+      set(expected "${release_push_guard}")
     else()
-      set(component_guard "${expression}")
+      set(expected "${gated_guard}")
     endif()
-    if(job STREQUAL "perf" AND NOT expression STREQUAL perf_guard)
-      message(FATAL_ERROR "ci_release_push_policy self-test: perf guard is not the pinned expression")
+    if(NOT expression STREQUAL expected)
+      message(FATAL_ERROR "ci_release_push_policy self-test: ${job} guard is not the pinned expression")
     endif()
-    if(job STREQUAL "perf")
-      set(component_guard "${release_push_guard}")
-    endif()
-    if(NOT component_guard STREQUAL release_push_guard)
-      message(FATAL_ERROR "ci_release_push_policy self-test: ${job} has no supported release-push predicate")
-    endif()
-    set("component_${job}" "${component_guard}")
+    set("component_${job}" "${release_push_guard}")
   endforeach()
 
   set(event_cases
@@ -569,8 +566,8 @@ function(run_selftest ci_source release_source nightly_source)
   expect_rejected("required always removal" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-job-guard: ci-required")
   set(mutated_ci "${ci_source}")
   string(REPLACE
-    [=[all(.value.result == "success" or (.key == "perf" and .value.result == "skipped" and $event != "pull_request"))]=]
-    [=[all(.value.result == "success" or (.key == "build" and .value.result == "skipped") or (.key == "perf" and .value.result == "skipped" and $event != "pull_request"))]=]
+    [=[all(.value.result == "success" or (.key == "perf" and .value.result == "skipped" and $event != "pull_request") or ($docs == "true" and .value.result == "skipped"))]=]
+    [=[all(.value.result == "success" or (.key == "build" and .value.result == "skipped") or (.key == "perf" and .value.result == "skipped" and $event != "pull_request") or ($docs == "true" and .value.result == "skipped"))]=]
     mutated_ci "${mutated_ci}")
   expect_rejected("skipped build accepted" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-required-and-artifacts")
   set(mutated_ci "${ci_source}")

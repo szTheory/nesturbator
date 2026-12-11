@@ -20,7 +20,10 @@ on:
   workflow_call:
 
 # No trigger-level path filter: a workflow skipped by paths leaves the
-# required check pending and blocks merging.
+# required check pending and blocks merging. The `changes` job classifies the
+# diff instead: `hygiene` and `ci-required` always run, while the heavy jobs
+# skip only on a docs-only pull request and still report their skip to the
+# rollup.
 
 permissions:
   contents: read
@@ -35,6 +38,47 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A docs-only pull request runs only the cheap lanes. The classifier reads the
+  # PR diff, so any non-docs path still runs every heavy job. Non-PR events keep
+  # docs_only=false, so pushes and release calls always run the full suite.
+  changes:
+    if: >-
+      github.event_name != 'push' ||
+      github.ref != 'refs/heads/main' ||
+      github.workflow != 'CI' ||
+      !startsWith(github.event.head_commit.message, 'chore(main): release ')
+    runs-on: ubuntu-24.04
+    # 5-minute floor for a network-bound job, ENGINEERING section 5; twice the slowest of 34 sampled successful runs (58 s in run 38288411183) is 2 minutes.
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify the diff
+        id: classify
+        shell: bash
+        run: |
+          docs_only=false
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            changed=$(git diff --name-only --diff-filter=ACDMRT \
+              "${{ github.event.pull_request.base.sha }}" HEAD)
+            if [ -n "$changed" ]; then
+              docs_only=true
+              while IFS= read -r path; do
+                case "$path" in
+                  .planning/*|docs/*|CHANGELOG.md) ;;
+                  *) docs_only=false; break ;;
+                esac
+              done <<< "$changed"
+            fi
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
   # Each direct CI job has its own guard so GitHub avoids allocating runners
   # for the redundant generated-release push. A reusable call inherits the
   # caller's workflow name (Release), so it still validates and uploads the
@@ -57,11 +101,12 @@ jobs:
 
   build:
     if: >-
-      github.event_name != 'push' ||
+      (needs.changes.outputs.docs_only != 'true') &&
+      (github.event_name != 'push' ||
       github.ref != 'refs/heads/main' ||
       github.workflow != 'CI' ||
-      !startsWith(github.event.head_commit.message, 'chore(main): release ')
-    needs: vector-inventory
+      !startsWith(github.event.head_commit.message, 'chore(main): release '))
+    needs: [changes, vector-inventory]
     runs-on: ${{ matrix.runner }}
     # Fixed last-40-run audit (38346573845..38645462773): 1,151 s on macos-15-intel in run 38645462773
     # was the slowest of 22 successful Intel samples; 2,302 s rounds up to 39 minutes, ENGINEERING section 5.
@@ -163,10 +208,12 @@ jobs:
   # this invocation. Each build still checks its own ordinary opcode inventory.
   vector-inventory:
     if: >-
-      github.event_name != 'push' ||
+      (needs.changes.outputs.docs_only != 'true') &&
+      (github.event_name != 'push' ||
       github.ref != 'refs/heads/main' ||
       github.workflow != 'CI' ||
-      !startsWith(github.event.head_commit.message, 'chore(main): release ')
+      !startsWith(github.event.head_commit.message, 'chore(main): release '))
+    needs: changes
     runs-on: ubuntu-24.04
     # 5-minute network floor; configure was part of the 1,151 s successful build in run 38645462773.
     timeout-minutes: 5
@@ -184,10 +231,12 @@ jobs:
 
   session-controls:
     if: >-
-      github.event_name != 'push' ||
+      (needs.changes.outputs.docs_only != 'true') &&
+      (github.event_name != 'push' ||
       github.ref != 'refs/heads/main' ||
       github.workflow != 'CI' ||
-      !startsWith(github.event.head_commit.message, 'chore(main): release ')
+      !startsWith(github.event.head_commit.message, 'chore(main): release '))
+    needs: changes
     runs-on: ${{ matrix.runner }}
     # The successful macOS Intel build in run 38645462773 took 1,151 s including
     # this serial matrix; retain its measured 39-minute envelope until remeasured.
@@ -212,10 +261,12 @@ jobs:
 
   asan:
     if: >-
-      github.event_name != 'push' ||
+      (needs.changes.outputs.docs_only != 'true') &&
+      (github.event_name != 'push' ||
       github.ref != 'refs/heads/main' ||
       github.workflow != 'CI' ||
-      !startsWith(github.event.head_commit.message, 'chore(main): release ')
+      !startsWith(github.event.head_commit.message, 'chore(main): release '))
+    needs: changes
     runs-on: ubuntu-24.04
     # NESTURBATOR_SHORT_RUNS (preset asan) drops or shortens the long hash tests that made this job
     # about 15 minutes; their hashes are checked at full length by the build jobs and hash-equality.
@@ -250,10 +301,12 @@ jobs:
 
   nofp:
     if: >-
-      github.event_name != 'push' ||
+      (needs.changes.outputs.docs_only != 'true') &&
+      (github.event_name != 'push' ||
       github.ref != 'refs/heads/main' ||
       github.workflow != 'CI' ||
-      !startsWith(github.event.head_commit.message, 'chore(main): release ')
+      !startsWith(github.event.head_commit.message, 'chore(main): release '))
+    needs: changes
     runs-on: ${{ matrix.runner }}
     # Twice the slowest of the sampled successful runs (35 per runner): 43 s on ubuntu-24.04 in run 38342366027,
     # rounded up to 2 minutes, ENGINEERING section 5.
@@ -277,11 +330,12 @@ jobs:
   # hashes.txt files must be byte-identical.
   hash-equality:
     if: >-
-      github.event_name != 'push' ||
+      (needs.changes.outputs.docs_only != 'true') &&
+      (github.event_name != 'push' ||
       github.ref != 'refs/heads/main' ||
       github.workflow != 'CI' ||
-      !startsWith(github.event.head_commit.message, 'chore(main): release ')
-    needs: build
+      !startsWith(github.event.head_commit.message, 'chore(main): release '))
+    needs: [changes, build]
     runs-on: ubuntu-24.04
     # 5-minute floor for a network-bound job, ENGINEERING section 5; twice the slowest of 28 sampled successful runs (9 s in run 38398904814) is 1 minutes.
     timeout-minutes: 5
@@ -300,10 +354,12 @@ jobs:
   # game. Its screenshot is retained for diagnosis and reproducibility.
   retroarch-e2e:
     if: >-
-      github.event_name != 'push' ||
+      (needs.changes.outputs.docs_only != 'true') &&
+      (github.event_name != 'push' ||
       github.ref != 'refs/heads/main' ||
       github.workflow != 'CI' ||
-      !startsWith(github.event.head_commit.message, 'chore(main): release ')
+      !startsWith(github.event.head_commit.message, 'chore(main): release '))
+    needs: changes
     runs-on: macos-15
     # Fixed last-40-run audit (38346573845..38645462773): maximum successful whole-job duration was 1,174 s
     # in run 38641853044 (versus 1,132 s in run 38645462773), rounded up to 40 minutes, ENGINEERING section 5.
@@ -458,12 +514,14 @@ jobs:
   # the zero-spread evidence for arming. To disarm, revert the arming commit.
   perf:
     if: >-
+      (needs.changes.outputs.docs_only != 'true') &&
       (github.event_name != 'push' ||
       github.ref != 'refs/heads/main' ||
       github.workflow != 'CI' ||
       !startsWith(github.event.head_commit.message, 'chore(main): release ')) &&
       (github.event_name == 'pull_request' ||
       (github.event_name == 'workflow_dispatch' && inputs.control))
+    needs: changes
     runs-on: ubuntu-24.04
     # Previous 10-minute cap: 13 successful samples, slowest 286 s in run 38398904814.
     # Run 40135763965 used 7m44s to install Valgrind and hit the cap while measuring; run 40131613734 measured in 2m32s. 15m leaves about 4m over that combined path.
@@ -575,11 +633,12 @@ jobs:
 
   # The required full-CI check. GitHub reports a skipped job as success and skips
   # a job whose dependency failed, so this runs always and requires every
-  # result to be success. The exception is perf, which runs only on pull
-  # requests and control dispatches: a push, or a release.yml workflow_call
-  # (whose event is the caller's push), accepts its skip. On a pull request a
-  # skipped perf fails. tests/cmake/ci_required_rollup.cmake runs this
-  # expression on synthetic needs.
+  # result to be success. Two exceptions: perf runs only on pull requests and
+  # control dispatches, so a push or a release.yml workflow_call (whose event is
+  # the caller's push) accepts its skip; and on a docs-only pull request every
+  # heavy job is allowed to skip. A skipped heavy job fails on a non-docs pull
+  # request. tests/cmake/ci_required_rollup.cmake runs this expression on
+  # synthetic needs.
   ci-required:
     name: CI required
     if: >-
@@ -588,7 +647,7 @@ jobs:
       github.ref != 'refs/heads/main' ||
       github.workflow != 'CI' ||
       !startsWith(github.event.head_commit.message, 'chore(main): release '))
-    needs: [hygiene, vector-inventory, session-controls, build, asan, nofp, hash-equality, retroarch-e2e, perf]
+    needs: [changes, hygiene, vector-inventory, session-controls, build, asan, nofp, hash-equality, retroarch-e2e, perf]
     runs-on: ubuntu-24.04
     # 5-minute floor for a network-bound job, ENGINEERING section 5; twice the slowest of 23 sampled successful runs (4 s in run 38359109704) is 1 minutes.
     timeout-minutes: 5
@@ -597,4 +656,5 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
-        run: echo "$NEEDS" | jq -e --arg event "$EVENT" 'to_entries | all(.value.result == "success" or (.key == "perf" and .value.result == "skipped" and $event != "pull_request"))'
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+        run: echo "$NEEDS" | jq -e --arg event "$EVENT" --arg docs "$DOCS_ONLY" 'to_entries | all(.value.result == "success" or (.key == "perf" and .value.result == "skipped" and $event != "pull_request") or ($docs == "true" and .value.result == "skipped"))'
