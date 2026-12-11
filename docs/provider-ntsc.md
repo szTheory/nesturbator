@@ -32,7 +32,7 @@ the source tag or component archive. The profile's `candidate-only`/`pending`
 fields record its prepublication qualification and remain unchanged in the
 package. The separate receipt is the publisher binding.
 
-The qualified compatibility values are ABI 1, behavior revision 17 and native
+The qualified compatibility values are ABI 1, behavior revision 18 and native
 state format 7. Those are separate fields. A state-format version does not
 identify the library's semantic version or its ABI.
 

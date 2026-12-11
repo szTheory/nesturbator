@@ -8,9 +8,11 @@
  * Without content the core shows its built-in test card; cartridge content is
  * copied into the instance before the frontend's buffer expires; nesturbator.h
  * lists the supported boards. */
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -50,6 +52,14 @@ static const uint32_t blank[NT_PIXELS] = {0};
 static bool completed_frame_valid;
 static int16_t mono[NT_AUDIO_CAPACITY];
 static int16_t stereo[NT_AUDIO_CAPACITY * 2u];
+
+/* Game Genie slots, one per frontend index. The frontend may set indices in
+   any order, so the compact table handed to the core is rebuilt in ascending
+   index order: the first matching index wins. A slot is host configuration
+   and never enters the native save state. */
+static nesturbator_cheat cheat_slot[NESTURBATOR_CHEAT_MAX];
+static uint8_t cheat_slot_valid[NESTURBATOR_CHEAT_MAX];
+static retro_log_printf_t log_cb;
 
 /* The presentation cache and its identity. JAM leaves the native frame buffers unspecified, so
    only this adapter-owned converted frame may be repeated, and it is shown only when it belongs
@@ -137,13 +147,22 @@ static bool scratch_state_crc(uint32_t *crc)
 }
 
 /* L7511: called before retro_init. Declaring no-game support (18, L1051)
-   makes the frontend call retro_load_game(NULL) (L1040-1051). */
+   makes the frontend call retro_load_game(NULL) (L1040-1051). The log
+   interface is queried once here and stored for refused cheat codes; a
+   frontend that provides none leaves log_cb NULL and the adapter stays
+   silent (L4030-4089). */
 void retro_set_environment(retro_environment_t cb)
 {
     bool no_game = true;
+    struct retro_log_callback log;
+
     env_cb = cb;
     if (cb != NULL) {
         (void)cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &no_game);
+        memset(&log, 0, sizeof log);
+        if (cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &log)) {
+            log_cb = log.log;
+        }
     }
 }
 
@@ -180,6 +199,10 @@ void retro_init(void)
     free_scratch();
     nesturbator_destroy(inst);
     inst = NULL;
+    /* A new instance has an empty table; stale slots from an earlier session
+       must not reappear through the next rebuild. */
+    memset(cheat_slot, 0, sizeof cheat_slot);
+    memset(cheat_slot_valid, 0, sizeof cheat_slot_valid);
     memset(&cfg, 0, sizeof cfg);
     cfg.size = (uint32_t)sizeof cfg;
     cfg.abi = NESTURBATOR_ABI_VERSION;
@@ -202,6 +225,9 @@ void retro_deinit(void)
     audio_batch_cb = NULL;
     input_poll_cb = NULL;
     input_state_cb = NULL;
+    log_cb = NULL;
+    memset(cheat_slot, 0, sizeof cheat_slot);
+    memset(cheat_slot_valid, 0, sizeof cheat_slot_valid);
     memset(palette, 0, sizeof palette);
     memset(video, 0, sizeof video);
     invalidate_presentation();
@@ -399,15 +425,147 @@ bool retro_unserialize(const void *data, size_t len)
     return true;
 }
 
+/* Game Genie text decoding. The adapter owns parsing; the core owns
+   substitution. The alphabet and bit shuffle are the documented Game Genie
+   encoding (NESdev "Game Genie" and nesgg.txt): letters map to nibbles, the
+   address is $8000 plus a shuffle of the code nibbles, the value comes from
+   n0/n1 and n5 or n7, and an eight-letter code adds a compare byte from
+   n5/n6/n7. */
+static const char GG_ALPHABET[] = "APZLGITYEOXUKSVN";
+
+/* Nibble for a letter, or -1. ASCII letters are uppercased first. */
+static int gg_nibble(char c)
+{
+    const char *p;
+
+    if (c >= 'a' && c <= 'z') {
+        c = (char)(c - 'a' + 'A');
+    }
+    p = strchr(GG_ALPHABET, c);
+    return p != NULL ? (int)(p - GG_ALPHABET) : -1;
+}
+
+static int gg_isspace(char c)
+{
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+}
+
+/* Decodes one 6- or 8-letter code into out. Surrounding ASCII whitespace is
+   trimmed and letters are case-insensitive. Returns 1 on success and 0 for
+   any other length or a character outside the alphabet. */
+static int gg_decode(const char *code, nesturbator_cheat *out)
+{
+    unsigned n[8];
+    const char *start;
+    const char *end;
+    size_t len;
+    size_t i;
+
+    if (code == NULL) {
+        return 0;
+    }
+    start = code;
+    while (gg_isspace(*start)) {
+        start++;
+    }
+    end = start + strlen(start);
+    while (end > start && gg_isspace(end[-1])) {
+        end--;
+    }
+    len = (size_t)(end - start);
+    if (len != 6u && len != 8u) {
+        return 0;
+    }
+    for (i = 0u; i < len; i++) {
+        int nibble = gg_nibble(start[i]);
+        if (nibble < 0) {
+            return 0;
+        }
+        n[i] = (unsigned)nibble;
+    }
+    memset(out, 0, sizeof *out);
+    out->size = (uint32_t)sizeof *out;
+    out->address =
+        (uint16_t)(0x8000u | ((n[3] & 7u) << 12) | ((n[5] & 7u) << 8) | ((n[4] & 8u) << 8) |
+                   ((n[2] & 7u) << 4) | ((n[1] & 8u) << 4) | (n[4] & 7u) | (n[3] & 8u));
+    out->value = (uint8_t)(((n[1] & 7u) << 4) | ((n[0] & 8u) << 4) | (n[0] & 7u) |
+                           ((len == 8u ? n[7] : n[5]) & 8u));
+    if (len == 8u) {
+        out->has_compare = 1u;
+        out->compare =
+            (uint8_t)(((n[7] & 7u) << 4) | ((n[6] & 8u) << 4) | (n[6] & 7u) | (n[5] & 8u));
+    }
+    return 1;
+}
+
+/* One WARN line per refusal, naming the frontend index (L4040-4089). */
+static void cheat_warn(unsigned index, const char *reason)
+{
+    if (log_cb != NULL) {
+        log_cb(RETRO_LOG_WARN, "nesturbator: cheat %u refused: %s\n", index, reason);
+    }
+}
+
+/* Hands the compact table to the core. Slots are scanned in ascending index
+   order, so a read matching two codes takes the lower index. */
+static void cheat_rebuild(void)
+{
+    nesturbator_cheat table[NESTURBATOR_CHEAT_MAX];
+    uint32_t count = 0u;
+    uint32_t i;
+
+    if (inst == NULL) {
+        return;
+    }
+    for (i = 0u; i < NESTURBATOR_CHEAT_MAX; i++) {
+        if (cheat_slot_valid[i] != 0u) {
+            table[count] = cheat_slot[i];
+            count++;
+        }
+    }
+    (void)nesturbator_set_rom_cheats(inst, count == 0u ? NULL : table, count);
+}
+
+/* Clears every slot without logging: the frontend asked for removal. */
+static void cheat_clear_all(void)
+{
+    memset(cheat_slot, 0, sizeof cheat_slot);
+    memset(cheat_slot_valid, 0, sizeof cheat_slot_valid);
+}
+
 void retro_cheat_reset(void)
 {
+    cheat_clear_all();
+    if (inst != NULL) {
+        (void)nesturbator_set_rom_cheats(inst, NULL, 0u);
+    }
 }
 
 void retro_cheat_set(unsigned index, bool enabled, const char *code)
 {
-    (void)index;
-    (void)enabled;
-    (void)code;
+    nesturbator_cheat decoded;
+
+    if (inst == NULL) {
+        cheat_warn(index, "no instance");
+        return;
+    }
+    if (index >= NESTURBATOR_CHEAT_MAX) {
+        cheat_warn(index, "index out of range");
+        return;
+    }
+    if (!enabled) {
+        memset(&cheat_slot[index], 0, sizeof cheat_slot[index]);
+        cheat_slot_valid[index] = 0u;
+        cheat_rebuild();
+        return;
+    }
+    if (!gg_decode(code, &decoded)) {
+        cheat_warn(index, "unsupported code");
+        return;
+    }
+    cheat_slot[index] = decoded;
+    cheat_slot_valid[index] = 1u;
+    cheat_rebuild();
 }
 
 /* L7761. A NULL game starts the test card; non-NULL content is loaded through
@@ -451,6 +609,9 @@ bool retro_load_game(const struct retro_game_info *game)
         save_data = NULL;
         save_size = 0u;
     }
+    /* The core clears its table on a successful load; the adapter's slots
+       belong to the previous image and go with it. */
+    cheat_clear_all();
     return true;
 }
 
@@ -471,6 +632,7 @@ void retro_unload_game(void)
     invalidate_presentation();
     free_scratch();
     nesturbator_unload_cartridge(inst);
+    cheat_clear_all();
 }
 
 /* L7812: 0 is NTSC. */

@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.25)
 
-# Phase 8 API baseline, refreshed for Phase 33: the public version and state-format macros
-# now identify behaviour revision 17 and save-state format 7. This is a temporary guard, not a
-# permanent repository freeze.
-set(PHASE8_DECLARATIONS_SHA256 "f691eb7ae105b7274c21ef43fe47bd6de77a2c0862151a08f354cc3c78b29382")
+# Phase 8 API baseline, refreshed for Phase 34: the public header adds the read-time cheat
+# table (NESTURBATOR_CHEAT_MAX, nesturbator_cheat, nesturbator_set_rom_cheats). This is a
+# temporary guard, not a permanent repository freeze.
+set(PHASE8_DECLARATIONS_SHA256 "57aeb58927d374f804397803df5ab78a6ece444c70288673ac5122b344e7e9df")
 
 function(normalize_api source out_hash)
   string(REGEX REPLACE "/\\*([^*]|\\*+[^*/])*\\*+/" "" text "${source}")

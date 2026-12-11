@@ -41,7 +41,6 @@ struct mmc2_allocator_counts {
 };
 
 enum invalid_profile {
-    INVALID_INES,
     INVALID_ARCHAIC,
     INVALID_SUBMAPPER,
     INVALID_SUBMAPPER_MAX,
@@ -141,9 +140,6 @@ static size_t build_invalid(enum invalid_profile which, const uint8_t *valid, si
         return 0u;
     memcpy(out, valid, valid_size);
     switch (which) {
-    case INVALID_INES:
-        out[7] &= 0xf3u;
-        break;
     case INVALID_ARCHAIC:
         out[7] = (uint8_t)((out[7] & 0xf3u) | 0x04u);
         break;
@@ -242,15 +238,15 @@ static void test_profile_refusals_are_transactional(void)
     static uint8_t image[MMC2_FIXTURE_CAP];
     static uint8_t invalid[MMC2_IMAGE_CAP];
     static const enum invalid_profile cases[] = {
-        INVALID_INES,          INVALID_ARCHAIC,        INVALID_SUBMAPPER,
-        INVALID_SUBMAPPER_MAX, INVALID_MAPPER_10,      INVALID_PRG_SMALL,
-        INVALID_CHR_SMALL,     INVALID_CHR_LARGE,      INVALID_PRG_EXPONENT,
-        INVALID_CHR_EXPONENT,  INVALID_PRG_RAM,        INVALID_PRG_NVRAM,
-        INVALID_CHR_RAM,       INVALID_CHR_NVRAM,      INVALID_CHR_ABSENT,
-        INVALID_CHR_RAM_BOARD, INVALID_TRAINER,        INVALID_BATTERY,
-        INVALID_FOUR_SCREEN,   INVALID_CONSOLE,        INVALID_RESERVED_TIMING,
-        INVALID_MISC_HEADER,   INVALID_MISC_HEADER_14, INVALID_MISC_HEADER_15,
-        INVALID_DENDY_REGION,  INVALID_SHORT_FILE,     INVALID_TRAILING_FILE,
+        INVALID_ARCHAIC,        INVALID_SUBMAPPER,       INVALID_SUBMAPPER_MAX,
+        INVALID_MAPPER_10,      INVALID_PRG_SMALL,       INVALID_CHR_SMALL,
+        INVALID_CHR_LARGE,      INVALID_PRG_EXPONENT,    INVALID_CHR_EXPONENT,
+        INVALID_PRG_RAM,        INVALID_PRG_NVRAM,       INVALID_CHR_RAM,
+        INVALID_CHR_NVRAM,      INVALID_CHR_ABSENT,      INVALID_CHR_RAM_BOARD,
+        INVALID_TRAINER,        INVALID_BATTERY,         INVALID_FOUR_SCREEN,
+        INVALID_CONSOLE,        INVALID_RESERVED_TIMING, INVALID_MISC_HEADER,
+        INVALID_MISC_HEADER_14, INVALID_MISC_HEADER_15,  INVALID_DENDY_REGION,
+        INVALID_SHORT_FILE,     INVALID_TRAILING_FILE,
     };
     struct mmc2_allocator_counts counts = {0u, 0u};
     const size_t size = mmc2_fixture_build(image, sizeof image, 1u);
@@ -1093,11 +1089,68 @@ done:
     nesturbator_destroy(identity_mismatch);
 }
 
+/* CART-03: the original Punch-Out!! shape is a legacy iNES 1 mapper 9 image. It loads and boots
+   under the unchanged narrow profile, reports mapper 9/submapper 0, and runs its board code. */
+static void test_legacy_ines_boots(void)
+{
+    static uint8_t image[MMC2_FIXTURE_CAP];
+    struct mmc2_allocator_counts counts = {0u, 0u};
+    const size_t size = mmc2_fixture_build_format(image, sizeof image, 1u, 0u);
+    nesturbator *inst = make_instance(&counts);
+    CHECK_EQ_U64(size, MMC2_FIXTURE_CAP);
+    CHECK(inst != NULL);
+    if (inst == NULL || size != MMC2_FIXTURE_CAP) {
+        nesturbator_destroy(inst);
+        return;
+    }
+    CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, size), NESTURBATOR_OK);
+    struct nesturbator *nes = (struct nesturbator *)inst;
+    CHECK_EQ_U64(nes->mapper.id, 9u);
+    CHECK_EQ_U64(nes->mapper.submapper, 0u);
+    CHECK_EQ_U64(nes->cart.prg_size, 131072u);
+    CHECK_EQ_U64(nes->cart.chr_size, 131072u);
+    run_frame(inst);
+    /* The fixture's boot code selects PRG bank 12 and CHR banks 5, 3, 9, 7 through the board. */
+    CHECK_EQ_U64(nes->mapper.reg.mmc2.prg, 12u);
+    CHECK_EQ_HEX(cpu_peek(nes, 0x8000u), prg_markers[12][0]);
+    CHECK_EQ_U64(nes->mapper.reg.mmc2.chr[0], 5u);
+    CHECK_EQ_U64(nes->mapper.reg.mmc2.chr[1], 3u);
+    CHECK_EQ_U64(nes->mapper.reg.mmc2.chr[2], 9u);
+    CHECK_EQ_U64(nes->mapper.reg.mmc2.chr[3], 7u);
+    nesturbator_destroy(inst);
+}
+
+/* CART-03 refusal: a legacy iNES 1 mapper 9 image with a trainer is still refused, and the
+   live instance is untouched. The row table has no trainer field, so the 512 bytes are inserted
+   here at offset 16 with flag-6 bit 2 set. */
+static void test_legacy_ines_trainer_refused(void)
+{
+    static uint8_t image[MMC2_IMAGE_CAP];
+    struct mmc2_allocator_counts counts = {0u, 0u};
+    const size_t size = mmc2_fixture_build_format(image, sizeof image, 1u, 0u);
+    nesturbator *inst = make_instance(&counts);
+    CHECK_EQ_U64(size, MMC2_FIXTURE_CAP);
+    CHECK(inst != NULL);
+    if (inst == NULL || size != MMC2_FIXTURE_CAP) {
+        nesturbator_destroy(inst);
+        return;
+    }
+    CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, size), NESTURBATOR_OK);
+    memmove(image + 16u + INES_TRAINER_SIZE, image + 16u, size - 16u);
+    memset(image + 16u, 0x5au, INES_TRAINER_SIZE);
+    image[6] |= 0x04u;
+    check_rejected_without_change((struct nesturbator *)inst, image, size + INES_TRAINER_SIZE,
+                                  &counts);
+    nesturbator_destroy(inst);
+}
+
 int main(void)
 {
     test_profile_refusals_are_transactional();
     test_prg_banks_registers_and_mirroring();
     test_exponent_profile_encoding_and_ntsc_refusals();
+    test_legacy_ines_boots();
+    test_legacy_ines_trainer_refused();
     test_pattern_read_returns_old_bank_then_updates_latch();
     test_unwatched_mapper_keeps_direct_chr_read_path();
     test_all_full_row_trigger_offsets();

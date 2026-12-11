@@ -54,7 +54,11 @@ extern "C" {
 #define NESTURBATOR_ABI_VERSION 1
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
-   the same inputs. Revision 17 corrects bounded sprite evaluation: the primary
+   the same inputs. Revision 18 keeps the 8 KiB PRG RAM of an iNES 1 mapper 4
+   image always enabled and writable and ignores the $A001 enable and
+   write-protect bits for iNES 1 only, while NES 2-format MMC3 keeps exact gating;
+   this changes the frames of iNES 1 mapper 4 programs that write $A001.
+   Revision 17 corrects bounded sprite evaluation: the primary
    OAM walk re-tests the copied X byte and applies the exact full-OAM2 carry, a
    five-bit secondary-OAM address counter counts copied bytes and fetch
    offsets, and its overflow latch freezes fetches on OAM2[0]. It also models
@@ -120,7 +124,7 @@ extern "C" {
    write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
    that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
    pipeline. */
-#define NESTURBATOR_BEHAVIOUR_REVISION 17
+#define NESTURBATOR_BEHAVIOUR_REVISION 18
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with
@@ -243,6 +247,45 @@ typedef struct nesturbator_input {
     uint8_t buttons[2]; /* in: NESTURBATOR_BUTTON_* mask for each port */
 } nesturbator_input;
 
+/* Read-time ROM substitution (Game Genie-style cheats). A host replaces the
+ * whole table with one call. The core never patches cartridge bytes, so the
+ * loaded image, its CRC-32 identity, save states and saved PRG RAM are
+ * unaffected, and an empty table changes no output.
+ *
+ * Each entry names a CPU address in $8000-$FFFF. A CPU read of that address
+ * returns value instead of the byte the board maps there. When has_compare is
+ * 1 the read is substituted only if the board's original byte equals compare,
+ * which is the eight-letter Game Genie form; when it is 0 every read of the
+ * address is substituted.
+ *
+ * The substitution applies on CPU read cycles only: ordinary reads and both
+ * DMC sample fetches. It does not change the byte the mapper's write-cycle
+ * bus-conflict read uses, and it does not cover PRG RAM ($6000-$7FFF).
+ *
+ * The table is host configuration, not save-state content: nesturbator_reset
+ * and nesturbator_load_state keep it, and a successful
+ * nesturbator_load_cartridge or nesturbator_unload_cartridge clears it. A
+ * refused call leaves the previous table unchanged. The table is absent from
+ * the bytes nesturbator_save_state writes.
+ *
+ * This additive public API supersedes the earlier roadmap note to prefer no
+ * public API or ABI change; the owner approved it for v15. It appends no
+ * struct field and does not raise NESTURBATOR_ABI_VERSION. The libretro
+ * adapter decodes 6- and 8-letter Game Genie codes into this table and
+ * refuses unsupported codes with a warning. */
+#define NESTURBATOR_CHEAT_MAX 16u
+
+/* One read-time substitution. memset it to zero, then set size, address,
+ * value and, for the eight-letter form, compare and has_compare. */
+typedef struct nesturbator_cheat {
+    uint32_t size;       /* in: sizeof(nesturbator_cheat) */
+    uint16_t address;    /* in: CPU address $8000-$FFFF */
+    uint8_t value;       /* in: byte returned for a matching read */
+    uint8_t compare;     /* in: original byte required when has_compare is 1 */
+    uint8_t has_compare; /* in: 0: every read; 1: only when compare matches */
+    uint8_t reserved[3]; /* in: zero */
+} nesturbator_cheat;
+
 /* The same default values for C and C++ sources. A config passed to
    nesturbator_create must still be zeroed with memset first, because an
    initialised declaration leaves padding and tail bytes unspecified; do not
@@ -364,6 +407,19 @@ nesturbator_status nesturbator_create(const nesturbator_config *cfg, nesturbator
    NESTURBATOR_ERR_STRUCT_SIZE. Refused calls leave the instance unchanged. */
 nesturbator_status nesturbator_set_input(nesturbator *inst, const nesturbator_input *input);
 
+/* Replaces the instance's read-time substitution table with count entries
+ * (0 to NESTURBATOR_CHEAT_MAX); count 0 clears it. The whole input is
+ * validated before any state changes, so a refused call leaves the previous
+ * table in place. Checks in order: a NULL instance, or NULL cheats with
+ * nonzero count, gives NESTURBATOR_ERR_ARGUMENT; a count above
+ * NESTURBATOR_CHEAT_MAX gives NESTURBATOR_ERR_ARGUMENT; an entry's bad size
+ * tag gives NESTURBATOR_ERR_STRUCT_SIZE; an address outside $8000-$FFFF or
+ * has_compare above 1 gives NESTURBATOR_ERR_ARGUMENT. The table is kept by
+ * nesturbator_reset and nesturbator_load_state and cleared by a successful
+ * nesturbator_load_cartridge or nesturbator_unload_cartridge. */
+nesturbator_status nesturbator_set_rom_cheats(nesturbator *inst, const nesturbator_cheat *cheats,
+                                              uint32_t count);
+
 /* Frees an instance through the allocator it was created with. Accepts NULL. */
 void nesturbator_destroy(nesturbator *inst);
 
@@ -384,12 +440,12 @@ void nesturbator_destroy(nesturbator *inst);
    ignoring the header mirroring bit; ANDed with the ROM byte under the write
    for submapper 2 only; at power-on the reset vector is read from bank 0, and
    nesturbator_reset keeps the bank register, so a soft reset reads it from the
-   selected bank). Mapper 9 (MMC2) is limited to NES 2-format headers with
+   selected bank). Mapper 9 (MMC2) accepts iNES 1 or NES 2-format headers with
    submapper 0 and exactly 128 KiB of PRG ROM and 128 KiB of CHR ROM, no
    trainer or RAM; its PRG and CHR registers select 8 KiB and 4 KiB banks, and
    PPU pattern reads switch between the two CHR selectors per half. NROM and UxROM
    take either 8 KiB CHR ROM or 8 KiB declared CHR RAM.
-   Supported NTSC MMC2: mapper 9, NES 2-format submapper 0 only, 128 KiB PRG
+   Supported NTSC MMC2: mapper 9, iNES 1 or NES 2-format submapper 0, 128 KiB PRG
    and CHR ROM, with no trainer, RAM or four-screen.
    Supported NTSC MMC3: mapper 4, submappers 0/4; MMC6=no; four-screen=no.
    Metadata checks require exactly one canonical MMC3 support clause in this
@@ -404,7 +460,10 @@ void nesturbator_destroy(nesturbator *inst);
    RAM; PRG RAM none, 8 KiB work or 8 KiB battery, the battery bit equal to
    "battery RAM present"; an iNES 1 image gets 8 KiB (battery when flag 6
    bit 1 is set). $A001 enables (bit 7) and write-protects (bit 6) the RAM,
-   which is enabled and writable at power-on; nesturbator_reset keeps the
+   which is enabled and writable at power-on; for an iNES 1 mapper 4 image the
+   8 KiB PRG RAM at $6000-$7FFF stays enabled and writable and $A001 bits 7
+   and 6 are ignored, while a NES 2-format MMC3 image keeps the enable and
+   write-protect gating. nesturbator_reset keeps the
    registers. MMC6, other submappers, four-screen and mappers 118, 119, 206
    and 249 are refused.
    Mapper 1 is the MMC1B chip: its serial port at $8000-$FFFF takes five
