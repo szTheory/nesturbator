@@ -1,20 +1,20 @@
 ---
 gsd_state_version: "1.0"
-milestone: v14
-status: Awaiting next milestone
-stopped_at: "v14 complete and archived; next step is planning the next milestone"
-last_updated: "2026-12-10T15:50:00.000Z"
+milestone: v15
+milestone_name: Compatibility blockers and test productivity
+current_phase: 34
+current_phase_name: Compatibility blockers and test productivity
+status: planning
+stopped_at: Completed 34-07-PLAN.md
+last_updated: "2026-12-11T01:28:21.438Z"
 last_activity: 2026-12-10
-last_activity_desc: Milestone v14 completed and archived; next milestone planning next
-state_head: ac57290
+last_activity_desc: Eight plans created across waves 1-7; final targeted revision pass applied
+state_head: 7904a6279a5437a65534a2dde0bfe59b05b537af
 progress:
   total_phases: 1
-  completed_phases: 1
-  total_plans: 6
-  completed_plans: 6
-milestone_name: Bounded OAM evaluation accuracy
-current_phase: 33
-current_phase_name: Bounded OAM evaluation accuracy
+  completed_phases: 0
+  total_plans: 8
+  completed_plans: 7
 ---
 
 # Project State
@@ -26,52 +26,73 @@ v14 shipped as v0.1.22 and is archived: [v14 roadmap](milestones/v14-ROADMAP.md)
 See the [shared project](../../PROJECT.md), [roadmap](ROADMAP.md) and [product roadmap](../../PRODUCT-ROADMAP.md).
 
 **Core value:** Console behavior reproduced identically across platforms by a small MIT-licensed C core.
-**Current focus:** Planning the next milestone
+**Current focus:** Phase 34 — Compatibility blockers and test productivity
 
 ## Current Position
 
-Phase: Milestone v14 complete
-Plan: —
-Status: Awaiting next milestone. `v0.1.22` is published and verified; the phase passed 19/19 must-haves with the owner-approved R-33-03 performance override, and the milestone audit passed 9/9 requirements, 9/9 integration paths and 5/5 flows. The verified cross-project advice candidates are recorded under Near in the product roadmap for the next-scope decision.
-Last activity: 2026-12-10 — Milestone v14 completed and archived
+Phase: 34 (Compatibility blockers and test productivity) — READY TO EXECUTE
+Plan: 7 of 8
+Status: Planned
+Last activity: 2026-12-10 — Eight plans created across waves 1-7; final targeted revision pass applied
+
+Progress: [░░░░░░░░░░] 0%
 
 ## Performance Metrics
 
-v14 has no execution plans or product measurements yet. The bounded SEED-006
-timing review must preserve every required gate and existing limit, and lands a
-change only with before/after evidence.
+v15 has no execution plans or product measurements yet. The new cartridge,
+cheat and rendering tests must preserve every required gate and existing limit.
+The deferred self-proving performance gate is not part of this scope.
 
-The v13 release workflow remains bound to its exact candidate and does not
-establish a new performance claim; historical attempt records remain bound to
-their original candidates.
 **Per-Plan Metrics:**
 
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
-| Phase 33 P01 | 24 | 2 tasks | 4 files |
-| Phase 33 P02 | 80m | 2 tasks | 6 files |
-| Phase 33 P03 | ~40m (recovery) | 2 tasks | 21 files |
-| Phase 33 P04 | 14m | 2 tasks | 5 files |
-| Phase 33 P06 | ~55m | 1 task | 3 files |
+| *(none yet)* | | | |
+| Phase 34 P01 | 15 min | 3 tasks | 6 files |
+| Phase 34 P04 | 51 min | 3 tasks | 3 files |
+| Phase 34 P02 | 17 min | 3 tasks | 10 files |
+| Phase 34 P03 | 21 min | 3 tasks | 4 files |
+| Phase 34 P05 | 21 min | 1 tasks | 10 files |
+| Phase 34 P06 | 12 min | 2 tasks | 6 files |
+| Phase 34 P07 | 31 min | 1 tasks | 13 files |
 
 ## Accumulated Context
 
 ### Decisions
 
-- v14 commits RM-018's bounded three-row OAM cluster plus the recurring bounded SEED-006 CI/documentation review. All nine requirements (OAM-01..06, TUNE-12, DOC-02, QUAL-02) map to Phase 33 exactly once.
-- Preserve the AccuracyCoin pin and historical campaign records. Use the pinned MIT AccuracyCoin ROM and owned fixtures only; no protected fixture bytes and no unlicensed/unmanifested ROMs.
-- Retain ABI 1 and the no-converter refusal policy. Derive behavior revision and state format from the revalidated source baseline; do not inherit earlier candidates' identity.
-- No new dependency, CI lane, API/ABI change or broad optimization. Any intentional hash change must be explained and re-pinned.
-- v13 shipped RM-016 in immutable v0.1.21 at `846317f` with ABI 1, behavior revision 16 and state format 6; the 124 PASS / 22 FAIL campaign at `6bee919` is the governing baseline.
-- After v14, prefer the PPU rendering reads cluster before the CPU bus cluster; RM-015 remains conditional on native-vs-host triage.
-- [Phase 33]: Plan 33-01 corrected the primary OAM address walk: X re-test +1 then $FC from the X byte address, full-OAM2 Y miss +5 exact carry, 64 sentinel past $FF. Page 19 row 7 passes at 0x01; identity unchanged (33-03 owns it).
-- [Phase 33]: Plan 33-02 added the secondary-OAM counter/latch, dots-321-340 readback with the first-empty-slot fallback, and the documented 3-dot $2001 render-enable effect delay (R-33-01). Page-22 rows 3-4 pass 0x01; 33-03 must serialize mask_pending/mask_delay and derive the format/revision.
-- [Phase 33]: Plan 33-03 serialized oam2_addr/oam2_overflow and mask_pending/mask_delay with bounds and cross-field rules, removed the 33-02 load-path rebuild, and derived ABI 1 / behaviour revision 17 / state format 7 (formats 1-6 refused). In-flight save/load is proven at eight cutpoints including a pending $2001 transition; the 19 state hash rows were re-pinned with no frame/audio row change; the full local suite is 703/703. Plan 33-04 classifies the resulting AccuracyCoin row/hash dispositions.
-- [Phase 33]: Plan 33-04 appended the three v14 targets and two guard keys to the mutable candidate gate and ran one complete campaign: 128 PASS / 18 FAIL / 5 DRAW, 22/22 pages, all eight targets and all 22 protected-union keys pass at source f5d46a1.
-- [Phase 33]: The documented $2001 render-enable effect delay also fixes the non-target BG Serial In row, whose pinned test requires a 2-5 dot write delay; 23 non-target deltas are dispositioned with source-backed causes and no non-target pass-to-fail regression.
-- [Phase 33]: The exact candidate 97f704c passed the full local workflow with FULL enabled (exit 0, 401 s, 704/704 tests, package complete); timing_change is none with the required retroarch-session critical path (272.52 s of 400.20 s).
-- [Phase 33]: Plan 33-05 task 1 passed the local hygiene, archive and install-line checks on exact candidate 2ef5c2a. The published candidate 9c5c0b9 (PR #94, CI run 48431868701 attempt 1) passed 15 of 17 required hosted jobs, including all six platform builds, hash equality and both no-FP lanes, but failed the required perf gate with +5.60% to +6.03% instructions per frame. The candidate was not merged and no release was attempted; a bounded hot-path optimization decision is pending.
-- [Phase 33]: Plan 33-06 moved the OAM2 overflow-latch clear into the existing dot dispatch (dots 63/255 in `background_access` case 6, dot 339 in the dummy fetch), moved the dot-257 OAM2 address reset into fetch offset 0, and computed the X-byte re-test address only on the fourth copy. The measured regression fell from +5.60/5.98/6.03% to +2.82/3.02/3.01% instructions per frame, with the campaign digest and all 704 tests unchanged. The +1% gate is still not met: the `$2001` countdown test alone is about 268,000 Ir/frame (1.10%), so the measured floor is about 1.8%. No allow-list entry, gate change, test removal or identity change was used. Evidence: `33-PERF-OPTIMIZATION.md`, `33-06-SUMMARY.md`.
+- v15 commits the two cartridge blockers (StarTropics MMC6 in-session RAM and legacy iNES MMC2 Punch-Out!!), Game Genie/libretro cheat support, and the Shatterhand and R.C. Pro-Am II rendering triage, plus qualification, documentation and CI timing. All eleven requirements (CART-01..04, CHEAT-01..02, RENDER-01..02, QUAL-04, DOC-04, TUNE-14) map to Phase 34 exactly once.
+- Preserve the AccuracyCoin pin (`6bee919529289c555803b612b8c9e4f7eaaeeabb`) and historical campaign records as supporting evidence; do not move the pin or protected inputs. Use owned fixtures only; no protected fixture bytes and no unlicensed/unmanifested ROMs.
+- Retain ABI 1 and the no-converter refusal policy. Derive behaviour revision and state format from the revalidated source baseline; do not inherit earlier candidates' identity.
+- No new dependency, CI lane, API/ABI change or broad optimization. Prefer adapter-level cheat handling; any intentional hash change must be explained and re-pinned.
+- StarTropics: the immediate MMC6 fix is the iNES 1 mapper 4 RAM protect behavior (keep RAM enabled) or an explicit MMC6 profile; the in-session loss is separate from battery persistence. Punch-Out!!: accept the legacy iNES mapper 9 shape only; PAL remains out of scope. Game Genie: verify a known code end to end, including disabled restoration.
+- v14 shipped v0.1.22 at `bc93e10` with ABI 1, behaviour revision 17 and state format 7; the 128 PASS / 18 FAIL / 5 DRAW campaign at the pinned ROM is the governing baseline.
+- After v15, the CPU bus cluster and the deferred AccuracyCoin PPU rows remain candidates; RM-015 remains conditional on native-vs-host triage.
+- 2026-12-10 smoke: the owner reports Marble Madness timer fonts render correctly on the released v0.1.22 core via Steam Deck/ES-DE. Recorded in `playtesting/2026-12-10-marble-madness-timer-smoke.md`; this is a positive named-scene signal, not a causal attribution.
+- 2026-12-10 smoke: the owner still sees Mega Man 3 crowded/damage slowdown; a public longplay shows the same, so it is classified as likely original game-side slowdown, not a core fault. The longplay is a reference, not a hardware oracle.
+- 2026-12-10 investigation: the current mainline is NTSC-only. v8 PAL was an unreleased branch; the v11 MMC2 port refused PAL/dual-region headers and did not import the region API. RM-005 is parked in the product roadmap. StarTropics name loss is the MMC3 `$A001` RAM-protect interpretation of MMC6's enable value. The owner wants the original Punch-Out!! iNES mapper 9 image accepted; legacy header acceptance is separate from PAL. R.C. Pro-Am II artifacts need a PAL/native-frame comparison. See `playtesting/2026-12-10-rc-pro-am-ii-and-punch-out-investigation.md` and `playtesting/2026-12-10-steam-deck-handoff-investigation.md`.
+- [Phase 34]: iNES 1 mapper 4 maps its 8 KiB PRG RAM unconditionally; NES 2.0 MMC3 keeps exact $A001 enable and write-protect gating
+- [Phase 34]: Mapper 9 validation removes only the NES 2.0 term from the trainer check; the 128 KiB PRG/CHR, no-RAM, submapper-0 profile is unchanged
+- [Phase 34]: The battery relaunch oracle transfers bytes only through nesturbator_get_memory, matching the host persistence contract
+- [Phase 34]: The IRQ split fixture starts on the pre-render line so the shifters prefetch; the $C000 latch fires on line L-1 and the split lands on L+1
+- [Phase 34]: Shatterhand Stage 1 is host presentation: native frames show no fixed or drifting split while the host clip tears
+- [Phase 34]: R.C. Pro-Am II is PAL timing: Mesen2 2.1.1 forced NTSC matches the Nesturbator HUD boundary and forced PAL moves it; the Model Shop was not reachable from reset
+- [Phase 34]: The cheat table is host configuration, not save-state content: reset and state load keep it, a successful load and unload clear it, and setting it moves no state byte
+- [Phase 34]: nesturbator_set_rom_cheats validates the whole table before writing any state, so a refused call leaves the previous table in force
+- [Phase 34]: The substitution covers the three CPU read-cycle sites only; the mapper write-cycle bus-conflict read and the raw page-table read stay original
+- [Phase 34]: The libretro adapter parses Game Genie text and the core substitutes: the adapter includes only the public header and rebuilds the compact table in ascending index order
+- [Phase 34]: A refused cheat logs exactly one RETRO_LOG_WARN line naming the frontend index and leaves the previous slot and output unchanged
+- [Phase 34]: The private real-ROM confirmation used the published NNOZAZPE Punch-Out!! code on the Punch-Out!! (Europe) image: the title screen appears immediately and clearing the code restores the exact no-cheat sequence
+- [Phase 34]: Behaviour revision 18 records the iNES 1 mapper 4 always-enabled 8 KiB PRG RAM; state format stays 7 and ABI stays 1
+- [Phase 34]: Plan 04 landed no PPU correction, so the revision bump moved only the twelve state/* hash rows; no frame or audio row changed
+- [Phase 34]: Provider wrong-value controls moved from 18 to 19 so each still detects its intended mismatch
+- [Phase 34]: The .info and README keep the NES 2.0 MMC2 clause form while the header keeps NES 2-format, so each carrier's info-guard expectation stays exact
+- [Phase 34]: The broad_mmc2_submapper self-test mutation now replaces NES 2.0 submapper 0 with NES 2.0 submapper 0 or 1, because the old submapper 0 only literal no longer exists
+- [Phase 34]: Game Genie is documented through the libretro cheat callbacks with no cheats capability key, because the info guard rejects unknown capability keys
+- [Phase 34]: The exact candidate is eb5df66: the full local ci workflow with FULL=ON passes 707/707 in 400 s and the AccuracyCoin report digest stays f690adba
+- [Phase 34]: Plan 04 landed no PPU correction, so the non-target AccuracyCoin delta is empty and no disposition row changed
+- [Phase 34]: timing_change: none; the local critical path is the required retroarch-session coverage and no same-source safe saving exists
+- [Phase 34]: The macOS-only abi.undefined_symbols failure is the documented Apple stack-protector limitation; abi.float_scan passes and hosted Linux remains the authority
+- [Phase 34]: Two Rule 1 fixes: the oversized cheat-size test now uses an in-bounds buffer, and earlier phase sources were formatted with clang-format 18 with NES 2-format comments
 
 ### Pending Todos
 
@@ -80,7 +101,7 @@ their original candidates.
 ### Blockers and Preserved Stops
 
 - No historical CI, campaign, profiling or recovery attempt may be restarted. D-39/28-18, spent capture-3, candidate-only capture-4, the retired APU route, the old Plan 62/63 receipt attempt and the interrupted campaign retain their stops.
-- The v13 closeout acknowledged two historical Phase 21 deferred items; 15 earlier acknowledgements remain carried forward. Phase 32 carries two non-blocking tech-debt items: a dated coordination note says revision 17, and hosts hardcode state-header offsets without a compile-time binding.
+- The v14 R-33-03 3.50% performance exception was removed in PR #96; the +1% gate applies to v15 work. The v13 closeout acknowledged two historical Phase 21 deferred items; 15 earlier acknowledgements remain carried forward.
 
 ## Deferred Items
 
@@ -98,19 +119,14 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-10T04:05:00.000Z
-Stopped at: Phase 33 complete and released as `v0.1.22`; milestone audit next
+Last session: 2026-12-11T01:28:21.420Z
+Stopped at: Completed 34-07-PLAN.md
 Resume file: None
 
-Working checkout: `docs/v14-evidence-and-advice`, based on remote `main` at `bc93e10` (the release commit), carrying the final phase evidence, the restored sanitized playtesting files, and the verified owner-supplied cross-project advice. PR #94 and the release PR #95 are merged, and PR #96 removed the temporary allow entries.
+Working checkout: `gsd/phase-34-compatibility-blockers-and-test-productivity` at the plan commit. Phase 34 plans are `34-01` through `34-08`; wave 1 runs `34-01` and `34-04` in parallel.
 
-Next command: `$gsd-audit-milestone` to audit v14 against its requirements before milestone closeout. You can clear context first; the phase evidence is in `33-05-SUMMARY.md`, `33-HOSTED.md` and `33-RELEASE.md`, and the advice verdicts are in `.planning/preparation/EMULATOR-LESSONS.md`.
-
-### Blockers
-
-- None. R-33-04 resolved the allow-entry/test interaction; the exact candidate passed all required hosted gates, the temporary allow entries were removed in PR #96, and `v0.1.22` is published and verified. Evidence: `33-QUALIFICATION.md`, `33-HOSTED.md`, `33-RELEASE.md`, `33-05-SUMMARY.md`.
-- Plan 33-04 remains complete: the complete current-source campaign passes all three v14 targets and all five retained v13 targets, all 22 protected-union keys pass, every non-target delta is dispositioned, and the exact candidate passed the full local workflow with FULL enabled (704/704, 401 s). The 19 re-pinned `state/*` rows remain the expected consequence of format 7 and the four appended PPU bytes, not a determinism regression.
+Next command: `$gsd-execute-phase 34` to run the full phase work its readiness gates permit. You can clear context first; the plans are in `phases/34-compatibility-blockers-and-test-productivity/`.
 
 ## Operator Next Steps
 
-- Start the next milestone with /gsd-new-milestone
+- Run `$gsd-execute-phase 34`; verification and the release path follow.

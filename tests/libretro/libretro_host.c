@@ -13,6 +13,7 @@
 #include <dlfcn.h>
 #endif
 
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -175,9 +176,32 @@ static int savestate_context_queries, av_enable_queries;
 static int host_savestate_context = RETRO_SAVESTATE_CONTEXT_NORMAL;
 static int host_av_enable = 3; /* bit 0 video, bit 1 audio (L1767) */
 
+/* The adapter's log interface. Every refused cheat must produce exactly one
+   RETRO_LOG_WARN line naming the frontend index (L4030-4089). */
+static int log_calls;
+static int log_level = -1;
+static char log_message[256];
+
+static void RETRO_CALLCONV log_printf(enum retro_log_level level, const char *fmt, ...)
+{
+    va_list args;
+
+    log_calls++;
+    log_level = (int)level;
+    va_start(args, fmt);
+    (void)vsnprintf(log_message, sizeof log_message, fmt, args);
+    va_end(args);
+}
+
 static bool RETRO_CALLCONV env(unsigned cmd, void *data)
 {
     env_calls++;
+    if (cmd == RETRO_ENVIRONMENT_GET_LOG_INTERFACE) {
+        if (data != NULL) {
+            ((struct retro_log_callback *)data)->log = log_printf;
+        }
+        return true;
+    }
     if (cmd == RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT) {
         savestate_context_queries++;
         if (data != NULL) {
@@ -4254,6 +4278,291 @@ done:
     return result;
 }
 
+/* ---- --cheats: Game Genie through the module (CHEAT-01, CHEAT-02) ---- */
+
+/* The fixture is the same looping NROM program as core.cheats: it reads one
+   PRG byte and writes it to palette $3F00. Rendering stays disabled, so every
+   pixel is that palette entry and a substituted read changes the frame. */
+#define CHEAT_IMAGE_CAP (16u + INES_PRG_BANK + INES_CHR_BANK)
+#define CHEAT_PROGRAM_LEN 19u
+#define CHEAT_READ_ADDRESS 0x91d9u
+#define CHEAT_READ_ORIGINAL 0x16u
+#define CHEAT_READ_SUBSTITUTED 0x2du
+#define CHEAT_SECOND_VALUE 0x28u
+#define CHEAT_COMPARE_ADDRESS 0x94a7u
+#define CHEAT_COMPARE_ORIGINAL 0x03u
+#define CHEAT_COMPARE_VALUE 0x02u
+#define CHEAT_COMPARE_MISMATCH 0x04u
+#define CHEAT_FRAMES 2u
+
+static size_t build_cheat_image(uint8_t *out, size_t cap, uint16_t address, uint8_t prg_byte)
+{
+    static const uint8_t program[CHEAT_PROGRAM_LEN] = {
+        0xa9u, 0x3fu,        /* LDA #$3F */
+        0x8du, 0x06u, 0x20u, /* STA $2006 */
+        0xa9u, 0x00u,        /* LDA #$00 */
+        0x8du, 0x06u, 0x20u, /* STA $2006 */
+        0xadu, 0x00u, 0x00u, /* LDA $0000: operand patched below */
+        0x8du, 0x07u, 0x20u, /* STA $2007 */
+        0x4cu, 0x00u, 0x80u  /* JMP $8000 */
+    };
+    struct ines_spec spec;
+    uint8_t code[CHEAT_PROGRAM_LEN];
+    size_t size;
+    size_t offset;
+
+    memcpy(code, program, sizeof code);
+    code[11] = (uint8_t)(address & 0xffu);
+    code[12] = (uint8_t)(address >> 8);
+    memset(&spec, 0, sizeof spec);
+    spec.prg_16k = 1u;
+    spec.chr_8k = 1u;
+    spec.mapper = 0u;
+    spec.prg_code = code;
+    spec.prg_code_len = sizeof code;
+    spec.reset_vector = 0x8000u;
+    size = ines_build(out, cap, &spec);
+    if (size == 0u) {
+        return 0u;
+    }
+    offset = 16u + ((size_t)address - 0x8000u);
+    if (offset >= size) {
+        return 0u;
+    }
+    out[offset] = prg_byte;
+    return size;
+}
+
+/* The same palette the adapter fetches at load, from a direct instance. */
+static void cheat_palette(uint32_t palette[512], const uint8_t *image, size_t size)
+{
+    nesturbator_config cfg;
+    nesturbator *nes = NULL;
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.size = (uint32_t)sizeof cfg;
+    cfg.abi = NESTURBATOR_ABI_VERSION;
+    CHECK_EQ_U64(nesturbator_create(&cfg, &nes), NESTURBATOR_OK);
+    if (nes != NULL) {
+        CHECK_EQ_U64(nesturbator_load_cartridge(nes, image, size), NESTURBATOR_OK);
+        nesturbator_get_palette(nes, palette, 512u);
+        nesturbator_destroy(nes);
+    }
+}
+
+/* Runs the loop and returns the top-left converted pixel, which is the
+   backdrop entry the program wrote. */
+static uint32_t cheat_frame_pixel(void)
+{
+    for (unsigned i = 0u; i < CHEAT_FRAMES; i++) {
+        p_run();
+    }
+    return frame[0];
+}
+
+static int cheats_mode(const char *module_path, const char *work_dir)
+{
+    static uint8_t image[CHEAT_IMAGE_CAP];
+    static uint8_t compare_image[CHEAT_IMAGE_CAP];
+    static uint8_t mismatch_image[CHEAT_IMAGE_CAP];
+    uint32_t palette[512];
+    uint32_t original_pixel = 0u, substituted_pixel = 0u;
+    uint32_t compare_original_pixel = 0u, compare_value_pixel = 0u, mismatch_pixel = 0u;
+    size_t size, compare_size, mismatch_size;
+    struct retro_game_info game;
+    char image_path[4096];
+    uint8_t *state = NULL;
+    size_t state_size = 0u;
+    int opened = 0, initialized = 0, loaded = 0, result = 1;
+
+    size = build_cheat_image(image, sizeof image, CHEAT_READ_ADDRESS, CHEAT_READ_ORIGINAL);
+    compare_size = build_cheat_image(compare_image, sizeof compare_image, CHEAT_COMPARE_ADDRESS,
+                                     CHEAT_COMPARE_ORIGINAL);
+    mismatch_size = build_cheat_image(mismatch_image, sizeof mismatch_image, CHEAT_COMPARE_ADDRESS,
+                                      CHEAT_COMPARE_MISMATCH);
+    CHECK(size != 0u && compare_size != 0u && mismatch_size != 0u);
+    if (size == 0u || compare_size == 0u || mismatch_size == 0u) {
+        goto done;
+    }
+    cheat_palette(palette, image, size);
+    original_pixel = palette[CHEAT_READ_ORIGINAL];
+    substituted_pixel = palette[CHEAT_READ_SUBSTITUTED];
+    compare_original_pixel = palette[CHEAT_COMPARE_ORIGINAL];
+    compare_value_pixel = palette[CHEAT_COMPARE_VALUE];
+    mismatch_pixel = palette[CHEAT_COMPARE_MISMATCH];
+
+    CHECK(snprintf(image_path, sizeof image_path, "%s/cheat-fixture.nes", work_dir) > 0);
+    CHECK(mmc2_write_file(image_path, image, size));
+
+    CHECK(module_open(module_path));
+    if (module == NULL) {
+        goto done;
+    }
+    opened = 1;
+    resolve_all();
+    CHECK_EQ_U64(missing, 0u);
+    if (missing != 0) {
+        goto done;
+    }
+    p_set_environment(env);
+    p_init();
+    initialized = 1;
+    p_set_video_refresh(video);
+    p_set_audio_sample(sample);
+    p_set_audio_sample_batch(batch);
+    p_set_input_poll(on_poll);
+    p_set_input_state(input);
+    memset(host_buttons, 0, sizeof host_buttons);
+
+    /* A published 6-letter code changes the painted byte and disabling it
+       restores the ROM byte. */
+    memset(&game, 0, sizeof game);
+    game.data = image;
+    game.size = size;
+    CHECK(p_load_game(&game));
+    loaded = 1;
+    CHECK_EQ_U64(cheat_frame_pixel(), original_pixel);
+
+    log_calls = 0;
+    p_cheat_set(0u, true, "SXIOPO");
+    CHECK_EQ_U64(cheat_frame_pixel(), substituted_pixel);
+    CHECK_EQ_U64(log_calls, 0u); /* success is silent */
+
+    p_cheat_set(0u, false, "SXIOPO");
+    CHECK_EQ_U64(cheat_frame_pixel(), original_pixel);
+
+    /* The log interface answers a refusal with one WARN naming the index. */
+    log_calls = 0;
+    log_level = -1;
+    log_message[0] = '\0';
+    p_cheat_set(NESTURBATOR_CHEAT_MAX, true, "SXIOPO");
+    CHECK_EQ_U64(cheat_frame_pixel(), original_pixel);
+    CHECK_EQ_U64(log_calls, 1u);
+    CHECK_EQ_U64(log_level, (uint64_t)RETRO_LOG_WARN);
+    CHECK(strstr(log_message, "cheat 16") != NULL);
+
+    /* An 8-letter code substitutes only on a matching original byte. */
+    game.data = compare_image;
+    game.size = compare_size;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(cheat_frame_pixel(), compare_original_pixel);
+    p_cheat_set(0u, true, "ZEXPYGLA");
+    CHECK_EQ_U64(cheat_frame_pixel(), compare_value_pixel);
+    p_cheat_set(0u, false, "ZEXPYGLA");
+    CHECK_EQ_U64(cheat_frame_pixel(), compare_original_pixel);
+
+    game.data = mismatch_image;
+    game.size = mismatch_size;
+    CHECK(p_load_game(&game));
+    p_cheat_set(0u, true, "ZEXPYGLA");
+    CHECK_EQ_U64(cheat_frame_pixel(), mismatch_pixel);
+    p_cheat_set(0u, false, "ZEXPYGLA");
+
+    /* Refusals: an out-of-range index, a 5-letter code, a 9-letter code and a
+       character outside the alphabet each log once and change nothing. */
+    game.data = image;
+    game.size = size;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(cheat_frame_pixel(), original_pixel);
+    {
+        static const struct {
+            unsigned index;
+            const char *code;
+        } refusals[] = {
+            {NESTURBATOR_CHEAT_MAX, "SXIOPO"}, {0u, "SXIOP"}, {0u, "SXIOPOSXI"}, {0u, "SXIOP!"}};
+        for (unsigned i = 0u; i < sizeof refusals / sizeof refusals[0]; i++) {
+            char needle[32];
+            log_calls = 0;
+            log_level = -1;
+            log_message[0] = '\0';
+            p_cheat_set(refusals[i].index, true, refusals[i].code);
+            CHECK_EQ_U64(cheat_frame_pixel(), original_pixel);
+            CHECK_EQ_U64(log_calls, 1u);
+            CHECK_EQ_U64(log_level, (uint64_t)RETRO_LOG_WARN);
+            CHECK(snprintf(needle, sizeof needle, "cheat %u", refusals[i].index) > 0);
+            CHECK(strstr(log_message, needle) != NULL);
+        }
+    }
+
+    /* Index order decides: index 3 is SXIOPO ($91D9 = $AD) and index 1 is
+       AXIOPO, a second 6-letter code for the same address. Derivation of
+       AXIOPO, independent of the adapter: the address bits force n3=I->O
+       (9), n4=P (1), n5 low bits 1 and n2=I (5), n1 bit 3 set and n3 bit 3
+       set; AXIOPO sets n0=A (0) and n5=O (9), giving value
+       ((10 & 7) << 4) | (9 & 8) = $28. */
+    p_cheat_reset();
+    p_cheat_set(3u, true, "SXIOPO");
+    p_cheat_set(1u, true, "AXIOPO");
+    CHECK_EQ_U64(cheat_frame_pixel(), palette[CHEAT_SECOND_VALUE]);
+
+    /* Sixteen codes are accepted; the seventeenth index is refused. */
+    p_cheat_reset();
+    p_cheat_set(0u, true, "AXIOPO");
+    log_calls = 0;
+    for (unsigned i = 1u; i < NESTURBATOR_CHEAT_MAX; i++) {
+        p_cheat_set(i, true, "SXIOPO");
+    }
+    CHECK_EQ_U64(log_calls, 0u);
+    CHECK_EQ_U64(cheat_frame_pixel(), palette[CHEAT_SECOND_VALUE]);
+    log_calls = 0;
+    p_cheat_set(NESTURBATOR_CHEAT_MAX, true, "SXIOPO");
+    CHECK_EQ_U64(log_calls, 1u);
+    CHECK_EQ_U64(cheat_frame_pixel(), palette[CHEAT_SECOND_VALUE]);
+
+    /* Reset keeps the table. */
+    p_cheat_reset();
+    CHECK_EQ_U64(cheat_frame_pixel(), original_pixel);
+    p_cheat_set(0u, true, "SXIOPO");
+    CHECK_EQ_U64(cheat_frame_pixel(), substituted_pixel);
+    p_reset();
+    CHECK_EQ_U64(cheat_frame_pixel(), substituted_pixel);
+
+    /* The table is not serialized: a cleared table stays cleared across a
+       state load. */
+    state_size = p_serialize_size();
+    CHECK(state_size > 0u);
+    if (state_size == 0u) {
+        goto done;
+    }
+    state = (uint8_t *)malloc(state_size);
+    CHECK(state != NULL);
+    if (state == NULL) {
+        goto done;
+    }
+    CHECK(p_serialize(state, state_size));
+    p_cheat_reset();
+    CHECK(p_unserialize(state, state_size));
+    CHECK_EQ_U64(cheat_frame_pixel(), original_pixel);
+
+    /* A state load keeps the current table. */
+    p_cheat_set(0u, true, "SXIOPO");
+    CHECK_EQ_U64(cheat_frame_pixel(), substituted_pixel);
+    CHECK(p_serialize(state, state_size));
+    CHECK(p_unserialize(state, state_size));
+    CHECK_EQ_U64(cheat_frame_pixel(), substituted_pixel);
+
+    /* Disabling restores ordinary behavior. */
+    p_cheat_set(0u, false, "SXIOPO");
+    CHECK_EQ_U64(cheat_frame_pixel(), original_pixel);
+
+    /* A cartridge load clears the adapter slots and the core table. */
+    p_cheat_set(0u, true, "SXIOPO");
+    CHECK_EQ_U64(cheat_frame_pixel(), substituted_pixel);
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(cheat_frame_pixel(), original_pixel);
+
+    result = check_failures == 0 ? 0 : 1;
+done:
+    if (loaded)
+        p_unload_game();
+    if (initialized)
+        p_deinit();
+    if (opened)
+        module_close();
+    free(state);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     struct retro_system_info sys;
@@ -4274,6 +4583,9 @@ int main(int argc, char **argv)
     if (argc == 5 && strcmp(argv[1], "--mmc2-parity") == 0) {
         return mmc2_parity(argv[2], argv[3], argv[4]);
     }
+    if (argc == 4 && strcmp(argv[1], "--cheats") == 0) {
+        return cheats_mode(argv[2], argv[3]);
+    }
     if (argc >= 6 && strcmp(argv[1], "--rom-parity") == 0) {
         return rom_parity(argc, argv);
     }
@@ -4287,6 +4599,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: libretro.host --rom-parity <module> <rom> <frames> <ppm> "
                         "[--movie FILE] [--testcard PPM] [--sav-in FILE] [--sav-expect FILE]\n"
                         "       libretro.host --mmc2-parity <module> <runner> <workdir>\n"
+                        "       libretro.host --cheats <module> <workdir>\n"
                         "       libretro.host --fixture-role-selftest\n"
                         "       libretro.host --serialize <module> <rom>...\n"
                         "       libretro.host --runahead <module> [--short] <rom>...\n"

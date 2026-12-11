@@ -65,7 +65,7 @@ foreach(row IN LISTS fingerprint_rows)
   endif()
 endforeach()
 if(NOT expected_hash STREQUAL "78822adfa35ac2b0e2f562cfb0067ae08db7e76c3e6e4027fa63d7bcca400de2" OR
-   NOT expected_count STREQUAL "56" OR NOT current_count EQUAL 57)
+   NOT expected_count STREQUAL "56" OR NOT current_count EQUAL 58)
   message(FATAL_ERROR
     "historical baseline identity is not pinned: ${expected_hash}/${expected_count}, current path count ${current_count}")
 endif()

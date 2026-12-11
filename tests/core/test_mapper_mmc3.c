@@ -37,12 +37,13 @@ static void run_frame(nesturbator *inst)
     CHECK_EQ_U64(nesturbator_run_frame(inst, &io), NESTURBATOR_OK);
 }
 
-/* An NES 2.0 mapper 4 image: prg_16k units of PRG, chr_8k units of CHR ROM (0 is CHR-RAM), the
-   RAM nibbles and the submapper. Each 8 KiB bank's byte at offset 0x20 is its bank number; the
-   optional code is placed at offset 0 of the last bank, where the reset vector $E000 points. */
-static nesturbator *load_board(uint8_t prg_16k, uint8_t chr_8k, uint8_t submapper,
-                               uint8_t ram_shift, uint8_t nvram_shift, uint8_t battery,
-                               const uint8_t *code, size_t code_len)
+/* A mapper 4 image: prg_16k units of PRG, chr_8k units of CHR ROM (0 is CHR-RAM), the RAM
+   nibbles and the submapper, in iNES 1 (nes2 = 0) or NES 2.0 format. Each 8 KiB bank's byte at
+   offset 0x20 is its bank number; the optional code is placed at offset 0 of the last bank, where
+   the reset vector $E000 points. */
+static nesturbator *load_board_format(uint8_t prg_16k, uint8_t chr_8k, uint8_t submapper,
+                                      uint8_t ram_shift, uint8_t nvram_shift, uint8_t battery,
+                                      const uint8_t *code, size_t code_len, uint8_t nes2)
 {
     static uint8_t image[IMAGE_CAP];
     static uint8_t ids[64];
@@ -67,7 +68,7 @@ static nesturbator *load_board(uint8_t prg_16k, uint8_t chr_8k, uint8_t submappe
     memset(&spec, 0, sizeof spec);
     spec.prg_16k = prg_16k;
     spec.chr_8k = chr_8k;
-    spec.nes2 = 1u;
+    spec.nes2 = nes2;
     spec.mapper = 4u;
     spec.submapper = submapper;
     spec.battery = battery;
@@ -80,6 +81,15 @@ static nesturbator *load_board(uint8_t prg_16k, uint8_t chr_8k, uint8_t submappe
     CHECK(size != 0u);
     CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, size), NESTURBATOR_OK);
     return inst;
+}
+
+/* The NES 2.0 form every existing call uses. */
+static nesturbator *load_board(uint8_t prg_16k, uint8_t chr_8k, uint8_t submapper,
+                               uint8_t ram_shift, uint8_t nvram_shift, uint8_t battery,
+                               const uint8_t *code, size_t code_len)
+{
+    return load_board_format(prg_16k, chr_8k, submapper, ram_shift, nvram_shift, battery, code,
+                             code_len, 1u);
 }
 
 /* The byte a CPU read at addr sees through the page tables. */
@@ -338,6 +348,108 @@ static void test_reset_keeps_prg_ram(void)
     CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x6000u), 0x5au);
     CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x7fffu), 0xa5u);
     nesturbator_destroy(inst);
+}
+
+/* The iNES 1 mapper 4 battery image used by the CART-01/CART-02 tests. The reset code writes
+   $A001 = $F0, fills $7000-$73FF with the low byte of its offset, sums the first 64 bytes of each
+   page into $0010 and spins. */
+/* LDA #$F0; STA $A001; LDX #$00;
+   write: TXA; STA $7000,X; STA $7100,X; STA $7200,X; STA $7300,X; DEX; BNE write;
+   LDX #$3F; sum: LDA $7000,X; CLC; ADC $0010; STA $0010 (x4 pages); DEX; BPL sum;
+   JMP $E03C */
+static const uint8_t ines1_boot[] = {
+    0xa9u, 0xf0u, 0x8du, 0x01u, 0xa0u, 0xa2u, 0x00u, 0x8au, 0x9du, 0x00u, 0x70u, 0x9du, 0x00u,
+    0x71u, 0x9du, 0x00u, 0x72u, 0x9du, 0x00u, 0x73u, 0xcau, 0xd0u, 0xf0u, 0xa2u, 0x3fu, 0xbdu,
+    0x00u, 0x70u, 0x18u, 0x65u, 0x10u, 0x85u, 0x10u, 0xbdu, 0x00u, 0x71u, 0x18u, 0x65u, 0x10u,
+    0x85u, 0x10u, 0xbdu, 0x00u, 0x72u, 0x18u, 0x65u, 0x10u, 0x85u, 0x10u, 0xbdu, 0x00u, 0x73u,
+    0x18u, 0x65u, 0x10u, 0x85u, 0x10u, 0xcau, 0x10u, 0xddu, 0x4cu, 0x3cu, 0xe0u,
+};
+
+/* CART-01: an iNES 1 mapper 4 image (StarTropics/MMC6) keeps its 8 KiB PRG RAM enabled and
+   writable whatever $A001 holds. */
+static void test_ines1_ram_always_enabled(void)
+{
+    nesturbator *inst =
+        load_board_format(PRG_16K_UNITS, 1u, 0u, 0u, 0u, 1u, ines1_boot, sizeof ines1_boot, 0u);
+    struct nesturbator *nes = inst;
+    uint8_t *data = NULL;
+    size_t n = 0u;
+    CHECK_EQ_U64(nes->mapper.id, 4u);
+    CHECK_EQ_U64(nes->mapper.submapper, 0u);
+    run_frame(inst);
+    CHECK(nes->cart.prg_ram != NULL);
+    /* 4 * (0 + 1 + ... + 63) = 0x1F80: the low byte is the checksum. */
+    CHECK_EQ_HEX(nes->bus.ram[0x10], 0x80u);
+    CHECK_EQ_HEX(peek(nes, 0x7000u), 0x00u);
+    CHECK_EQ_HEX(peek(nes, 0x70ffu), 0xffu);
+    CHECK_EQ_HEX(peek(nes, 0x73a5u), 0xa5u);
+    /* $00 would disable and $FF would write-protect a NES 2.0 MMC3; iNES 1 keeps both open. */
+    hook(nes, 0xa001u, 0x00u);
+    nesturbator__bus_write(nes, 0x7100u, 0x5au);
+    CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x7100u), 0x5au);
+    hook(nes, 0xa001u, 0xffu);
+    nesturbator__bus_write(nes, 0x7200u, 0xa5u);
+    CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x7200u), 0xa5u);
+    CHECK_EQ_U64(nesturbator_get_memory(inst, NESTURBATOR_MEMORY_SAVE_RAM, &data, &n),
+                 NESTURBATOR_OK);
+    CHECK(data == nes->cart.save);
+    CHECK_EQ_U64(n, 8192u);
+    nesturbator_destroy(inst);
+}
+
+/* CART-02: the battery-backed registration names survive a clean exit and relaunch. The host owns
+   persistence, so the only transfer between instances is the nesturbator_get_memory span: no
+   memory is shared and no frame is replayed. */
+static void test_ines1_battery_relaunch_round_trip(void)
+{
+    static const uint8_t name[32] = {'S', 'T', 'A', 'R', 'T', 'R', 'O', 'P', 'I', 'C', 'S',
+                                     '-', 'N', 'A', 'M', 'E', '-', '0', '1', '2', '3', '4',
+                                     '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E'};
+    uint8_t saved[8192];
+    uint8_t *span = NULL;
+    size_t span_size = 0u;
+    nesturbator *a =
+        load_board_format(PRG_16K_UNITS, 1u, 0u, 0u, 0u, 1u, ines1_boot, sizeof ines1_boot, 0u);
+    hook(a, 0xa001u, 0xf0u);
+    for (unsigned i = 0u; i < 32u; ++i)
+        nesturbator__bus_write(a, (uint16_t)(0x7000u + i), name[i]);
+    CHECK_EQ_U64(nesturbator_get_memory(a, NESTURBATOR_MEMORY_SAVE_RAM, &span, &span_size),
+                 NESTURBATOR_OK);
+    CHECK(span == ((struct nesturbator *)a)->cart.save);
+    CHECK_EQ_U64(span_size, 8192u);
+    if (span_size != 8192u) {
+        nesturbator_destroy(a);
+        return;
+    }
+    memcpy(saved, span, span_size);
+    nesturbator_destroy(a);
+
+    /* B: the same image, with the saved span copied in before its first frame. */
+    {
+        nesturbator *b =
+            load_board_format(PRG_16K_UNITS, 1u, 0u, 0u, 0u, 1u, ines1_boot, sizeof ines1_boot, 0u);
+        CHECK_EQ_U64(nesturbator_get_memory(b, NESTURBATOR_MEMORY_SAVE_RAM, &span, &span_size),
+                     NESTURBATOR_OK);
+        CHECK_EQ_U64(span_size, 8192u);
+        memcpy(span, saved, span_size);
+        CHECK_EQ_U64(nesturbator_save_generation(b), 0u);
+        for (unsigned i = 0u; i < 32u; ++i)
+            CHECK_EQ_HEX(nesturbator__bus_read(b, (uint16_t)(0x7000u + i)), name[i]);
+        nesturbator_destroy(b);
+    }
+
+    /* C: a clean instance on the same image without the copy reads erased RAM, so B cannot pass
+       by sharing memory. */
+    {
+        nesturbator *c =
+            load_board_format(PRG_16K_UNITS, 1u, 0u, 0u, 0u, 1u, ines1_boot, sizeof ines1_boot, 0u);
+        CHECK_EQ_U64(nesturbator_get_memory(c, NESTURBATOR_MEMORY_SAVE_RAM, &span, &span_size),
+                     NESTURBATOR_OK);
+        CHECK_EQ_U64(span_size, 8192u);
+        for (unsigned i = 0u; i < 32u; ++i)
+            CHECK_EQ_HEX(nesturbator__bus_read(c, (uint16_t)(0x7000u + i)), 0x00u);
+        nesturbator_destroy(c);
+    }
 }
 
 /* The A12 hook at CPU cycle cycle, as the PPU would call it. The tick argument is consistent but
@@ -606,6 +718,8 @@ int main(void)
     test_mirroring_polarity();
     test_16k_prg_aliases();
     test_ram_gating();
+    test_ines1_ram_always_enabled();
+    test_ines1_battery_relaunch_round_trip();
     test_no_ram_is_open_bus();
     test_power_on_and_reset();
     test_reset_keeps_prg_ram();

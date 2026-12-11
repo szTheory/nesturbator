@@ -1,18 +1,18 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v14",
+  "milestone": "v15 — Compatibility blockers and test productivity",
   "phases": [
     {
-      "number": "33",
-      "name": "Bounded OAM evaluation accuracy",
+      "number": "34",
+      "name": "Compatibility blockers and test productivity",
       "status": "in_progress"
     }
   ],
   "next": {
-    "command": "/gsd-progress",
-    "label": "Show progress",
-    "reason": "Unsure of state — showing progress"
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step (plan phase 34)",
+    "reason": "Phase 1 of 1 — needs a plan"
   },
-  "updated_at": "2026-12-10T15:41:21.470Z"
+  "updated_at": "2026-12-11T01:28:09.285Z"
 }
