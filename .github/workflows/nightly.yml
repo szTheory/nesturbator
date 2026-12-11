@@ -450,11 +450,39 @@ jobs:
           path: build/ci/Testing/Temporary/LastTest.log
           if-no-files-found: warn
 
+  # The Intel PR lane in ci.yml runs only the hash inventory; the full Intel
+  # suite runs here so six-platform hash equality keeps its Intel leg without
+  # the slow suite on every pull request.
+  intel-suite:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.user.login != 'nesturbator-release[bot]' ||
+      !startsWith(github.event.pull_request.title, 'chore(main): release ')
+    runs-on: macos-15-intel
+    # Successful Intel build run 38645462773 took 1,151 s including the matrix;
+    # retain that measured 39-minute envelope until this isolated job is measured.
+    timeout-minutes: 39
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare protected-main scoreboard baseline
+        run: cmake -P tests/cmake/prepare_scoreboard_baseline.cmake
+      - run: cmake --workflow --preset ci-build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: nightly-intel-suite
+          path: build/ci/Testing/Temporary/LastTest.log
+          if-no-files-found: warn
+
   # On scheduled and main-push runs: one rolling issue labelled nightly,
   # opened or updated on failure and closed on success. No checkout, so gh is
   # given the repository.
   report:
-    needs: [vectors-full, mmc3-oracle, rom-loader-fuzz, state-fuzz, execution-fuzz, suite-flake, session-controls]
+    needs: [vectors-full, mmc3-oracle, rom-loader-fuzz, state-fuzz, execution-fuzz, suite-flake, session-controls, intel-suite]
     if: always() && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     # 5-minute floor for a network-bound job, ENGINEERING section 5; twice the slowest of 3 sampled successful runs (5 s in run 38329002573) is 1 minutes.
@@ -465,7 +493,7 @@ jobs:
       - name: Rolling issue
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.vectors-full.result == 'success' && needs.mmc3-oracle.result == 'success' && needs.rom-loader-fuzz.result == 'success' && needs.state-fuzz.result == 'success' && needs.execution-fuzz.result == 'success' && needs.suite-flake.result == 'success' && needs.session-controls.result == 'success' && 'success' || 'failure' }}
+          RESULT: ${{ needs.vectors-full.result == 'success' && needs.mmc3-oracle.result == 'success' && needs.rom-loader-fuzz.result == 'success' && needs.state-fuzz.result == 'success' && needs.execution-fuzz.result == 'success' && needs.suite-flake.result == 'success' && needs.session-controls.result == 'success' && needs.intel-suite.result == 'success' && 'success' || 'failure' }}
           FAILED: ${{ needs.vectors-full.outputs.failed }}
           MMC3: ${{ needs.mmc3-oracle.outputs.failed }}
           FUZZ: ${{ needs.rom-loader-fuzz.outputs.outcome }}
@@ -473,6 +501,7 @@ jobs:
           EXECUTION_FUZZ: ${{ needs.execution-fuzz.outputs.outcome }}
           FLAKE: ${{ needs.suite-flake.outputs.outcome }}
           SESSIONS: ${{ needs.session-controls.result }}
+          INTEL_SUITE: ${{ needs.intel-suite.result }}
           HEAD_SHA: ${{ github.sha }}
           EVENT: ${{ github.event_name }}
         run: |
@@ -488,8 +517,8 @@ jobs:
             fi
             exit 0
           fi
-          body=$(printf 'Event: %s\n\nHead SHA: %s\n\nRun: %s\n\nOverall result: %s\n\nFailed vector keys: %s\n\nFailed MMC3 oracle keys: %s\n\nROM loader fuzz outcome: %s\n\nState loader fuzz outcome: %s\n\nExecution fuzz outcome: %s\n\nSuite flake hunt outcome: %s\n\nIntel session controls: %s\n' \
-            "$EVENT" "$HEAD_SHA" "$url" "$RESULT" "${FAILED:-none recorded; see the run}" "${MMC3:-none recorded; see the run}" "${FUZZ:-not recorded; see the run}" "${STATE_FUZZ:-not recorded; see the run}" "${EXECUTION_FUZZ:-not recorded; see the run}" "${FLAKE:-not recorded; see the run}" "${SESSIONS:-not recorded; see the run}")
+          body=$(printf 'Event: %s\n\nHead SHA: %s\n\nRun: %s\n\nOverall result: %s\n\nFailed vector keys: %s\n\nFailed MMC3 oracle keys: %s\n\nROM loader fuzz outcome: %s\n\nState loader fuzz outcome: %s\n\nExecution fuzz outcome: %s\n\nSuite flake hunt outcome: %s\n\nIntel session controls: %s\n\nIntel full suite: %s\n' \
+            "$EVENT" "$HEAD_SHA" "$url" "$RESULT" "${FAILED:-none recorded; see the run}" "${MMC3:-none recorded; see the run}" "${FUZZ:-not recorded; see the run}" "${STATE_FUZZ:-not recorded; see the run}" "${EXECUTION_FUZZ:-not recorded; see the run}" "${FLAKE:-not recorded; see the run}" "${SESSIONS:-not recorded; see the run}" "${INTEL_SUITE:-not recorded; see the run}")
           if [ -n "$issue" ]; then
             gh issue edit "$issue" --repo "$GITHUB_REPOSITORY" --body "$body"
           else
