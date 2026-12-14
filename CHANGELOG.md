@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.25](https://github.com/szTheory/nesturbator/compare/v0.1.24...v0.1.25) (2026-12-14)
+
+
+### Features
+
+* **bus:** reproduce the unstable SH* stores and RDY halt ([#110](https://github.com/szTheory/nesturbator/issues/110)) ([306c48a](https://github.com/szTheory/nesturbator/commit/306c48a593664daa0ebfec0b1d1944cfb21a4cae))
+
 ## [0.1.24](https://github.com/szTheory/nesturbator/compare/v0.1.23...v0.1.24) (2026-12-14)
 
 
