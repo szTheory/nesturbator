@@ -401,7 +401,8 @@ set(caller_shape_args
   "-DMIGRATION=${SOURCE_DIR}/tests/accuracy/migration.tsv"
   "-DFULL_REPORT=${WORK}/absent-report.tsv"
   "-DCANDIDATE_IDENTITY="
-  "-DCANDIDATE_DISPOSITIONS=")
+  "-DCANDIDATE_DISPOSITIONS="
+  "-DPROTECTED_LIST=${SOURCE_DIR}/tests/accuracy/protected-pass.txt")
 
 execute_process(
   COMMAND ${CMAKE_COMMAND} ${caller_shape_args} "-DFULL_ENABLED=OFF"
