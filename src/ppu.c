@@ -780,7 +780,13 @@ uint8_t nesturbator__ppu_register_read(struct nesturbator *nes, uint16_t reg)
             else
                 value = 0xffu;
         } else {
-            value = nes->ppu.oam[nes->ppu.oam_addr];
+            uint8_t addr = nes->ppu.oam_addr;
+            value = nes->ppu.oam[addr];
+            /* An OAM attribute byte (address & 3 == 2) reads bits 2-4 as
+               zero, so a value written there reads back masked. [AccuracyCoin
+               TEST_APURegActivation, test 6; NESdev Wiki, PPU OAM] */
+            if ((addr & 3u) == 2u)
+                value = (uint8_t)(value & 0xe3u);
         }
     } else if (reg == 0x2007u) {
         uint8_t memory_value = nesturbator__ppu_read(nes, nes->ppu.v);

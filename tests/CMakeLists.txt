@@ -1392,6 +1392,7 @@ target_link_libraries(accuracy.scoreboard PRIVATE nesturbator::nesturbator)
 target_compile_definitions(accuracy.scoreboard PRIVATE
   NESTURBATOR_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
   NESTURBATOR_PROTECTED_EVIDENCE_DIR="${ACCURACYCOIN_PROTECTED_WORK}"
+  NESTURBATOR_DISPOSITIONS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/cmake/accuracycoin_candidate_dispositions.tsv"
   $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
 nesturbator_warnings(accuracy.scoreboard)
 add_test(NAME accuracy.scoreboard COMMAND accuracy.scoreboard --scoreboard-syntax)

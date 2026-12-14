@@ -52,7 +52,7 @@ static const uint8_t state_magic[8] = {0x89u, 0x4eu, 0x54u, 0x53u, 0x0du, 0x0au,
    and arrays of them, so the sizes are the same on every platform. Structs that also hold
    pointers are checked by the offset of their last saved field instead. */
 _Static_assert(sizeof(struct nesturbator__cpu) == 20u, "cpu fields changed: update cpu_io");
-_Static_assert(sizeof(struct nesturbator__bus) == 2061u, "bus fields changed: update bus_io");
+_Static_assert(sizeof(struct nesturbator__bus) == 2062u, "bus fields changed: update bus_io");
 _Static_assert(sizeof(struct nesturbator__pulse) == 16u, "pulse fields changed: update pulse_io");
 _Static_assert(sizeof(struct nesturbator__triangle) == 14u,
                "triangle fields changed: update triangle_io");
@@ -195,6 +195,7 @@ static void bus_io(struct nesturbator__sio *io, struct nesturbator__bus *b)
 {
     nesturbator__sio_bytes(io, b->ram, sizeof b->ram);
     nesturbator__sio_u8(io, &b->open_bus, 255u);
+    nesturbator__sio_u8(io, &b->internal_bus, 255u);
     nesturbator__sio_u8(io, &b->apu_get_put_phase, 1u);
     nesturbator__sio_u8(io, &b->oam_dma_pending, 1u);
     nesturbator__sio_u8(io, &b->oam_dma_page, 255u);
@@ -428,13 +429,18 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
        frame (the `while (nes->ppu.ppu_ticks + 8u <= ticks)` loop in src/ppu.c), so a hostile gap
        would not finish. A running core leaves the PPU within one dot of the CPU; a state saved
        right after nesturbator_reset is up to 7 CPU cycles behind. A gap below one frame loads and
-       costs at most one frame of catch-up (Pitfall P5). The header ticks is also capped at
-       STATE_TICKS_MAX: `ppu_ticks + 8u <= ticks` and `ticks + NESTURBATOR_TICKS_PER_FRAME` wrap
-       near 2^64 and would then never finish. ppu_ticks <= ticks, so it is capped too. The other
-       64-bit stamps (cpu_cycle, the MMC1 and MMC3 write stamps) are only compared by equality or
-       by wrapping difference, never used as a loop bound. */
-    nesturbator__sio_check(io, ppu_ticks <= io->ticks && io->ticks <= STATE_TICKS_MAX &&
-                                   io->ticks - ppu_ticks < NESTURBATOR_TICKS_PER_FRAME);
+       costs at most one frame of catch-up (Pitfall P5). The deferred second $2006 write at a tile
+       boundary (BUS-03) processes the next address dot one PPU dot ahead of the CPU, so a frame
+       that ends on that seam saves ppu_ticks = ticks + 8; accept exactly that one-dot lead and
+       reject any larger lead. The header ticks is also capped at STATE_TICKS_MAX:
+       `ppu_ticks + 8u <= ticks` and `ticks + NESTURBATOR_TICKS_PER_FRAME` wrap near 2^64 and would
+       then never finish, so ppu_ticks is capped too. The other 64-bit stamps (cpu_cycle, the MMC1
+       and MMC3 write stamps) are only compared by equality or by wrapping difference, never used
+       as a loop bound. */
+    nesturbator__sio_check(io, io->ticks <= STATE_TICKS_MAX &&
+                                   (ppu_ticks <= io->ticks
+                                        ? io->ticks - ppu_ticks < NESTURBATOR_TICKS_PER_FRAME
+                                        : ppu_ticks - io->ticks == 8u));
     nesturbator__sio_u16(io, &p->scanline, 261u);
     nesturbator__sio_u16(io, &p->dot, 340u);
     nesturbator__sio_u8(io, &p->odd_frame, 1u);

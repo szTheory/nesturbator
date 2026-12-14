@@ -54,7 +54,19 @@ extern "C" {
 #define NESTURBATOR_ABI_VERSION 1
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
-   the same inputs. Revision 18 keeps the 8 KiB PRG RAM of an iNES 1 mapper 4
+   the same inputs. Revision 19 splits the CPU's external open-bus latch from
+   a serialized internal data-bus latch: a $4015 read returns the APU status
+   on the internal bus without driving the external bus, every other CPU read
+   and every CPU write drives both latches, an OAM DMA source read drives both
+   latches so a following $4015 activation takes its open-bus bit 5 from the
+   fetched byte, and a DMC memory get drives only the external latch so the
+   internal latch keeps the parked read's value. Both OAM and DMC DMA derive
+   APU register activation
+   from the parked CPU address and the source address's low five bits, and
+   the controller shift register latches on the bit-0-high $4016 write only
+   when it lands on the APU PUT phase. These changes alter the frames of
+   programs that observe open bus around $4015-$4017 or DMA. Revision 18
+   keeps the 8 KiB PRG RAM of an iNES 1 mapper 4
    image always enabled and writable and ignores the $A001 enable and
    write-protect bits for iNES 1 only, while NES 2-format MMC3 keeps exact gating;
    this changes the frames of iNES 1 mapper 4 programs that write $A001.
@@ -124,7 +136,7 @@ extern "C" {
    write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
    that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
    pipeline. */
-#define NESTURBATOR_BEHAVIOUR_REVISION 18
+#define NESTURBATOR_BEHAVIOUR_REVISION 19
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with
@@ -141,7 +153,9 @@ extern "C" {
    Version 7 adds the five-bit secondary-OAM address counter and its overflow latch, and the
    pending $2001 mask and its three-dot effect countdown, so a save taken during sprite evaluation
    or a rendering-enable transition resumes the same counter, latch and pending mask.
-   Formats 1 through 6 are refused with
+   Version 8 adds the serialized internal data-bus latch beside the external open-bus latch, so a
+   save taken between a $4015 read and the next external bus drive resumes both latch values.
+   Formats 1 through 7 are refused with
    NESTURBATOR_ERR_STATE_FORMAT. Completed interrupt-entry actions form internal load cutpoints;
    ordinary instruction and frame execution drains a restored entry before returning to the next
    instruction boundary. Public frame calls remain synchronous and do not expose a mid-entry stop.
@@ -150,7 +164,7 @@ extern "C" {
    saved bytes. A fix that changes only emulated output raises NESTURBATOR_BEHAVIOUR_REVISION
    instead, which a state records but a load does not enforce. Raising it is not a breaking change
    to the C interface and leaves NESTURBATOR_ABI_VERSION as it is. */
-#define NESTURBATOR_STATE_FORMAT_VERSION 7
+#define NESTURBATOR_STATE_FORMAT_VERSION 8
 
 /* Result of a call. Values are fixed and only appended. */
 enum nesturbator_status {
@@ -698,10 +712,12 @@ uint64_t nesturbator_save_generation(const nesturbator *inst);
  *     NESTURBATOR_ERR_STATE_SIZE.
  *  6. A CRC-32 mismatch gives NESTURBATOR_ERR_STATE_CHECKSUM.
  *  7. A header size other than 64, a reserved header byte other than zero, or any field out of
- *     range gives NESTURBATOR_ERR_STATE_INVALID. Out of range includes a PPU position that is
- *     ahead of the header's ticks or a whole frame or more behind them, and a header ticks above
- *     2^62 (a count near 2^64 would wrap the frame loop), so a hostile state cannot
- *     make the next frame run for longer than about one frame of emulated work.
+ *     range gives NESTURBATOR_ERR_STATE_INVALID. Out of range includes a PPU position more than
+ *     one dot (8 ticks) ahead of the header's ticks or a whole frame or more behind them, and a
+ *     header ticks above 2^62 (a count near 2^64 would wrap the frame loop), so a hostile state
+ *     cannot make the next frame run for longer than about one frame of emulated work. The one
+ *     accepted lead is the deferred second $2006 write at a tile boundary, which leaves the PPU
+ *     one address dot past the CPU.
  * A flipped byte therefore reports the first check it breaks: the magic or version gives
  * FORMAT, an identity field gives CARTRIDGE, the total size gives SIZE, and any other byte,
  * including the recorded behaviour revision, gives CHECKSUM. The behaviour revision is recorded

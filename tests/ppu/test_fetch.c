@@ -5,6 +5,7 @@
    formulas, written out in each comment; they are not copied from the implementation. The
    test board logs PPU address bus bit-12 edges as (level, tick). The dots here are 1-based; the
    MMC3 page's 260 and 324 are 0-based. */
+#include <stdlib.h>
 #include <string.h>
 
 #include "internal.h"
@@ -532,6 +533,180 @@ static void test_hybrid_garbage_nametable_read(void)
     ppu_fixture_free(nes);
 }
 
+/* BUS-03: a second $2006 write that lands between the PPU address dot and its read dot updates
+   v before the read. The address dot at dot 1 (tick 8) drives $2419 and ALE latches $19; the
+   second write then sets v = t = $2F00; the read dot at dot 2 (tick 16) rebuilds its high six
+   bits from the new v and keeps the ALE low byte, so the bus reads $2F19. The trailing dot 3
+   (attribute address) overwrites bus_addr with $2FF0. The wrong-model control is the shipped
+   pre-change order: the whole cycle's dots run before the side effect, so the read dot still
+   sees the old v and reads $2419. [NESdev Wiki, PPU scrolling; AccuracyCoin TEST_HybridAddresses]
+ */
+static void test_hybrid_2f19_read(void)
+{
+    /* The shipped write path: the side effect lands at M2's rise inside cycle(), and the
+       trailing catch-up then processes dot 3. Seed the two nametable bytes the old and new
+       models would read so the read-dot data still distinguishes them after the full write. */
+    struct nesturbator *nes = start(0u, 0u, 0x18u, 0u, 0u);
+    nesturbator__ppu_write(nes, 0x2f19u, 0xa5u); /* new v: $2F00 | ALE $19 */
+    nesturbator__ppu_write(nes, 0x2419u, 0x5au); /* old v: $2000 | ($2419 & $0FFF) */
+    nes->ppu.ppu_ticks = 0u;
+    nes->ticks = 0u;
+    nes->ppu.dot = 0u;
+    nes->ppu.v = 0x2419u;
+    nes->ppu.address_latch = 1u;
+    nes->ppu.t = 0x2f00u;
+    nesturbator__bus_write(nes, 0x2006u, 0x00u);
+    CHECK_EQ_HEX(nes->ppu.v, 0x2f00u);
+    CHECK_EQ_HEX(nes->ppu.bg_nt, 0xa5u); /* the read dot took its high bits from the new v */
+    CHECK_EQ_HEX(nes->ppu.bus_addr, 0x2ff0u);
+    ppu_fixture_free(nes);
+
+    /* The read dot observed before dot 3: step the write's own phases by hand. */
+    nes = start(0u, 0u, 0x18u, 0u, 0u);
+    nes->ppu.ppu_ticks = 0u;
+    nes->ticks = 0u;
+    nes->ppu.dot = 0u;
+    nes->ppu.v = 0x2419u;
+    nes->ppu.address_latch = 1u;
+    nes->ppu.t = 0x2f00u;
+    nes->ticks += 9u;
+    nesturbator__ppu_run_until(nes, 9u); /* dot 1, tick 8: the address dot */
+    CHECK_EQ_HEX(nes->ppu.ale_latch, 0x19u);
+    CHECK_EQ_HEX(nes->ppu.bus_addr, 0x2419u);
+    nesturbator__ppu_register_write(nes, 0x2006u, 0x00u); /* second write: v = t */
+    CHECK_EQ_HEX(nes->ppu.v, 0x2f00u);
+    nes->ticks += 15u;
+    nesturbator__ppu_run_until(nes, 16u); /* dot 2, tick 16: the read dot */
+    printf("CASE hybrid-2f19 read-dot bus=%04x v=%04x ale=%02x\n", (unsigned)nes->ppu.bus_addr,
+           (unsigned)nes->ppu.v, (unsigned)nes->ppu.ale_latch);
+    CHECK_EQ_HEX(nes->ppu.bus_addr, 0x2f19u);
+    nesturbator__ppu_run_until(nes, 24u); /* dot 3 overwrites the read-dot value */
+    CHECK_EQ_HEX(nes->ppu.bus_addr, 0x2ff0u);
+    ppu_fixture_free(nes);
+
+    /* Wrong-model control: the shipped order applies the side effect after dots 1 and 2, so the
+       read dot reports the old v. The case must reject it. */
+    nes = start(0u, 0u, 0x18u, 0u, 0u);
+    nes->ppu.ppu_ticks = 0u;
+    nes->ticks = 0u;
+    nes->ppu.dot = 0u;
+    nes->ppu.v = 0x2419u;
+    nes->ppu.address_latch = 1u;
+    nes->ppu.t = 0x2f00u;
+    nes->ticks += 9u;
+    nesturbator__ppu_run_until(nes, 9u);
+    nes->ticks += 15u;
+    nesturbator__ppu_run_until(nes, 16u); /* dots 1 and 2 with the old v */
+    CHECK_EQ_HEX(nes->ppu.bus_addr, 0x2419u);
+    CHECK(nes->ppu.bus_addr != 0x2f19u);
+    nesturbator__ppu_register_write(nes, 0x2006u, 0x00u);
+    nesturbator__ppu_run_until(nes, 24u);
+    CHECK_EQ_HEX(nes->ppu.bus_addr, 0x2ff0u);
+    ppu_fixture_free(nes);
+}
+
+/* BUS-03, campaign alignment: the write's own cycle starts on a dot whose
+   M2-rise catch-up processes the background nametable read dot first, not the
+   address dot. The focused test above starts on the address dot, so the
+   pre-fix order (catch up, then apply v = t) still works there; this case
+   starts on the address dot's predecessor at dot 201, so the catch-up would
+   read the old v ($2C19) before the side effect. With the phase-aware split
+   the write applies before the catch-up, so the read dot at dot 202 mixes the
+   new v ($2F00) with ALE $19 and reads $2F19 = $A5. Dot 203 then puts the
+   attribute address $2FF0 on the bus. */
+static void test_hybrid_2f19_read_dot_at_m2_rise(void)
+{
+    struct nesturbator *nes = start(0u, 0u, 0x18u, 0u, 201u);
+    nesturbator__ppu_write(nes, 0x2f19u, 0xa5u); /* new v: $2F00 | ALE $19 */
+    nesturbator__ppu_write(nes, 0x2c19u, 0x5au); /* old v: $2000 | ($2C19 & $0FFF) */
+    /* After dot 201 the PPU is at tick 1608; the CPU cycle starts one tick
+       before, so its +9 M2-rise catch-up processes dot 202 (the read dot). */
+    nes->ppu.ppu_ticks = 201u * 8u;
+    nes->ticks = 201u * 8u - 1u;
+    nes->ppu.v = 0x2c19u;
+    nes->ppu.ale_latch = 0x19u;
+    nes->ppu.address_latch = 1u;
+    nes->ppu.t = 0x2f00u;
+    nesturbator__bus_write(nes, 0x2006u, 0x00u);
+    CHECK_EQ_HEX(nes->ppu.v, 0x2f00u);
+    CHECK_EQ_HEX(nes->ppu.bg_nt, 0xa5u); /* the read dot took its high bits from the new v */
+    CHECK_EQ_HEX(nes->ppu.bus_addr, 0x2ff0u);
+    ppu_fixture_free(nes);
+}
+
+/* BUS-03, campaign alignment: the AccuracyCoin Hybrid Addresses Test 2 write
+   starts at PPU dot 181 during the pattern-low fetch of a tile. Its own cycle
+   spans dots 182-184 (the pattern-low read, attribute address and attribute
+   read), so the next nametable address dot is 185 and its read dot is 186.
+   The console needs v = t after dot 185 (which latches ALE $19 from $2C19,
+   the old v plus the dot-184 coarse-X increment) and before dot 186, so the
+   read dot rebuilds $2F19 from the new v and the latched low byte. The
+   M2-rise order applied v = t after dot 182, three dots too early, so dots
+   183-185 used the new v and the read dot saw $2F01. This case starts at dot
+   181 with the campaign's v = $4C18 and one following CPU read; it fails when
+   the side effect lands before dot 185. [NESdev Wiki, PPU scrolling;
+   AccuracyCoin TEST_HybridAddresses] */
+static void test_hybrid_2f19_campaign_alignment(void)
+{
+    struct nesturbator *nes = start(0u, 0u, 0x18u, 0u, 181u);
+    nesturbator__ppu_write(nes, 0x2f19u, 0xcau); /* correct read: new v $2F00 | ALE $19 */
+    nesturbator__ppu_write(nes, 0x2c19u, 0x24u); /* address dot 185 with old v $4C19 */
+    nesturbator__ppu_write(nes, 0x2c18u, 0x24u); /* old-v read before the coarse-X increment */
+    /* The real CPU/PPU phase has ppu_ticks == ticks when a bus cycle starts. */
+    nes->ppu.ppu_ticks = 181u * 8u;
+    nes->ticks = 181u * 8u;
+    nes->ppu.v = 0x4c18u;
+    nes->ppu.t = 0x2f00u;
+    nes->ppu.address_latch = 1u;
+    nesturbator__bus_write(nes, 0x2006u, 0x00u);
+    /* One CPU read: its before-close catch-up processes dots 185 and 186. */
+    (void)nesturbator__bus_read(nes, 0x0000u);
+    CHECK_EQ_HEX(nes->ppu.bg_nt, 0xcau); /* the read dot used $2F19 */
+    ppu_fixture_free(nes);
+}
+
+/* CR-01: the deferred second $2006 write processes the next address dot one
+   PPU dot ahead of the CPU, so a frame that ends on that seam leaves
+   ppu_ticks = ticks + 8. A host rewind slot taken at that frame must reload.
+   Save immediately after the deferred write (the state a frame boundary can
+   leave) and load it into a fresh instance: the loader accepts the one-dot
+   lead and restores the same PPU position and ticks. */
+static void test_deferred_2006_state_roundtrip(void)
+{
+    struct nesturbator *nes = start(0u, 0u, 0x18u, 0u, 181u);
+    nes->ppu.mask_pending = nes->ppu.mask; /* no $2001 transition pending */
+    nes->ppu.ppu_ticks = 181u * 8u;
+    nes->ticks = 181u * 8u;
+    nes->ppu.v = 0x4c18u;
+    nes->ppu.t = 0x2f00u;
+    nes->ppu.address_latch = 1u;
+    nesturbator__bus_write(nes, 0x2006u, 0x00u);
+    /* The deferred path left the PPU one dot past the CPU. */
+    CHECK_EQ_U64(nes->ppu.ppu_ticks, nes->ticks + 8u);
+
+    size_t size = nesturbator_state_size(nes);
+    CHECK(size != 0u);
+    uint8_t *state = (uint8_t *)malloc(size);
+    CHECK(state != NULL);
+    if (state == NULL) {
+        ppu_fixture_free(nes);
+        return;
+    }
+    CHECK_EQ_U64(nesturbator_save_state(nes, state, size), NESTURBATOR_OK);
+
+    struct nesturbator *loaded = start(0u, 0u, 0x18u, 0u, 0u);
+    CHECK_EQ_U64(nesturbator_load_state(loaded, state, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(loaded->ticks, nes->ticks);
+    CHECK_EQ_U64(loaded->ppu.ppu_ticks, nes->ppu.ppu_ticks);
+    CHECK_EQ_U64(loaded->ppu.dot, nes->ppu.dot);
+    CHECK_EQ_U64(loaded->ppu.scanline, nes->ppu.scanline);
+    CHECK_EQ_HEX(loaded->ppu.v, nes->ppu.v);
+
+    free(state);
+    ppu_fixture_free(loaded);
+    ppu_fixture_free(nes);
+}
+
 int main(void)
 {
     test_coarse_x_increments();
@@ -553,5 +728,9 @@ int main(void)
     test_empty_slot_fetches();
     test_sprite_slot_order();
     test_hybrid_garbage_nametable_read();
+    test_hybrid_2f19_read();
+    test_hybrid_2f19_read_dot_at_m2_rise();
+    test_hybrid_2f19_campaign_alignment();
+    test_deferred_2006_state_roundtrip();
     CHECK_DONE();
 }

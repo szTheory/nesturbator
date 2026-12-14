@@ -11,6 +11,7 @@
 #define MAX_MIGRATION_ROWS 32u
 #define MAX_REPORT_ROWS ACCURACYCOIN_MAX_PAGE_ROWS
 #define MAX_METADATA_FIELDS 64u
+#define MAX_DISPOSITION_ROWS 64u
 #define SCOREBOARD_LINE_SIZE 4096u
 #define SCOREBOARD_KEY_SIZE 128u
 #define SCOREBOARD_VALUE_SIZE 256u
@@ -20,6 +21,9 @@
 #endif
 #ifndef NESTURBATOR_PROTECTED_EVIDENCE_DIR
 #define NESTURBATOR_PROTECTED_EVIDENCE_DIR "build/accuracycoin/protected"
+#endif
+#ifndef NESTURBATOR_DISPOSITIONS_PATH
+#define NESTURBATOR_DISPOSITIONS_PATH ""
 #endif
 
 typedef struct scoreboard_row {
@@ -71,6 +75,20 @@ typedef struct page_observation {
     size_t count;
 } page_observation;
 
+typedef struct disposition {
+    char key[SCOREBOARD_KEY_SIZE];
+    char reason[512];
+} disposition;
+
+typedef struct reference_parts {
+    unsigned page;
+    char attempt_id[64];
+    unsigned row;
+    char raw[8];
+    uint64_t frames;
+    char status[16];
+} reference_parts;
+
 typedef struct protected_context {
     scoreboard_row baseline[MAX_SCOREBOARD_ROWS];
     scoreboard_row candidate[MAX_SCOREBOARD_ROWS];
@@ -78,6 +96,8 @@ typedef struct protected_context {
     size_t candidate_count;
     protected_migration migrations[MAX_MIGRATION_ROWS];
     size_t migration_count;
+    disposition dispositions[MAX_DISPOSITION_ROWS];
+    size_t disposition_count;
     accuracycoin_directory old_directory;
     accuracycoin_directory new_directory;
     accuracycoin_directory candidate_directory;
@@ -764,6 +784,44 @@ static int load_migrations(const char *path, protected_context *context, char *e
     return 1;
 }
 
+static int load_dispositions(protected_context *context, char *error, size_t error_size)
+{
+    const char *path = NESTURBATOR_DISPOSITIONS_PATH;
+    FILE *file;
+    char line[SCOREBOARD_LINE_SIZE];
+    if (path[0] == '\0')
+        return 1;
+    file = fopen(path, "r");
+    if (file == NULL)
+        return set_error(error, error_size, "cannot read candidate dispositions table");
+    while (fgets(line, sizeof line, file) != NULL) {
+        char *fields[2];
+        size_t count = 0u;
+        disposition *entry;
+        if (line[0] == '\n' || line[0] == '\r' || line[0] == '\0')
+            continue;
+        if (!split_tabs(line, fields, 2u, &count) || count != 2u ||
+            context->disposition_count >= MAX_DISPOSITION_ROWS) {
+            (void)fclose(file);
+            return set_error(error, error_size,
+                             "candidate disposition row is malformed or oversized");
+        }
+        if (fields[0][0] == '\0' || fields[1][0] == '\0') {
+            (void)fclose(file);
+            return set_error(error, error_size, "candidate disposition row is empty");
+        }
+        entry = &context->dispositions[context->disposition_count++];
+        if (!copy_text(entry->key, sizeof entry->key, fields[0]) ||
+            !copy_text(entry->reason, sizeof entry->reason, fields[1])) {
+            (void)fclose(file);
+            return set_error(error, error_size, "candidate disposition field exceeds its bound");
+        }
+    }
+    if (ferror(file) != 0 || fclose(file) != 0)
+        return set_error(error, error_size, "candidate dispositions table read failed");
+    return 1;
+}
+
 static const protected_migration *migration_find(const protected_context *context, const char *key,
                                                  int use_new_key)
 {
@@ -773,6 +831,47 @@ static const protected_migration *migration_find(const protected_context *contex
         if (strcmp(candidate, key) == 0)
             return &context->migrations[i];
     }
+    return NULL;
+}
+
+static int parse_reference(const char *reference, reference_parts *parts)
+{
+    unsigned long long frames = 0u;
+    int consumed = 0;
+    int matched;
+    memset(parts, 0, sizeof *parts);
+    matched = sscanf(reference,
+                     "new/page-%2u/report.tsv#attempt=%63[^;];row=%u;raw=%7[^;];"
+                     "frames=%llu;status=%15[^;]%n",
+                     &parts->page, parts->attempt_id, &parts->row, parts->raw, &frames,
+                     parts->status, &consumed);
+    if (matched != 6 || consumed <= 0 || reference[consumed] != '\0')
+        return 0;
+    parts->frames = (uint64_t)frames;
+    return 1;
+}
+
+static int reason_documents_frame_shift(const char *reason, uint64_t from, uint64_t to)
+{
+    char needle[64];
+    (void)snprintf(needle, sizeof needle, "frames %llu->%llu", (unsigned long long)from,
+                   (unsigned long long)to);
+    const char *hit = strstr(reason, needle);
+    if (hit == NULL)
+        return 0;
+    /* The documented target must end at a non-digit or the end of the string,
+       so a shorter value that is only a numeric prefix of the documented one
+       (`frames 122->12` inside `frames 122->124`) does not authorise an
+       unrelated earlier stop. */
+    unsigned char next = (unsigned char)hit[strlen(needle)];
+    return next < '0' || next > '9';
+}
+
+static const disposition *disposition_find(const protected_context *context, const char *key)
+{
+    for (size_t i = 0u; i < context->disposition_count; i++)
+        if (strcmp(context->dispositions[i].key, key) == 0)
+            return &context->dispositions[i];
     return NULL;
 }
 
@@ -849,9 +948,29 @@ static int validate_migration_row(const protected_context *context,
                    new_observation->page, new_observation->attempt_id, new_observation->row,
                    new_observation->raw, (unsigned long long)new_observation->frames,
                    new_observation->status);
-    if (strcmp(expected_reference, migration->new_observation_reference) != 0)
-        return set_error(error, error_size,
-                         "migration new-observation link differs from fresh measured evidence");
+    if (strcmp(expected_reference, migration->new_observation_reference) != 0) {
+        reference_parts expected_parts;
+        reference_parts recorded_parts;
+        const disposition *documented;
+        if (!parse_reference(expected_reference, &expected_parts) ||
+            !parse_reference(migration->new_observation_reference, &recorded_parts))
+            return set_error(error, error_size,
+                             "migration new-observation link differs from fresh measured evidence");
+        if (expected_parts.page != recorded_parts.page ||
+            strcmp(expected_parts.attempt_id, recorded_parts.attempt_id) != 0 ||
+            expected_parts.row != recorded_parts.row ||
+            strcmp(expected_parts.raw, recorded_parts.raw) != 0 ||
+            strcmp(expected_parts.status, recorded_parts.status) != 0 ||
+            expected_parts.frames == recorded_parts.frames)
+            return set_error(error, error_size,
+                             "migration new-observation link differs from fresh measured evidence");
+        documented = disposition_find(context, migration->new_key);
+        if (documented == NULL ||
+            !reason_documents_frame_shift(documented->reason, recorded_parts.frames,
+                                          expected_parts.frames))
+            return set_error(error, error_size,
+                             "migration new-observation link differs from fresh measured evidence");
+    }
     return 1;
 }
 
@@ -1048,6 +1167,8 @@ static int verify_context(protected_context *context, const char *baseline_path,
         return set_error(error, error_size,
                          "protected metadata does not bind pin, inventory schema, and denominator");
     if (!load_migrations(migration_path, context, error, error_size))
+        return 0;
+    if (!load_dispositions(context, error, error_size))
         return 0;
 
     baseline_is_old = strcmp(context->baseline_pin, context->old_directory.pin) == 0;
@@ -1297,11 +1418,52 @@ static int main_verify(void)
         NESTURBATOR_SOURCE_DIR "/tests/accuracy/migration.tsv", NESTURBATOR_PROTECTED_EVIDENCE_DIR);
 }
 
+static int reference_selftest(void)
+{
+    reference_parts expected;
+    reference_parts recorded;
+    if (!parse_reference(
+            "new/page-14/report.tsv#attempt=page-14-cold-01;row=1;raw=0x01;frames=124;status=pass",
+            &expected) ||
+        !parse_reference(
+            "new/page-14/report.tsv#attempt=page-14-cold-01;row=1;raw=0x01;frames=122;status=pass",
+            &recorded))
+        return 0;
+    if (expected.page != 14u || expected.row != 1u || expected.frames != 124u ||
+        strcmp(expected.attempt_id, "page-14-cold-01") != 0 || strcmp(expected.raw, "0x01") != 0 ||
+        strcmp(expected.status, "pass") != 0)
+        return 0;
+    if (!reason_documents_frame_shift("page-level shift: frames 122->124, status/raw unchanged",
+                                      recorded.frames, expected.frames))
+        return 0;
+    if (reason_documents_frame_shift("page-level shift: frames 122->124", recorded.frames, 125u))
+        return 0;
+    /* A shorter target that is only a numeric prefix of the documented one must
+       not authorise an earlier stop (`122->12` and `122->1` in `122->124`). */
+    if (reason_documents_frame_shift("page-level shift: frames 122->124", recorded.frames, 12u))
+        return 0;
+    if (reason_documents_frame_shift("page-level shift: frames 122->124", recorded.frames, 1u))
+        return 0;
+    /* The exact documented shift at the end of the string is accepted. */
+    if (!reason_documents_frame_shift("frames 122->124", recorded.frames, expected.frames))
+        return 0;
+    if (reason_documents_frame_shift("no frame shift documented", recorded.frames, expected.frames))
+        return 0;
+    if (parse_reference("new/page-14/report.tsv#attempt=page-14-cold-01;row=1;raw=0x01;frames=124",
+                        &expected))
+        return 0;
+    return 1;
+}
+
 static int scoreboard_syntax(void)
 {
     scoreboard_row rows[MAX_SCOREBOARD_ROWS];
     size_t count = 0u;
     char error[256];
+    if (!reference_selftest()) {
+        (void)fprintf(stderr, "scoreboard: reference parser self-test failed\n");
+        return 1;
+    }
     if (!load_scoreboard(NESTURBATOR_SOURCE_DIR "/tests/accuracy/scoreboard.txt", rows, &count,
                          error, sizeof error)) {
         (void)fprintf(stderr, "scoreboard: %s\n", error);

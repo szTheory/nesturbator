@@ -473,15 +473,16 @@ static uint8_t dma_oam_wrong_arbiter(struct nesturbator *nes, uint8_t page, uint
             if (initial == 0u)
                 oam_get = 0u;
         } else if (initial != 0u) {
-            (void)oam_bus_read(nes, halted_read, &dmc_sample_ready);
+            (void)oam_bus_read(nes, halted_read, &dmc_sample_ready, 0u);
         } else if (oam_get != 0u) {
             if (have_latched == 0u && offset < 256u) {
                 uint16_t source = (uint16_t)(((uint16_t)page << 8) | offset);
-                latched = oam_bus_read(nes, source, &dmc_sample_ready);
+                latched = oam_bus_read(nes, source, &dmc_sample_ready, 1u);
+                dma_register_activation(nes, halted_read, source, latched);
                 have_latched = 1u;
                 offset++;
             } else {
-                (void)oam_bus_read(nes, halted_read, &dmc_sample_ready);
+                (void)oam_bus_read(nes, halted_read, &dmc_sample_ready, 0u);
             }
             oam_get = 0u;
         } else {
@@ -489,7 +490,7 @@ static uint8_t dma_oam_wrong_arbiter(struct nesturbator *nes, uint8_t page, uint
                 oam_bus_put(nes, latched, &dmc_sample_ready);
                 have_latched = 0u;
             } else {
-                (void)oam_bus_read(nes, halted_read, &dmc_sample_ready);
+                (void)oam_bus_read(nes, halted_read, &dmc_sample_ready, 0u);
             }
             oam_get = 1u;
         }

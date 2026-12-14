@@ -1,7 +1,7 @@
 /* STATE-04 (D-03, D-04, D-16): a hostile or damaged state is refused with the right status and
    changes nothing. For each ROM a state is made after 20 frames, then:
      1. cross-ROM matrix and no-cartridge: ERR_STATE_CARTRIDGE
-     2. format_version 0 through 6 and 8: FORMAT; header_size 63 and 65: CHECKSUM, then INVALID with
+     2. format_version 0 through 7 and 9: FORMAT; header_size 63 and 65: CHECKSUM, then INVALID with
    the CRC recomputed
      3. truncation to every length below S, S + 1 bytes, NULL arguments, S itself loads
      4. flip every header byte and body byte: the D-04 class per offset (RAM bytes with a stride
@@ -179,11 +179,11 @@ static void case_header(struct rom *r)
     struct guard g;
     uint8_t *b = copy_state(r);
     guard_open(&g, r->inst);
-    for (unsigned v = 0u; v <= 6u; ++v) {
+    for (unsigned v = 0u; v < NESTURBATOR_STATE_FORMAT_VERSION; ++v) {
         put_raw(b + H_VERSION, v, 2u);
         refuse(&g, b, r->state_size, NESTURBATOR_ERR_STATE_FORMAT, "format_version", r->path);
     }
-    put_raw(b + H_VERSION, 8u, 2u);
+    put_raw(b + H_VERSION, NESTURBATOR_STATE_FORMAT_VERSION + 1u, 2u);
     refuse(&g, b, r->state_size, NESTURBATOR_ERR_STATE_FORMAT, "format_version", r->path);
     put_raw(b + H_VERSION, NESTURBATOR_STATE_FORMAT_VERSION, 2u);
     for (unsigned hs = 63u; hs <= 65u; hs += 2u) {
@@ -275,7 +275,7 @@ static void case_two_faults(struct rom *r)
         b[H_ROM_CRC] ^= 0xffu;
         put_raw(b + H_HEADER_SIZE, 64u, 2u);
     }
-    put_raw(b + H_VERSION, 8u, 2u);
+    put_raw(b + H_VERSION, NESTURBATOR_STATE_FORMAT_VERSION + 1u, 2u);
     st_recrc(b, r->state_size);
     refuse(&g, b, r->state_size, NESTURBATOR_ERR_STATE_FORMAT, "future version", r->path);
     put_raw(b + H_VERSION, NESTURBATOR_STATE_FORMAT_VERSION, 2u);
@@ -1106,6 +1106,12 @@ static void case_ppu_gap(struct rom *r)
     put_raw(b + H_TICKS, pt, 8u);
     put_raw(b + pt_off, pt + 1u, 8u);
     load_expect(r, b, NESTURBATOR_ERR_STATE_INVALID, NESTURBATOR_OK, "ppu_ticks = ticks + 1");
+    /* The deferred second $2006 write leaves the PPU exactly one dot (8 ticks)
+       ahead; that one-dot lead loads, and a larger lead does not. */
+    put_raw(b + pt_off, pt + 8u, 8u);
+    load_expect(r, b, NESTURBATOR_OK, NESTURBATOR_OK, "ppu_ticks = ticks + 8 (one deferred dot)");
+    put_raw(b + pt_off, pt + 9u, 8u);
+    load_expect(r, b, NESTURBATOR_ERR_STATE_INVALID, NESTURBATOR_OK, "ppu_ticks = ticks + 9");
     put_raw(b + pt_off, 0u, 8u);
     put_raw(b + H_TICKS, UINT64_C(1) << 50, 8u);
     load_expect(r, b, NESTURBATOR_ERR_STATE_INVALID, NESTURBATOR_OK, "ppu_ticks = 0, ticks = 2^50");
