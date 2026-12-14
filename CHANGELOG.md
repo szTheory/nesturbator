@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.26](https://github.com/szTheory/nesturbator/compare/v0.1.25...v0.1.26) (2026-12-14)
+
+
+### Features
+
+* **bus:** qualify and release the v16 bus behavior ([3a64b11](https://github.com/szTheory/nesturbator/commit/3a64b117e5ae66bd50c5d33db9930d72180fbe0a))
+
 ## [0.1.25](https://github.com/szTheory/nesturbator/compare/v0.1.24...v0.1.25) (2026-12-14)
 
 
