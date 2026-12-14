@@ -73,6 +73,27 @@ static inline struct nesturbator *ppu_fixture_load_mmc3(uint8_t submapper)
     return (struct nesturbator *)inst;
 }
 
+/* Runs the PPU one dot. With a dots counter, also advances cpu_cycle on every third dot, as the
+   bus does; pass NULL where nothing reads cpu_cycle. */
+static inline void ppu_fixture_step(struct nesturbator *nes, unsigned *dots)
+{
+    nesturbator__ppu_run_until(nes, nes->ppu.ppu_ticks + 8u);
+    if (dots != NULL && ++*dots % 3u == 0u)
+        nes->cpu_cycle++;
+}
+
+/* Steps until the PPU stands after (line, dot). Bounded so a wrong position cannot hang. */
+static inline void ppu_fixture_step_to(struct nesturbator *nes, unsigned *dots, uint16_t line,
+                                       uint16_t dot)
+{
+    for (unsigned guard = 0u; guard < 200000u; guard++) {
+        if (nes->ppu.scanline == line && nes->ppu.dot == dot)
+            return;
+        ppu_fixture_step(nes, dots);
+    }
+    CHECK(0);
+}
+
 static inline void ppu_fixture_free(struct nesturbator *nes)
 {
     nesturbator_destroy((nesturbator *)nes);

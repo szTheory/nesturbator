@@ -13,22 +13,6 @@
 #include "../mapper_test.h"
 #include "ppu_fixture.h"
 
-static void step(struct nesturbator *nes)
-{
-    nesturbator__ppu_run_until(nes, nes->ppu.ppu_ticks + 8u);
-}
-
-/* Steps until the PPU stands after (line, dot). Bounded so a wrong position cannot hang. */
-static void step_to(struct nesturbator *nes, uint16_t line, uint16_t dot)
-{
-    for (unsigned guard = 0u; guard < 200000u; guard++) {
-        if (nes->ppu.scanline == line && nes->ppu.dot == dot)
-            return;
-        step(nes);
-    }
-    CHECK(0);
-}
-
 /* A fixture with OAM full of $FF (no sprite falls on any line under test), the given PPUCTRL
    and PPUMASK, and the PPU standing after (line, dot). */
 static struct nesturbator *start(uint8_t vertical, uint8_t control, uint8_t mask, uint16_t line,
@@ -65,18 +49,18 @@ static void test_coarse_x_increments(void)
 {
     struct nesturbator *nes = start(0u, 0u, 0x18u, 0u, 0u);
     nes->ppu.v = 0x0000u;
-    step_to(nes, 0u, 7u);
+    ppu_fixture_step_to(nes, NULL, 0u, 7u);
     CHECK_EQ_HEX(nes->ppu.v, 0x0000u);
-    step(nes);
+    ppu_fixture_step(nes, NULL);
     CHECK_EQ_HEX(nes->ppu.v, 0x0001u);
-    step_to(nes, 0u, 16u);
+    ppu_fixture_step_to(nes, NULL, 0u, 16u);
     CHECK_EQ_HEX(nes->ppu.v, 0x0002u);
     ppu_fixture_free(nes);
 
     nes = start(0u, 0u, 0x18u, 0u, 0u);
-    step_to(nes, 0u, 7u);
+    ppu_fixture_step_to(nes, NULL, 0u, 7u);
     nes->ppu.v = 0x001fu;
-    step(nes);
+    ppu_fixture_step(nes, NULL);
     CHECK_EQ_HEX(nes->ppu.v, 0x0400u); /* coarse X 31 wraps to 0 and toggles bit 10 */
     ppu_fixture_free(nes);
 }
@@ -87,9 +71,9 @@ static void test_coarse_x_increments(void)
 static void check_y_increment(uint16_t before, uint16_t expected)
 {
     struct nesturbator *nes = start(0u, 0u, 0x18u, 0u, 0u);
-    step_to(nes, 0u, 255u);
+    ppu_fixture_step_to(nes, NULL, 0u, 255u);
     nes->ppu.v = before;
-    step(nes);
+    ppu_fixture_step(nes, NULL);
     CHECK_EQ_HEX(nes->ppu.v, expected);
     ppu_fixture_free(nes);
 }
@@ -109,18 +93,18 @@ static void test_horizontal_copy_at_257(void)
 {
     struct nesturbator *nes = start(0u, 0u, 0x18u, 0u, 0u);
     nes->ppu.t = 0x041fu;
-    step_to(nes, 0u, 256u);
+    ppu_fixture_step_to(nes, NULL, 0u, 256u);
     nes->ppu.v = 0x0000u;
-    step(nes);
+    ppu_fixture_step(nes, NULL);
     CHECK_EQ_HEX(nes->ppu.v, 0x041fu);
     ppu_fixture_free(nes);
 
     /* No vertical copy on a visible line: v is untouched through dot 305. */
     nes = start(0u, 0u, 0x18u, 0u, 0u);
     nes->ppu.t = 0x6ba0u;
-    step_to(nes, 0u, 279u);
+    ppu_fixture_step_to(nes, NULL, 0u, 279u);
     nes->ppu.v = 0x7be0u;
-    step_to(nes, 0u, 305u);
+    ppu_fixture_step_to(nes, NULL, 0u, 305u);
     CHECK_EQ_HEX(nes->ppu.v, 0x7be0u);
     ppu_fixture_free(nes);
 }
@@ -131,19 +115,19 @@ static void test_vertical_copy_on_prerender_only(void)
 {
     struct nesturbator *nes = start(0u, 0u, 0x18u, 261u, 270u);
     nes->ppu.t = 0x6ba0u;
-    step_to(nes, 261u, 278u);
+    ppu_fixture_step_to(nes, NULL, 261u, 278u);
     nes->ppu.v = 0x0000u;
-    step(nes); /* dot 279 */
+    ppu_fixture_step(nes, NULL); /* dot 279 */
     CHECK_EQ_HEX(nes->ppu.v & 0x7be0u, 0x0000u);
-    step(nes); /* dot 280 */
+    ppu_fixture_step(nes, NULL); /* dot 280 */
     CHECK_EQ_HEX(nes->ppu.v & 0x7be0u, 0x6ba0u);
-    step_to(nes, 261u, 290u);
+    ppu_fixture_step_to(nes, NULL, 261u, 290u);
     nes->ppu.v = 0x0000u;
-    step(nes); /* dot 291 copies again */
+    ppu_fixture_step(nes, NULL); /* dot 291 copies again */
     CHECK_EQ_HEX(nes->ppu.v & 0x7be0u, 0x6ba0u);
-    step_to(nes, 261u, 304u);
+    ppu_fixture_step_to(nes, NULL, 261u, 304u);
     nes->ppu.v = 0x0000u;
-    step(nes); /* dot 305 does not */
+    ppu_fixture_step(nes, NULL); /* dot 305 does not */
     CHECK_EQ_HEX(nes->ppu.v, 0x0000u);
     ppu_fixture_free(nes);
 }
@@ -156,16 +140,16 @@ static void check_addresses(uint8_t control, uint16_t lo, uint16_t hi)
     struct nesturbator *nes = start(0u, control, 0x18u, 0u, 0u);
     nes->ppu.v = 0x10a2u; /* fine Y 1, coarse Y 5, coarse X 2 */
     nesturbator__ppu_write(nes, 0x20a2u, 0x35u);
-    step_to(nes, 0u, 1u);
+    ppu_fixture_step_to(nes, NULL, 0u, 1u);
     CHECK_EQ_HEX(nes->ppu.bus_addr, 0x20a2u);
-    step_to(nes, 0u, 2u);
+    ppu_fixture_step_to(nes, NULL, 0u, 2u);
     CHECK_EQ_HEX(nes->ppu.bg_nt, 0x35u);
-    step_to(nes, 0u, 3u);
+    ppu_fixture_step_to(nes, NULL, 0u, 3u);
     /* 0x23C0 | 0 | ((0x10A2 >> 4) & 0x38 = 0x08) | ((0x10A2 >> 2) & 7 = 0) */
     CHECK_EQ_HEX(nes->ppu.bus_addr, 0x23c8u);
-    step_to(nes, 0u, 5u);
+    ppu_fixture_step_to(nes, NULL, 0u, 5u);
     CHECK_EQ_HEX(nes->ppu.bus_addr, lo);
-    step_to(nes, 0u, 7u);
+    ppu_fixture_step_to(nes, NULL, 0u, 7u);
     CHECK_EQ_HEX(nes->ppu.bus_addr, hi);
     ppu_fixture_free(nes);
 }
@@ -181,18 +165,18 @@ static void test_fetch_addresses(void)
 static void test_shifter_polarity_and_hold(void)
 {
     struct nesturbator *nes = start(0u, 0u, 0x18u, 0u, 0u);
-    step_to(nes, 0u, 1u);
+    ppu_fixture_step_to(nes, NULL, 0u, 1u);
     nes->ppu.bg_shift_lo = 0u;
     nes->ppu.bg_shift_hi = 0u;
-    step(nes);
+    ppu_fixture_step(nes, NULL);
     CHECK_EQ_U64(nes->ppu.bg_shift_lo & 1u, 0u);
     CHECK_EQ_U64(nes->ppu.bg_shift_hi & 1u, 1u);
-    step_to(nes, 0u, 257u);
+    ppu_fixture_step_to(nes, NULL, 0u, 257u);
     nes->ppu.bg_shift_lo = 0xa5a5u;
     nes->ppu.bg_shift_hi = 0x5a5au;
     nes->ppu.at_shift_lo = 0x3cu;
     nes->ppu.at_shift_hi = 0xc3u;
-    step_to(nes, 0u, 321u);
+    ppu_fixture_step_to(nes, NULL, 0u, 321u);
     CHECK_EQ_HEX(nes->ppu.bg_shift_lo, 0xa5a5u);
     CHECK_EQ_HEX(nes->ppu.bg_shift_hi, 0x5a5au);
     CHECK_EQ_HEX(nes->ppu.at_shift_lo, 0x3cu);
@@ -217,11 +201,11 @@ static void test_a12_with_background_at_1000(void)
 {
     struct nesturbator *nes = start(0u, 0x10u, 0x18u, 5u, 0u);
     watch_a12(nes);
-    step_to(nes, 5u, 1u);
+    ppu_fixture_step_to(nes, NULL, 5u, 1u);
     mapper_test_edge_count = 0u;
     for (unsigned n = 2u; n <= 341u; n++) {
         unsigned before = mapper_test_edge_count;
-        step(nes);
+        ppu_fixture_step(nes, NULL);
         int expect = expected_edge_bg_at_1000(n);
         if (expect < 0) {
             CHECK_EQ_U64(mapper_test_edge_count, before);
@@ -240,7 +224,7 @@ static void test_rendering_off_bus_shows_v(void)
     struct nesturbator *nes = start(0u, 0u, 0x00u, 0u, 0u);
     nes->ppu.v = 0x5aaau;
     for (unsigned n = 0u; n < 700u; n++) {
-        step(nes);
+        ppu_fixture_step(nes, NULL);
         CHECK_EQ_HEX(nes->ppu.bus_addr, 0x1aaau); /* 0x5AAA & 0x3FFF */
     }
     ppu_fixture_free(nes);
@@ -265,13 +249,13 @@ static void test_post_render_line_shows_v(void)
 {
     struct nesturbator *nes = start(0u, 0u, 0x18u, 240u, 230u);
     watch_a12(nes);
-    step_to(nes, 240u, 239u);
+    ppu_fixture_step_to(nes, NULL, 240u, 239u);
     nes->ppu.v = 0x1234u;
-    step(nes); /* dot 240 */
+    ppu_fixture_step(nes, NULL); /* dot 240 */
     CHECK_EQ_HEX(nes->ppu.bus_addr, 0x1234u);
     check_new_edge(nes, 0u, 1u);
     for (uint16_t dot = 241u; dot <= 258u; dot++) {
-        step(nes);
+        ppu_fixture_step(nes, NULL);
         CHECK_EQ_HEX(nes->ppu.bus_addr, 0x1234u);
         CHECK_EQ_U64(mapper_test_edge_count, 1u);
     }
@@ -283,7 +267,7 @@ static void test_wrap_into_post_render_shows_v(void)
 {
     struct nesturbator *nes = start(0u, 0u, 0x18u, 239u, 330u);
     nes->ppu.v = 0x1234u;
-    step_to(nes, 240u, 0u);
+    ppu_fixture_step_to(nes, NULL, 240u, 0u);
     CHECK_EQ_HEX(nes->ppu.bus_addr, nes->ppu.v & 0x3fffu);
     ppu_fixture_free(nes);
 }
@@ -293,12 +277,12 @@ static void test_rendering_switched_off_mid_line(void)
 {
     struct nesturbator *nes = start(0u, 0x10u, 0x18u, 10u, 0u);
     watch_a12(nes);
-    step_to(nes, 10u, 102u); /* a pattern-low read dot with A12 high */
+    ppu_fixture_step_to(nes, NULL, 10u, 102u); /* a pattern-low read dot with A12 high */
     CHECK_EQ_U64(nes->ppu.bus_addr & 0x1000u, 0x1000u);
     nes->ppu.v = 0x0085u;
     nes->ppu.mask = 0u;
     unsigned before = mapper_test_edge_count;
-    step(nes);
+    ppu_fixture_step(nes, NULL);
     CHECK_EQ_HEX(nes->ppu.bus_addr, 0x0085u);
     check_new_edge(nes, before, 0u);
     ppu_fixture_free(nes);
@@ -313,10 +297,10 @@ static void test_read_dot_high_bits(void)
     watch_a12(nes);
     nes->ppu.v = 0x5000u; /* fine Y 5 */
     nesturbator__ppu_write(nes, 0x2000u, 0x35u);
-    step_to(nes, 0u, 5u);
+    ppu_fixture_step_to(nes, NULL, 0u, 5u);
     CHECK_EQ_HEX(nes->ppu.bus_addr, 0x1355u); /* 0x1000 | 0x35 * 16 | 5 */
     unsigned before = mapper_test_edge_count;
-    step(nes);
+    ppu_fixture_step(nes, NULL);
     CHECK_EQ_HEX(nes->ppu.bus_addr, 0x1355u);
     CHECK_EQ_U64(mapper_test_edge_count, before);
     ppu_fixture_free(nes);
@@ -325,10 +309,10 @@ static void test_read_dot_high_bits(void)
     watch_a12(nes);
     nes->ppu.v = 0x5000u;
     nesturbator__ppu_write(nes, 0x2000u, 0x35u);
-    step_to(nes, 0u, 5u);
+    ppu_fixture_step_to(nes, NULL, 0u, 5u);
     nesturbator__ppu_register_write(nes, 0x2000u, 0x00u);
     before = mapper_test_edge_count;
-    step(nes);
+    ppu_fixture_step(nes, NULL);
     CHECK_EQ_HEX(nes->ppu.bus_addr, 0x0355u);
     check_new_edge(nes, before, 0u);
     ppu_fixture_free(nes);
@@ -339,19 +323,19 @@ static void test_read_dot_high_bits(void)
 static void test_2006_adjacency(void)
 {
     struct nesturbator *nes = start(0u, 0u, 0x18u, 0u, 0u);
-    step_to(nes, 0u, 255u);
+    ppu_fixture_step_to(nes, NULL, 0u, 255u);
     nesturbator__ppu_register_write(nes, 0x2006u, 0x05u);
     nesturbator__ppu_register_write(nes, 0x2006u, 0x43u);
     CHECK_EQ_HEX(nes->ppu.v, 0x0543u);
-    step(nes); /* dot 256: coarse X 3 -> 4 and fine Y 0 -> 1 */
+    ppu_fixture_step(nes, NULL); /* dot 256: coarse X 3 -> 4 and fine Y 0 -> 1 */
     CHECK_EQ_HEX(nes->ppu.v, 0x1544u);
     ppu_fixture_free(nes);
 
     nes = start(0u, 0u, 0x18u, 0u, 0u);
-    step_to(nes, 0u, 258u);
+    ppu_fixture_step_to(nes, NULL, 0u, 258u);
     nesturbator__ppu_register_write(nes, 0x2006u, 0x05u);
     nesturbator__ppu_register_write(nes, 0x2006u, 0x43u);
-    step_to(nes, 0u, 320u);
+    ppu_fixture_step_to(nes, NULL, 0u, 320u);
     CHECK_EQ_HEX(nes->ppu.v, 0x0543u);
     ppu_fixture_free(nes);
 }
@@ -361,7 +345,7 @@ static void test_2006_adjacency(void)
 static void test_2007_while_rendering(void)
 {
     struct nesturbator *nes = start(0u, 0x04u, 0x18u, 10u, 0u);
-    step_to(nes, 10u, 100u);
+    ppu_fixture_step_to(nes, NULL, 10u, 100u);
     nes->ppu.v = 0x2085u;
     (void)nesturbator__ppu_register_read(nes, 0x2007u);
     CHECK_EQ_HEX(nes->ppu.v, 0x3086u); /* coarse X 5 -> 6, fine Y 2 -> 3 */
@@ -378,9 +362,9 @@ static void test_dot_zero_and_odd_frame(void)
     struct nesturbator *nes = start(0u, 0x10u, 0x18u, 0u, 320u);
     watch_a12(nes);
     nesturbator__ppu_write(nes, 0x2001u, 0x35u); /* the second tile's nametable byte */
-    step_to(nes, 0u, 340u);
+    ppu_fixture_step_to(nes, NULL, 0u, 340u);
     unsigned before = mapper_test_edge_count;
-    step(nes);
+    ppu_fixture_step(nes, NULL);
     CHECK_EQ_U64(nes->ppu.scanline, 1u);
     CHECK_EQ_U64(nes->ppu.dot, 0u);
     CHECK_EQ_U64(nes->ppu.bg_nt, 0x35u);
@@ -393,9 +377,9 @@ static void test_dot_zero_and_odd_frame(void)
     nes = start(0u, 0x10u, 0x18u, 261u, 320u);
     watch_a12(nes);
     nesturbator__ppu_write(nes, 0x2001u, 0x35u);
-    step_to(nes, 261u, 340u);
+    ppu_fixture_step_to(nes, NULL, 261u, 340u);
     before = mapper_test_edge_count;
-    step(nes);
+    ppu_fixture_step(nes, NULL);
     CHECK_EQ_U64(nes->ppu.scanline, 0u);
     CHECK_EQ_U64(nes->ppu.dot, 0u);
     CHECK_EQ_U64(nes->ppu.bg_nt, 0x35u);
@@ -408,20 +392,20 @@ static void test_dot_zero_and_odd_frame(void)
     nes = start(0u, 0x10u, 0x18u, 261u, 335u);
     nes->ppu.odd_frame = 1u;
     watch_a12(nes);
-    step_to(nes, 261u, 339u);
+    ppu_fixture_step_to(nes, NULL, 261u, 339u);
     CHECK_EQ_HEX(nes->ppu.bus_addr, 0x2000u | (nes->ppu.v & 0x0fffu));
     uint16_t nt_bus = nes->ppu.bus_addr;
     before = mapper_test_edge_count;
-    step(nes);
+    ppu_fixture_step(nes, NULL);
     CHECK_EQ_U64(nes->ppu.scanline, 0u);
     CHECK_EQ_U64(nes->ppu.dot, 0u);
     CHECK_EQ_HEX(nes->ppu.bus_addr, nt_bus);
     CHECK_EQ_U64(mapper_test_edge_count, before);
     for (unsigned dot = 1u; dot <= 4u; dot++) {
-        step(nes);
+        ppu_fixture_step(nes, NULL);
         CHECK_EQ_U64(mapper_test_edge_count, before);
     }
-    step(nes); /* dot 5: the low pattern address of the first tile */
+    ppu_fixture_step(nes, NULL); /* dot 5: the low pattern address of the first tile */
     check_new_edge(nes, before, 1u);
     ppu_fixture_free(nes);
 }
@@ -435,18 +419,18 @@ static void test_pre_render_dot_zero_shows_v(void)
     struct nesturbator *nes = start(0u, 0x10u, 0x18u, 260u, 330u);
     watch_a12(nes);
     nes->ppu.v = 0x0123u;
-    step_to(nes, 260u, 340u);
+    ppu_fixture_step_to(nes, NULL, 260u, 340u);
     unsigned before = mapper_test_edge_count;
-    step(nes);
+    ppu_fixture_step(nes, NULL);
     CHECK_EQ_U64(nes->ppu.scanline, 261u);
     CHECK_EQ_U64(nes->ppu.dot, 0u);
     CHECK_EQ_HEX(nes->ppu.bus_addr, nes->ppu.v & 0x3fffu);
     CHECK_EQ_U64(mapper_test_edge_count, before);
     for (unsigned dot = 1u; dot <= 4u; dot++) {
-        step(nes);
+        ppu_fixture_step(nes, NULL);
         CHECK_EQ_U64(mapper_test_edge_count, before);
     }
-    step(nes); /* dot 5 */
+    ppu_fixture_step(nes, NULL); /* dot 5 */
     check_new_edge(nes, before, 1u);
     ppu_fixture_free(nes);
 }
@@ -471,7 +455,7 @@ static void check_empty_slots(uint8_t control, int a12_high, uint16_t lo, uint16
     watch_a12(nes);
     for (unsigned n = 257u; n <= 321u; n++) {
         unsigned before = mapper_test_edge_count;
-        step(nes);
+        ppu_fixture_step(nes, NULL);
         int expect = a12_high ? expected_edge_empty_slots_high(n) : -1;
         if (expect < 0) {
             CHECK_EQ_U64(mapper_test_edge_count, before);
@@ -504,11 +488,11 @@ static void test_sprite_slot_order(void)
     nes->ppu.oam[5] = 0x20u;
     nes->ppu.oam[6] = 0u;
     nes->ppu.oam[7] = 8u;
-    step_to(nes, 5u, 261u);
+    ppu_fixture_step_to(nes, NULL, 5u, 261u);
     CHECK_EQ_HEX(nes->ppu.bus_addr, 0x1000u + 0x10u * 16u + 2u);
-    step_to(nes, 5u, 263u);
+    ppu_fixture_step_to(nes, NULL, 5u, 263u);
     CHECK_EQ_HEX(nes->ppu.bus_addr, 0x1000u + 0x10u * 16u + 2u + 8u);
-    step_to(nes, 5u, 269u);
+    ppu_fixture_step_to(nes, NULL, 5u, 269u);
     CHECK_EQ_HEX(nes->ppu.bus_addr, 0x1000u + 0x20u * 16u + 1u);
     ppu_fixture_free(nes);
 }
@@ -520,15 +504,15 @@ static void test_sprite_slot_order(void)
 static void test_hybrid_garbage_nametable_read(void)
 {
     struct nesturbator *nes = start(0u, 0u, 0x18u, 5u, 0u);
-    step_to(nes, 5u, 256u);
+    ppu_fixture_step_to(nes, NULL, 5u, 256u);
     nes->ppu.v = 0x0005u;
     nes->ppu.t = 0x0413u;
-    step(nes); /* dot 257 */
+    ppu_fixture_step(nes, NULL); /* dot 257 */
     CHECK_EQ_HEX(nes->ppu.bus_addr, 0x2005u);
     CHECK_EQ_HEX(nes->ppu.v, 0x0413u);
-    step(nes); /* dot 258 */
+    ppu_fixture_step(nes, NULL); /* dot 258 */
     CHECK_EQ_HEX(nes->ppu.bus_addr, 0x2405u);
-    step(nes); /* dot 259: both halves from the copied v */
+    ppu_fixture_step(nes, NULL); /* dot 259: both halves from the copied v */
     CHECK_EQ_HEX(nes->ppu.bus_addr, 0x2413u);
     ppu_fixture_free(nes);
 }
