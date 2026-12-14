@@ -39,7 +39,12 @@ set(ACCURACYCOIN_TARGET_KEYS
   "accuracycoin/Implicit DMA Abort"
   "accuracycoin/Misaligned OAM behavior"
   "accuracycoin/Frozen OAM2 Increment"
-  "accuracycoin/Misaligned OAM2 Address")
+  "accuracycoin/Misaligned OAM2 Address"
+  "accuracycoin/Open Bus"
+  "accuracycoin/Internal Data Bus"
+  "accuracycoin/Hybrid Addresses"
+  "accuracycoin/APU Register Activation"
+  "accuracycoin/Controller Strobing")
 set(ACCURACYCOIN_PROTECTED_GUARD_KEYS
   "accuracycoin/DMA + \$4015 Read"
   "accuracycoin/Misaligned OAM DMA"
@@ -1160,7 +1165,7 @@ function(accuracycoin_candidate_entry)
       message(STATUS "AccuracyCoin dispositioned non-target deltas:\n${delta_table}")
     endif()
     message(STATUS
-      "AccuracyCoin candidate PASS: exact-source 146-row report, five targets, protected union, identity=${full_identity}")
+      "AccuracyCoin candidate PASS: exact-source 146-row report, the target union, protected union, identity=${full_identity}")
   else()
     # Development/sanitizer lanes authenticate history and the current build
     # inputs, but must not claim full campaign qualification.

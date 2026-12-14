@@ -180,6 +180,11 @@ nesturbator_status nesturbator_reset(nesturbator *inst)
         return NESTURBATOR_OK;
     }
     nesturbator__ppu_run_until(inst, inst->ticks);
+    /* A deferred second $2006 write at a tile boundary can leave the PPU one
+       dot (8 ticks) past the CPU. Reset restarts the PPU at dot 0, so drop that
+       lead and align the PPU clock with the CPU before ppu_reset. */
+    if (inst->ppu.ppu_ticks > inst->ticks)
+        inst->ppu.ppu_ticks = inst->ticks;
     /* Host input state (input_pending, input_buttons, controller_latch) stays. */
     inst->bus.controller_strobe = 0u;
     inst->bus.controller_shift[0] = 0u;

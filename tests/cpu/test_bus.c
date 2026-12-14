@@ -68,6 +68,37 @@ static void test_unmapped_write(void)
     CHECK_EQ_HEX(bus_test_nes.bus.open_bus, 0xA5u);
 }
 
+/* A $4015 CPU read returns the internal latch's bit 5 and leaves the external
+   open bus unchanged. Every other CPU read and every CPU write drives both
+   latches. The superseded model merged bit 5 from the external latch; the
+   test computes that value too, so it fails if that model is restored. */
+static void test_external_internal_latch_4015(void)
+{
+    reset();
+    bus_test_nes.apu.frame_irq = 0u;
+    bus_test_nes.apu.dmc.irq = 0u;
+    bus_test_nes.bus.internal_bus = 0x20u;
+    bus_test_nes.bus.open_bus = 0x40u;
+    uint8_t status = nesturbator__apu_status_read(&bus_test_nes);
+    uint8_t superseded = (uint8_t)((status & 0xdfu) | (bus_test_nes.bus.open_bus & 0x20u));
+    CHECK_EQ_HEX(superseded, 0x00u);
+    uint8_t value = nesturbator__bus_read(&bus_test_nes, 0x4015u);
+    CHECK_EQ_HEX(value, 0x20u);
+    CHECK_EQ_HEX(bus_test_nes.bus.internal_bus, 0x20u);
+    CHECK_EQ_HEX(bus_test_nes.bus.open_bus, 0x40u);
+    CHECK(value != superseded);
+
+    /* A CPU write drives both latches; a RAM read returns the same value on
+       both, and an unmapped read keeps both at the last value. */
+    nesturbator__bus_write(&bus_test_nes, 0x0001u, 0x5Au);
+    CHECK_EQ_HEX(nesturbator__bus_read(&bus_test_nes, 0x0001u), 0x5Au);
+    CHECK_EQ_HEX(bus_test_nes.bus.open_bus, 0x5Au);
+    CHECK_EQ_HEX(bus_test_nes.bus.internal_bus, 0x5Au);
+    CHECK_EQ_HEX(nesturbator__bus_read(&bus_test_nes, 0x4020u), 0x5Au);
+    CHECK_EQ_HEX(bus_test_nes.bus.open_bus, 0x5Au);
+    CHECK_EQ_HEX(bus_test_nes.bus.internal_bus, 0x5Au);
+}
+
 /* ---- DMC DMA during OAM DMA (HWC.01 rev 23450) ----
    A 16 KiB NROM image with one sample byte at $C040 (mirrored from $8040).
    The DMC output unit schedules one request at a chosen OAM cycle so the
@@ -331,6 +362,180 @@ static void test_dmc_fetch_split_decode(void)
     nesturbator_destroy(inst);
 }
 
+/* A DMC memory get drives only the external latch. The parked repeats of
+   $4015 set the internal latch to the APU status, while the fetched byte
+   reaches only open_bus. A both-latch memory get would leave the sample byte
+   on the internal latch, so the case rejects that model. */
+static void test_dmc_fetch_external_only(void)
+{
+    nesturbator *inst = make_loaded(0x5au);
+    struct nesturbator *n = (struct nesturbator *)inst;
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return;
+    n->apu.frame_irq = 0u;
+    n->apu.dmc.irq = 0u;
+    n->bus.open_bus = 0x40u;
+    n->bus.internal_bus = 0x11u;
+    arm_fetch(n, 0xc040u, 1u);
+    /* Zero remaining clears the $4015 status bit 4, so the internal latch
+       resolves to 0x00; the fetch still completes through that path. */
+    n->apu.dmc.remaining = 0u;
+    (void)nesturbator__bus_read(n, 0x4015u);
+    CHECK_EQ_HEX(n->apu.dmc.sample_buffer, 0x5au);
+    CHECK_EQ_HEX(n->bus.open_bus, 0x5Au);
+    CHECK_EQ_HEX(n->bus.internal_bus, 0x00u);
+    /* The fetched byte must not reach the internal latch. */
+    CHECK(n->bus.internal_bus != 0x5Au);
+    nesturbator_destroy(inst);
+}
+
+/* An OAM source offset whose low five bits are $15 activates $4015 only when
+   the parked CPU address is in $4000-$401F. The activation returns the APU
+   status value to OAM at that index; every other offset still carries the
+   fetched byte. The $4015 activation clears the frame IRQ on the next GET
+   clock, so a cleared flag is the observable; parked at $4020 the flag
+   survives and the fetched byte reaches OAM. */
+static void test_oam_activation_gate(void)
+{
+    nesturbator *inst = make_loaded(0x5au);
+    struct nesturbator *n = (struct nesturbator *)inst;
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return;
+    n->ppu.mask = 0u; /* keep OAMADDR: rendering is off */
+    n->ppu.oam_addr = 0u;
+    for (uint16_t i = 0u; i < 256u; i++)
+        n->bus.ram[0x200u + i] = oam_pattern(i);
+    n->apu.frame_irq = 1u;
+    n->apu.frame_irq_inhibit = 0u;
+    n->apu.frame_irq_clear_pending = 0u;
+    n->bus.controller_strobe = 0u;
+    nesturbator__bus_write(n, 0x4014u, 0x02u);
+    (void)nesturbator__bus_read(n, 0x4000u);
+    /* $4015 returns the APU status (frame IRQ set, internal bus bit 5 clear). */
+    CHECK_EQ_HEX(n->ppu.oam[0x15], 0x40u);
+    CHECK_EQ_U64(n->apu.frame_irq, 0u);
+    CHECK_EQ_U64(n->apu.frame_irq_clear_pending, 0u);
+    for (uint16_t i = 0u; i < 256u; i++) {
+        uint8_t low = (uint8_t)(i & 0x1Fu);
+        if (low == 0x15u || low == 0x16u || low == 0x17u)
+            continue; /* the activated register offsets carry a register value */
+        if (n->ppu.oam[i] != oam_pattern(i)) {
+            printf("activation gate: OAM[%u]=%02x expected %02x\n", (unsigned)i, n->ppu.oam[i],
+                   oam_pattern(i));
+            check_failures++;
+            break;
+        }
+    }
+    CHECK_EQ_U64(n->ppu.oam_addr, 0u);
+
+    /* Parked at $4020: the same source offset activates nothing, so the frame
+       IRQ survives and the fetched byte reaches OAM. */
+    n->apu.frame_irq = 1u;
+    n->apu.frame_irq_clear_pending = 0u;
+    nesturbator__bus_write(n, 0x4014u, 0x02u);
+    (void)nesturbator__bus_read(n, 0x4020u);
+    CHECK_EQ_HEX(n->ppu.oam[0x15], oam_pattern(0x15));
+    CHECK_EQ_U64(n->apu.frame_irq, 1u);
+    CHECK_EQ_U64(n->apu.frame_irq_clear_pending, 0u);
+    CHECK_EQ_U64(n->ppu.oam_addr, 0u);
+    nesturbator_destroy(inst);
+}
+
+/* An OAM source read is a memory-only read that drives both latches. A
+   following $4015 activation takes its open-bus bit 5 from the fetched source
+   byte, so the value written to OAM at that offset carries bit 5 from the
+   source. The DMC memory get is external-only (test_dmc_fetch_external_only);
+   this pins the OAM side and rejects the external-only OAM model, which would
+   leave bit 5 from the parked halt read. */
+static void test_oam_source_internal_latch(void)
+{
+    nesturbator *inst = make_loaded(0x5au);
+    struct nesturbator *n = (struct nesturbator *)inst;
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return;
+    n->ppu.mask = 0u; /* keep OAMADDR: rendering is off */
+    n->ppu.oam_addr = 0u;
+    memset(n->bus.ram + 0x200u, 0x00, 256u);
+    n->bus.ram[0x200u + 0x15u] = 0x20u; /* source byte with internal-bus bit 5 */
+    n->apu.frame_irq = 0u;
+    n->apu.frame_irq_inhibit = 0u;
+    n->apu.frame_irq_clear_pending = 0u;
+    n->apu.dmc.irq = 0u;
+    n->bus.controller_strobe = 0u;
+    n->bus.open_bus = 0x00u;
+    n->bus.internal_bus = 0x00u;
+    nesturbator__bus_write(n, 0x4014u, 0x02u);
+    (void)nesturbator__bus_read(n, 0x4000u); /* parked in $4000-$401F */
+    /* The $4015 status is $00; bit 5 comes from the internal latch the source
+       read drove with the fetched $20. */
+    CHECK_EQ_HEX(n->ppu.oam[0x15], 0x20u);
+    CHECK(n->ppu.oam[0x15] != 0x00u);
+    nesturbator_destroy(inst);
+}
+
+/* A page-$40 OAM source whose offset low bits are $15 does not activate $4015
+   when the parked CPU address is outside $4000-$401F. The source reads are
+   memory-only, so the frame IRQ and the controller shifts survive. The
+   superseded decode read $4015/$4016/$4017 by raw source address and would
+   clear the frame IRQ and clock a controller here. */
+static void test_oam_source_4015_outside_parked_apubus(void)
+{
+    nesturbator *inst = make_loaded(0x5au);
+    struct nesturbator *n = (struct nesturbator *)inst;
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return;
+    n->ppu.mask = 0u; /* keep OAMADDR: rendering is off */
+    n->ppu.oam_addr = 0u;
+    n->apu.frame_irq = 1u;
+    n->apu.frame_irq_inhibit = 0u;
+    n->apu.frame_irq_clear_pending = 0u;
+    n->bus.controller_strobe = 0u;
+    n->bus.controller_shift[0] = 0x81u;
+    n->bus.controller_shift[1] = 0x02u;
+    /* Page $40 source, parked $8000: the internal address is $8015-$8017,
+       not a register. */
+    nesturbator__bus_write(n, 0x4014u, 0x40u);
+    (void)nesturbator__bus_read(n, 0x8000u);
+    CHECK_EQ_U64(n->apu.frame_irq, 1u);
+    CHECK_EQ_U64(n->apu.frame_irq_clear_pending, 0u);
+    CHECK_EQ_HEX(n->bus.controller_shift[0], 0x81u);
+    CHECK_EQ_HEX(n->bus.controller_shift[1], 0x02u);
+    nesturbator_destroy(inst);
+}
+
+/* A page-$50 OAM source with the CPU parked at $4001: the source reads are
+   open bus, but the split activation hits $4015/$4016/$4017 at offsets
+   $15-$17, so the APU status and the controller ports reach OAM there. The
+   triangle keeps status bit 2 set and the frame IRQ sets bit 6; the fetched
+   byte's high bits supply the controller open bus. */
+static void test_oam_mirror_values_reach_oam(void)
+{
+    nesturbator *inst = make_loaded(0x5au);
+    struct nesturbator *n = (struct nesturbator *)inst;
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return;
+    n->ppu.mask = 0u;
+    n->ppu.oam_addr = 0u;
+    n->apu.frame_irq = 1u;
+    n->apu.frame_irq_inhibit = 0u;
+    n->apu.frame_irq_clear_pending = 0u;
+    n->apu.triangle.length = 1u; /* APU status bit 2 */
+    n->bus.controller_strobe = 0u;
+    n->bus.controller_shift[0] = 0x01u; /* controller 1 bit 0 = 1 */
+    n->bus.controller_shift[1] = 0x00u; /* controller 2 bit 0 = 0 */
+    nesturbator__bus_write(n, 0x4014u, 0x50u);
+    (void)nesturbator__bus_read(n, 0x4001u);
+    CHECK_EQ_HEX(n->ppu.oam[0x15], 0x44u); /* status: frame IRQ $40 + triangle $04 */
+    CHECK_EQ_HEX(n->ppu.oam[0x16], 0x41u); /* open bus $40 + controller 1 bit */
+    CHECK_EQ_HEX(n->ppu.oam[0x17], 0x40u); /* open bus $40 + controller 2 bit 0 */
+    nesturbator_destroy(inst);
+}
+
 #include "dma_landing_sweep.h"
 #include "dma_oam_duration_sweep.h"
 #include "dma_abort_sweep.h"
@@ -580,10 +785,16 @@ int main(void)
     test_mirror();
     test_open_bus();
     test_unmapped_write();
+    test_external_internal_latch_4015();
     test_oam_dma_baseline();
     test_dmc_oam_overlap_interior();
     test_dmc_oam_overlap_terminal();
     test_dmc_fetch_split_decode();
+    test_dmc_fetch_external_only();
+    test_oam_activation_gate();
+    test_oam_source_internal_latch();
+    test_oam_source_4015_outside_parked_apubus();
+    test_oam_mirror_values_reach_oam();
     test_dma_landing_on_write_real_scheduler();
     test_dmc_oam_duration_sweep_real_scheduler();
     test_dma_abort_real_scheduler();

@@ -1,9 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 
-# Phase 8 API baseline, refreshed for Phase 34: the public header adds the read-time cheat
-# table (NESTURBATOR_CHEAT_MAX, nesturbator_cheat, nesturbator_set_rom_cheats). This is a
-# temporary guard, not a permanent repository freeze.
-set(PHASE8_DECLARATIONS_SHA256 "57aeb58927d374f804397803df5ab78a6ece444c70288673ac5122b344e7e9df")
+# Phase 8 API baseline, refreshed for Phase 36: behaviour revision 19 and state format 8.
+# This is a temporary guard, not a permanent repository freeze.
+set(PHASE8_DECLARATIONS_SHA256 "130300dad34092c434ad3d28f31144a8ccee9992c7445bf5f36064767fbd9ad7")
 
 function(normalize_api source out_hash)
   string(REGEX REPLACE "/\\*([^*]|\\*+[^*/])*\\*+/" "" text "${source}")

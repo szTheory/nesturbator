@@ -333,6 +333,25 @@ static void test_disabled_line_preserves_oam2_and_latch(void)
     CHECK_EQ_U64(nes.ppu.sprite_x[0], nes.ppu.secondary_oam[0]); /* frozen index 0 */
 }
 
+/* An OAM attribute byte (oam_addr & 3 == 2) reads bits 2-4 as zero, so a value
+   written there reads back masked; the non-attribute bytes are not masked.
+   [AccuracyCoin TEST_APURegActivation, test 6; NESdev Wiki, PPU OAM] */
+static void test_attribute_byte_readback_mask(void)
+{
+    setup();
+    nes.ppu.mask = 0u; /* rendering off: the primary OAM path */
+    memset(nes.ppu.oam, 0xff, sizeof nes.ppu.oam);
+    nes.ppu.oam_addr = 0x02u; /* first sprite's attribute byte */
+    CHECK_EQ_U64(nesturbator__ppu_register_read(&nes, 0x2004u), 0xe3u);
+    nes.ppu.oam_addr = 0x06u; /* second sprite's attribute byte */
+    CHECK_EQ_U64(nesturbator__ppu_register_read(&nes, 0x2004u), 0xe3u);
+    /* Y, tile and X bytes read back unmasked. */
+    nes.ppu.oam_addr = 0x00u;
+    CHECK_EQ_U64(nesturbator__ppu_register_read(&nes, 0x2004u), 0xffu);
+    nes.ppu.oam_addr = 0x03u;
+    CHECK_EQ_U64(nesturbator__ppu_register_read(&nes, 0x2004u), 0xffu);
+}
+
 int main(void)
 {
     test_counter_advances_four_per_fetch_slot();
@@ -354,5 +373,6 @@ int main(void)
     test_overflow_latch_distinct_from_2002();
     test_empty_slot_readback_cutpoint();
     test_disabled_line_preserves_oam2_and_latch();
+    test_attribute_byte_readback_mask();
     CHECK_DONE();
 }

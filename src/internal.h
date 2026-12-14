@@ -82,11 +82,17 @@ struct nesturbator__cpu {
     uint8_t entry_origin, entry_next_action, entry_vector, entry_vector_low;
 };
 
-/* Bus-side state: 2048 bytes of internal RAM and the open-bus latch, the
-   last value driven on the data bus (D-12). */
+/* Bus-side state: 2048 bytes of internal RAM, the external open-bus latch
+   (the last value driven on the external data bus, D-12) and the serialized
+   internal data-bus latch. The two latches differ on a $4015 read: the APU
+   status is returned on the internal bus and does not drive the external
+   bus. An OAM DMA source read is a memory-only read that drives both latches,
+   so a following $4015 activation takes its open-bus bit 5 from the fetched
+   byte; a DMC memory get drives only the external latch. */
 struct nesturbator__bus {
     uint8_t ram[2048];
     uint8_t open_bus;
+    uint8_t internal_bus;
     uint8_t apu_get_put_phase; /* 1: GET, 0: PUT at the current CPU bus cycle. */
     uint8_t oam_dma_pending, oam_dma_page;
     uint8_t input_pending[2], input_buttons[2];
