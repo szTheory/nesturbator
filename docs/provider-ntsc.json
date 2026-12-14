@@ -8,7 +8,7 @@
   },
   "compatibility": {
     "abi": 1,
-    "behaviour_revision": 19,
+    "behaviour_revision": 20,
     "state_format": 8
   },
   "region": {
@@ -79,7 +79,7 @@
   "scenario": {
     "game": "DABG",
     "guide": "docs/nrom-gameplay.md",
-    "guide_sha256": "105de9be17c5a4f053cbc6a829ae28698aee8a0cc4e5c74064245990ba678283",
+    "guide_sha256": "57b8018d58a83a2330d4939a164da29f2c85adffc33d12e072156a10a85fecd9",
     "rom": "tests/roms/dabg.nes",
     "rom_sha256": "eca79b9d0b546e96c1bc73099e239539fb9c7773ff10a431bb3a9cd6763208ca",
     "positive_frames": 110,
