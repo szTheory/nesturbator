@@ -54,7 +54,11 @@ extern "C" {
 #define NESTURBATOR_ABI_VERSION 1
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
-   the same inputs. Revision 19 splits the CPU's external open-bus latch from
+   the same inputs. Revision 20 drops the reg & (H + 1) AND from the five
+   unstable SH* stores when DMC DMA or the one-shot aborted halt stalls the
+   dummy read, storing the register value while the page-cross high byte stays
+   reg & (H + 1); the halt is recorded in the serialized halted_in_read field
+   and cleared at the start of every read. Revision 19 splits the CPU's external open-bus latch from
    a serialized internal data-bus latch: a $4015 read returns the APU status
    on the internal bus without driving the external bus, every other CPU read
    and every CPU write drives both latches, an OAM DMA source read drives both
@@ -136,7 +140,7 @@ extern "C" {
    write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
    that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
    pipeline. */
-#define NESTURBATOR_BEHAVIOUR_REVISION 19
+#define NESTURBATOR_BEHAVIOUR_REVISION 20
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with
