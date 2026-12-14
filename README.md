@@ -172,6 +172,17 @@ complete local CI lane, configure with `-DNESTURBATOR_ACCURACYCOIN_FULL=ON`
 before `cmake --workflow --preset ci`. Restore the ordinary local setting with
 `cmake --preset ci -DNESTURBATOR_ACCURACYCOIN_FULL=OFF` afterward.
 
+[`tests/accuracy/protected-pass.txt`](tests/accuracy/protected-pass.txt) lists
+every passing scored row as its key, a tab and its exact result byte, sorted by
+key. The `accuracycoin.activation` test checks the list's format on every lane
+and, on the Linux x64 lane, requires it to equal the passes of the full campaign;
+CI also fails if that lane produces no checked result. A change that newly passes
+a row adds its line in the same pull request, and removing a line needs a stated
+reason in the pull request. The guard has a limit: a pull request that removes or
+weakens the list, the check, the CI step or its policy test together with a
+regression is accepted by these checks, and is caught
+only by reviewing the diff.
+
 Offline harness checks keep their existing assertions and timeouts while
 limiting session discovery to its name prefix and reading unchanged fixture
 inventory once per hosted-control invocation. Receipt selftests include section
