@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.24](https://github.com/szTheory/nesturbator/compare/v0.1.23...v0.1.24) (2026-12-14)
+
+
+### Features
+
+* **bus:** model external and internal CPU buses and controller strobe ([#108](https://github.com/szTheory/nesturbator/issues/108)) ([237ddeb](https://github.com/szTheory/nesturbator/commit/237ddebd26334d73dc3f513c9527155a963b4e91))
+
 ## [0.1.23](https://github.com/szTheory/nesturbator/compare/v0.1.22...v0.1.23) (2026-12-11)
 
 
