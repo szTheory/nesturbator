@@ -2436,8 +2436,8 @@ delta and `build/phase28-d46` evidence. D44/D45 retain their original tuples and
 terminal history. Registration, baseline, profile, scenario and public behavior
 remain unchanged. The ignored local supervisor is not shipped.
 
-Prefreeze uses one bounded offline session, full campaign OFF, the existing
-receipt control once under its unchanged15second cap and disposable route
+Prefreeze used one bounded offline session, full campaign OFF, the existing
+receipt control once under the 15 s cap then in force and disposable route
 controls. A separate single source freeze/full local qualification includes its
 fresh configured campaign. Exact candidate/main checks and normal new-head
 release lineage precede actual published-byte/native/rights proof; no result is
@@ -2460,9 +2460,9 @@ D-46 keep their own source bindings and evidence.
 The receipt checker reads already-validated asset, archive and checksum
 collections as subtrees and reuses each validated checksum name/digest pair
 when matching archive entries. The lookup key encodes the original name's bytes
-so CMake list delimiters cannot separate a name from its digest. Existing
-failure reasons, test registration, the 15-second receipt-control limit,
-package profile and public behavior remain fixed. Three added controls cover
+so CMake list delimiters cannot separate a name from its digest. D-51 kept
+the existing failure reasons, test registration, the 15 s cap then in force on
+the receipt test, package profile and public behavior fixed. Three added controls cover
 reversed checksum order with distinct digests, swapped digests, and a
 separator-plus-duplicate name case.
 

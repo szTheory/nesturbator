@@ -525,7 +525,8 @@ qualification with its configured campaign, one exact-candidate required CI
 and one resulting-main required CI, followed by successful normal release,
 downloaded native-package and rights gates. Four local workers and the
 1500-second workflow child, 1700-second observer and 1800-second outer limits
-remain, as do all stricter test limits including receipt controls at15seconds.
+remained, as did all stricter test limits, including receipt controls at the
+15 s cap then in force.
 Any actual gate failure, interruption or timeout stops that route without
 repair, retry, refreeze or another candidate. Local control success is neither
 publication proof nor downstream LibFuturo host acceptance.
@@ -538,8 +539,8 @@ delta and `build/phase28-d46` evidence. D44/D45 retain their original tuples and
 terminal history. Registration, baseline, profile, scenario and public behavior
 remain unchanged. The ignored local supervisor is not shipped.
 
-Prefreeze uses one bounded offline session, full campaign OFF, the existing
-receipt control once under its unchanged15second cap and disposable route
+Prefreeze used one bounded offline session, full campaign OFF, the existing
+receipt control once under the 15 s cap then in force and disposable route
 controls. A separate single source freeze/full local qualification includes its
 fresh configured campaign. Exact candidate/main checks and normal new-head
 release lineage precede actual published-byte/native/rights proof; no result is
@@ -562,8 +563,8 @@ Earlier D-44/D-45/D-46 identities and the D-50 failure remain separate history.
 
 Implementation-time snapshot: D-51 had not yet passed a fresh qualification or
 release gate when this source was prepared. Up to three focused receipt-control
-runs were authorized before freeze, each under the existing 15-second test
-limit. Later D-51 evidence records the fresh source route and its terminal
+runs were authorized before freeze, each under the 15 s cap then in force.
+Later D-51 evidence records the fresh source route and its terminal
 duplicate-run stop during release CI; it was not retried, and no D-51 release
 was published. The dated phase acceptance and release evidence retain that
 history. Local control success alone cannot qualify a release or LibFuturo
@@ -603,7 +604,7 @@ order. Preserve all preceding failures, source/job/artifact provenance and
 immutable evidence copies; never fall back to an older green result.
 
 Every workflow remains bounded to 30 minutes including queue time, with four
-local jobs, a 1500-second local workflow child and the registered 15-second
+local jobs, a 1500-second local workflow child and the registered 30-second
 receipt test. Keep all stricter observer, fixture, download, attestation and
 native limits. Metadata observations may use their approved diagnosed retry
 without replaying unchanged successful CI. Published native/rights proof and

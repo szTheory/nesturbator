@@ -1043,7 +1043,8 @@ foreach(rom IN LISTS FORK_GAMES)
   set_tests_properties(core.state_fork.${rom_name} PROPERTIES TIMEOUT 300 COST 20)
 endforeach()
 add_test(NAME core.state_fork.stress COMMAND core.state_fork ${FORK_MODE} --stress ${FORK_OTHER})
-set_tests_properties(core.state_fork.stress PROPERTIES TIMEOUT 300 COST 60)
+# Twice the slowest measured run: 247.00 s on Intel macOS, Nightly run 49384470219.
+set_tests_properties(core.state_fork.stress PROPERTIES TIMEOUT 600 COST 60)
 # KEEP-03 (D-19): a focused NROM public-boundary fork checks every guest NMI event
 # and resumes frame 0 through successive saved boundaries without replacing the board matrix.
 add_test(NAME core.state_fork.nmi COMMAND core.state_fork --nmi)
@@ -2428,4 +2429,5 @@ add_test(NAME provider.receipt.controls
     -DMODE=selftest
     "-DWORK=${CMAKE_CURRENT_BINARY_DIR}"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/provider_receipt.cmake)
-set_tests_properties(provider.receipt.controls PROPERTIES TIMEOUT 15 RUN_SERIAL TRUE)
+# Twice the slowest measured run: 13.01 s on Intel macOS, Nightly run 49384470219.
+set_tests_properties(provider.receipt.controls PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
