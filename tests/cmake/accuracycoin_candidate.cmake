@@ -44,7 +44,12 @@ set(ACCURACYCOIN_TARGET_KEYS
   "accuracycoin/Internal Data Bus"
   "accuracycoin/Hybrid Addresses"
   "accuracycoin/APU Register Activation"
-  "accuracycoin/Controller Strobing")
+  "accuracycoin/Controller Strobing"
+  "accuracycoin/$93   SHA indirect,Y"
+  "accuracycoin/$9B   SHS absolute,Y"
+  "accuracycoin/$9C   SHY absolute,X"
+  "accuracycoin/$9E   SHX absolute,Y"
+  "accuracycoin/$9F   SHA absolute,Y")
 set(ACCURACYCOIN_PROTECTED_GUARD_KEYS
   "accuracycoin/DMA + \$4015 Read"
   "accuracycoin/Misaligned OAM DMA"
