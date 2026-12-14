@@ -590,15 +590,18 @@ static void jam(struct nesturbator *nes)
 /* SHY, SHX, SHA and TAS store reg AND (H + 1), where hi:lo is the base
    address before idx is added. The dummy read at the uncorrected address is
    always made. On a page cross the stored value also replaces the high byte
-   of the address (D-15; NESdev Wiki "CPU unofficial opcodes" revision
-   23975). When DMC DMA halts the CPU in this read, the AND with H + 1 drops
-   out; that RDY case joins here with the DMA (deferred). */
+   of the address (D-15). When RDY halts the CPU during that dummy read the
+   AND with H + 1 drops out and the register itself is stored; a page-cross
+   high byte stays reg & (H + 1) either way (NESdev Wiki "CPU unofficial
+   opcodes" revision 23975). */
 static void store_sh(struct nesturbator *nes, uint8_t reg, uint8_t lo, uint8_t hi, uint8_t idx)
 {
     uint32_t sum = (uint32_t)lo + idx;
-    uint8_t value = (uint8_t)(reg & (uint8_t)(hi + 1u));
-    uint8_t high = sum > 0xFFu ? value : hi;
+    uint8_t masked = (uint8_t)(reg & (uint8_t)(hi + 1u));
+    uint8_t high = sum > 0xFFu ? masked : hi;
+    uint8_t value;
     nesturbator__bus_read(nes, (uint16_t)(((uint32_t)hi << 8) | (sum & 0xFFu)));
+    value = nes->cpu.halted_in_read != 0u ? reg : masked;
     nesturbator__bus_write(nes, (uint16_t)(((uint32_t)high << 8) | (sum & 0xFFu)), value);
 }
 

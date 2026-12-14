@@ -64,8 +64,11 @@ enum nesturbator_nmi_request {
    poll_latch. irq_accepted records a legal instruction poll that accepted the
    IRQ and must survive later I changes or source acknowledgment until the
    next entry arbitration; NMI priority consumes that shared entry event.
-   halted_in_read covers a stalled read; the bus samples
-   interrupt lines at its clock seam.
+   halted_in_read is set for the current read when DMC DMA or the one-shot
+   aborted halt stalls that read; bus_read_cycle clears it at the start of
+   every read and store_sh reads it after its dummy read to decide whether the
+   store keeps the reg & (hi + 1) AND. The bus samples interrupt lines at its
+   clock seam.
    The power-on state comes from cartridge load, which sets S, P and PC from
    the reset vector. The CPU runs during every frame. nesturbator__cpu_reset
    runs the soft-reset sequence (I set, S lowered by 3, PC from the vector)
@@ -75,7 +78,7 @@ struct nesturbator__cpu {
     uint8_t a, x, y, s, p;
     uint8_t nmi_prev, nmi_pending, nmi_polled, irq_line, irq_captured, poll_latch;
     uint8_t irq_accepted;
-    uint8_t halted_in_read; /* nonzero while the current read is stalled */
+    uint8_t halted_in_read; /* set when the current read stalls; cleared by the next read */
     uint8_t jammed;         /* set by a JAM opcode; cleared by cpu_reset */
     /* Active interrupt continuation; action is the next unperformed C1-C7
        bus action (BRK starts at C2 because its opcode fetch is already done). */
