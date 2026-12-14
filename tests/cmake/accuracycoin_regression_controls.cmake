@@ -545,6 +545,16 @@ change_migration_reference("${case_root}" "accuracycoin/Frame Counter 4-step"
 set_migration_disposition("${case_root}" "accuracycoin/Frame Counter 4-step" unchanged)
 run_verdict("unchanged cross-pin key lacks a measured passing observation")
 
+# A frame-only change to a key with no disposition is still rejected. PPU Read
+# Buffer has no documented frame shift, so moving only its recorded frame count
+# must not pass the protected gate.
+prepare_case(undispositioned_frame_shift)
+set_new_candidate_manifest("${case_root}")
+replace_once("${case_root}/migration.tsv"
+  "raw=0x41;frames=159;status=pass"
+  "raw=0x41;frames=160;status=pass")
+run_verdict("migration new-observation link differs from fresh measured evidence")
+
 if(FULL_ENABLED)
   # Model the first run after main adopts the new pin. Generate a complete
   # 119-PASS baseline, then let the production page planner and cold observer
