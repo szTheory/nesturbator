@@ -386,6 +386,133 @@ candidate_check("dispositioned non-target change" "${dispositions_file}" TRUE ""
 candidate_write_lines(report_lines "${WORK}/report.tsv")
 file(WRITE "${WORK}/metadata.txt" "${base_metadata}")
 
+# ---------------------------------------------------------------------------
+# Protected-pass list controls: the two production checks against a list
+# derived from the owned candidate report.
+# ---------------------------------------------------------------------------
+set(list_lines)
+foreach(line IN LISTS report_lines)
+  if(line MATCHES "^([^${tab}]+)${tab}[0-9]+${tab}[0-9]+${tab}test${tab}pass${tab}1${tab}(0x[0-9a-f][0-9a-f])${tab}")
+    list(APPEND list_lines "${CMAKE_MATCH_1}${tab}${CMAKE_MATCH_2}")
+  endif()
+endforeach()
+set(protected_list "${WORK}/protected-pass.txt")
+
+function(list_parse lines_name)
+  candidate_write_lines(${lines_name} "${protected_list}")
+  accuracycoin_candidate_parse_protected_list("${protected_list}"
+    "${SOURCE_DIR}/tests/accuracy/scoreboard.txt" keys bytes error)
+  set(parsed_keys "${keys}" PARENT_SCOPE)
+  set(parsed_bytes "${bytes}" PARENT_SCOPE)
+  set(parsed_error "${error}" PARENT_SCOPE)
+endfunction()
+
+function(results_expect label report_name list_name expected)
+  list_parse(${list_name})
+  if(parsed_error)
+    message(FATAL_ERROR "${label}: control list did not parse: ${parsed_error}")
+  endif()
+  candidate_write_lines(${report_name} "${WORK}/protected-report.tsv")
+  accuracycoin_candidate_check_protected_results("${WORK}/protected-report.tsv"
+    "${parsed_keys}" "${parsed_bytes}" rejection)
+  if(NOT rejection STREQUAL expected)
+    message(FATAL_ERROR "${label}: expected '${expected}', got '${rejection}'")
+  endif()
+endfunction()
+
+results_expect("matching report and list" report_lines list_lines "")
+
+# Rewrite one row of the owned report, and require that the rewrite happened.
+function(report_row_mutation out_name key from to)
+  list(FIND base_keys "${key}" index)
+  math(EXPR line_index "${index} + 1")
+  list(GET report_lines ${line_index} line)
+  string(REPLACE "${from}" "${to}" mutated "${line}")
+  if(index LESS 0 OR mutated STREQUAL line)
+    message(FATAL_ERROR "protected control could not alter the row for ${key}")
+  endif()
+  set(lines "${report_lines}")
+  list(REMOVE_AT lines ${line_index})
+  list(INSERT lines ${line_index} "${mutated}")
+  set(${out_name} "${lines}" PARENT_SCOPE)
+endfunction()
+
+set(plain_key "accuracycoin/Absolute Indexed")
+report_row_mutation(lost_lines "${plain_key}"
+  "${tab}pass${tab}1${tab}0x01${tab}" "${tab}fail${tab}1${tab}0x0a${tab}")
+results_expect("listed row turned to fail" lost_lines list_lines
+  "protected row lost its PASS: '${plain_key}'")
+
+set(variant_line "${list_lines}")
+list(FILTER variant_line INCLUDE REGEX "${tab}0x05$")
+if(variant_line STREQUAL "")
+  message(FATAL_ERROR "no listed 0x05 variant pass for the changed-code control")
+endif()
+list(GET variant_line 0 variant_line)
+string(REPLACE "${tab}0x05" "" variant_key "${variant_line}")
+report_row_mutation(code_lines "${variant_key}" "${tab}0x05${tab}" "${tab}0x09${tab}")
+results_expect("listed pass with another byte" code_lines list_lines
+  "protected row changed result code: '${variant_key}' expected 0x05, actual 0x09")
+
+set(unrecorded_list "${list_lines}")
+list(REMOVE_ITEM unrecorded_list "${plain_key}${tab}0x01")
+if(unrecorded_list STREQUAL list_lines)
+  message(FATAL_ERROR "unrecorded-pass control did not alter its list")
+endif()
+results_expect("passing row absent from the list" report_lines unrecorded_list
+  "passing row is not recorded in the protected list: '${plain_key}' 0x01")
+
+set(absent_lines "${report_lines}")
+list(FIND base_keys "${plain_key}" absent_index)
+math(EXPR absent_index "${absent_index} + 1")
+list(REMOVE_AT absent_lines ${absent_index})
+results_expect("listed key missing from the report" absent_lines list_lines
+  "protected row lost its PASS: '${plain_key}'")
+
+function(list_expect_rejection label lines_name expected)
+  list_parse(${lines_name})
+  if(NOT parsed_error STREQUAL expected)
+    message(FATAL_ERROR "${label}: expected '${expected}', got '${parsed_error}'")
+  endif()
+endfunction()
+
+set(empty_list "")
+list_expect_rejection("empty list" empty_list "protected list is empty")
+
+list(GET list_lines 0 first_line)
+list(GET list_lines 1 second_line)
+string(REGEX REPLACE "${tab}.*" "" first_key "${first_line}")
+
+set(unsorted_list "${second_line}" "${first_line}")
+list_expect_rejection("unsorted list" unsorted_list
+  "protected list keys are not strictly ascending: ${first_key}")
+
+set(duplicate_list "${first_line}" "${first_line}")
+list_expect_rejection("duplicated key" duplicate_list
+  "protected list keys are not strictly ascending: ${first_key}")
+
+set(unknown_list "accuracycoin/Unknown row${tab}0x01")
+list_expect_rejection("unknown key" unknown_list
+  "protected list names an unknown key: accuracycoin/Unknown row")
+
+foreach(bad_line IN ITEMS "${plain_key}${tab}0x1" "${plain_key}${tab}0x0A"
+    "${plain_key} 0x01" "${plain_key}${tab}0x01${tab}extra")
+  set(malformed_list "${bad_line}")
+  list_expect_rejection("malformed row" malformed_list "protected list row is malformed: ${bad_line}")
+endforeach()
+
+accuracycoin_candidate_parse_protected_list("${WORK}/absent-list.txt"
+  "${SOURCE_DIR}/tests/accuracy/scoreboard.txt" absent_keys absent_bytes absent_error)
+if(NOT absent_error STREQUAL "protected list is missing or not a regular file")
+  message(FATAL_ERROR "absent list: unexpected verdict '${absent_error}'")
+endif()
+
+accuracycoin_candidate_parse_protected_list("${SOURCE_DIR}/tests/accuracy/protected-pass.txt"
+  "${SOURCE_DIR}/tests/accuracy/scoreboard.txt" tracked_keys tracked_bytes tracked_error)
+if(tracked_error)
+  message(FATAL_ERROR "tracked protected list was rejected: ${tracked_error}")
+endif()
+
 # CTest caller-shape control: invoke the production entry with the registered
 # argument names. Non-full selection authenticates history and claims no
 # qualification; full selection fails closed when the fresh report is absent.
@@ -427,4 +554,4 @@ if(NOT full_error MATCHES "did not retain report.tsv")
 endif()
 
 message(STATUS
-  "AccuracyCoin candidate controls passed: history digests, binding closure, exact-source evidence, targets, protected union, non-target dispositions and CTest caller shape")
+  "AccuracyCoin candidate controls passed: history digests, binding closure, exact-source evidence, targets, protected union, non-target dispositions, protected-pass list and CTest caller shape")
