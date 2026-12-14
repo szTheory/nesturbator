@@ -3,11 +3,16 @@
 A NES emulator core in C: a library you can embed, a headless runner for
 automation, and a libretro adapter.
 
-**Status: v15.** The core supports mappers 0, 1, 2, 3, 4 and 7, plus the bounded
+**Status: v16.** The core supports mappers 0, 1, 2, 3, 4 and 7, plus the bounded
 mapper 9/submapper 0 profile described below, with battery saves and the soft reset
 (`nesturbator_reset()`, which RetroArch's Reset button runs). Save states arrived in v3 and are
-now at state format 8; v15 adds the bounded cartridge compatibility fixes and Game Genie
-through the libretro cheat callbacks, and publishes behaviour revision 20. The library and runner expose save states
+now at state format 8; v16 publishes behaviour revision 20 with the external open-bus
+latch and the separate internal data-bus latch, the `$4015` internal-only read, the DMA
+source-read split, parked-address APU register activation, the `$4016`/`$4017` PUT-phase
+controller strobe, and the five unstable `SH*` stores including the RDY halt recorded in
+the serialized `halted_in_read` field. Game Genie 6- and 8-letter codes are accepted
+through the libretro cheat callbacks. The supported boundary is NTSC, ABI 1, state format
+8 and behaviour revision 20. The library and runner expose save states
 (`nesturbator_save_state`, `--state-at-frame`, `--load-state`, `--hash-state`),
 rewind and run-ahead in RetroArch (the core declares the `deterministic` save state level), a
 runner stop contract (SIGINT and SIGTERM, Ctrl+C and Ctrl+Break finish the frame and the save,
