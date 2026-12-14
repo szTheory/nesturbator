@@ -536,6 +536,90 @@ static void test_oam_mirror_values_reach_oam(void)
     nesturbator_destroy(inst);
 }
 
+/* ---- RDY halt on an unstable store's dummy read (BUS-06) ----
+   The SH* stores make a dummy read at the uncorrected address and then write
+   reg & (H + 1). When a DMC request halts the CPU during that dummy read the
+   AND drops out and the register itself is stored; the page-cross high byte
+   still uses the AND. These cases run one nesturbator__cpu_step through the
+   real bus and the real DMC scheduler. */
+
+/* Arm one DMC request so its halt lands on read `reads` of the next
+   instruction (read 1 is the opcode fetch). bus_read_cycle clocks once before
+   dmc_dma checks the phase, so the halt phase starts one toggle earlier and
+   the enable delay counts the same clocks down. */
+static void arm_store_halt(struct nesturbator *n, unsigned reads)
+{
+    struct nesturbator__dmc *dmc = &n->apu.dmc;
+    for (unsigned i = 0u; i < 4u; i++)
+        dmc->reg[i] = 0u;
+    dmc->address = 0xc040u;
+    dmc->remaining = 2u;
+    dmc->buffer_empty = 1u;
+    dmc->bits = 0u;
+    dmc->shift = 0u;
+    dmc->irq = 0u;
+    dmc->dma_pending = 1u;
+    dmc->dma_load_waiting = 0u;
+    dmc->abort_delay = 0u;
+    dmc->timer = 0xffffu;
+    dmc->counter = 0xffffu;
+    dmc->enable_delay = (uint8_t)reads;
+    dmc->dma_halt_phase = (uint8_t)(n->bus.apu_get_put_phase ^ (reads & 1u));
+}
+
+/* SHY abs,X with Y = 0xA5 at $0500, X = 0: masked 0x04, halt value 0xA5. */
+static void test_unstable_store_rdy_shy(void)
+{
+    nesturbator *inst = make_loaded(0x5au);
+    struct nesturbator *n = (struct nesturbator *)inst;
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return;
+    n->cart.prg[0] = 0x9cu; /* SHY abs,X */
+    n->cart.prg[1] = 0x00u;
+    n->cart.prg[2] = 0x05u;
+    n->cpu.pc = 0x8000u;
+    n->cpu.p = 0x24u;
+    n->cpu.s = 0xfdu;
+    n->cpu.y = 0xa5u;
+    n->cpu.x = 0x00u;
+    n->bus.ram[0x0500] = 0x00u;
+    n->bus.ram[0x0501] = 0x11u;
+    arm_store_halt(n, 4u); /* halt on the dummy read */
+    nesturbator__cpu_step(n);
+    CHECK_EQ_HEX(n->bus.ram[0x0500], 0xa5u);
+    CHECK_EQ_HEX(n->bus.ram[0x0501], 0x11u);
+    CHECK_EQ_U64(n->apu.dmc.dma_pending, 0u);
+    CHECK_EQ_HEX(n->apu.dmc.sample_buffer, 0x5au);
+    CHECK_EQ_U64(n->apu.dmc.address, 0xc041u);
+    CHECK_EQ_U64(n->cpu.halted_in_read, 1u);
+    nesturbator_destroy(inst);
+
+    /* No request armed: the same store writes reg & (hi + 1) and leaves the
+       flag clear. */
+    inst = make_loaded(0x5au);
+    n = (struct nesturbator *)inst;
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return;
+    n->cart.prg[0] = 0x9cu;
+    n->cart.prg[1] = 0x00u;
+    n->cart.prg[2] = 0x05u;
+    n->cpu.pc = 0x8000u;
+    n->cpu.p = 0x24u;
+    n->cpu.s = 0xfdu;
+    n->cpu.y = 0xa5u;
+    n->cpu.x = 0x00u;
+    n->bus.ram[0x0500] = 0x00u;
+    n->bus.ram[0x0501] = 0x11u;
+    nesturbator__cpu_step(n);
+    CHECK_EQ_HEX(n->bus.ram[0x0500], 0x04u);
+    CHECK_EQ_HEX(n->bus.ram[0x0501], 0x11u);
+    CHECK_EQ_U64(n->apu.dmc.dma_pending, 0u);
+    CHECK_EQ_U64(n->cpu.halted_in_read, 0u);
+    nesturbator_destroy(inst);
+}
+
 #include "dma_landing_sweep.h"
 #include "dma_oam_duration_sweep.h"
 #include "dma_abort_sweep.h"
@@ -795,6 +879,7 @@ int main(void)
     test_oam_source_internal_latch();
     test_oam_source_4015_outside_parked_apubus();
     test_oam_mirror_values_reach_oam();
+    test_unstable_store_rdy_shy();
     test_dma_landing_on_write_real_scheduler();
     test_dmc_oam_duration_sweep_real_scheduler();
     test_dma_abort_real_scheduler();

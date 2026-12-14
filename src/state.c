@@ -177,9 +177,9 @@ static void cpu_io(struct nesturbator__sio *io, struct nesturbator__cpu *c)
     entry_next_action = nesturbator__sio_u8(io, &c->entry_next_action, 7u);
     entry_vector = nesturbator__sio_u8(io, &c->entry_vector, NESTURBATOR_ENTRY_VECTOR_NMI);
     entry_vector_low = nesturbator__sio_u8(io, &c->entry_vector_low, UINT8_MAX);
-    /* Never read or written anywhere, but visited so every field of the struct is accounted for.
-       The bound is 0 because it is always 0 today; widen it when stalled reads are modelled. */
-    nesturbator__sio_u8(io, &c->halted_in_read, 0u);
+    /* Set when a DMC or aborted-halt stall owns the current read; the next read clears it, so
+       0 and 1 are both valid and a stalled read is recorded rather than inferred. */
+    nesturbator__sio_u8(io, &c->halted_in_read, 1u);
     jammed = nesturbator__sio_u8(io, &c->jammed, 1u);
     /* These are completed-action cutpoints only. The vector is unselected
        through the C4 action, selected for C5-C7, and the low byte exists only

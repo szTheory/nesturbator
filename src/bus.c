@@ -329,12 +329,16 @@ static uint8_t dmc_dma(struct nesturbator *nes, uint16_t parked_read, uint8_t *s
 static uint8_t bus_read_cycle(struct nesturbator *nes, uint16_t addr, uint8_t dmc_sample_ready)
 {
     uint8_t status_read = is_ppu_status_address(addr);
-    /* Capture before this cycle's APU clock expires the countdown. A write or
-       an OAM cycle expires it without a retry or a sample fetch. */
-    uint8_t aborted = (uint8_t)(nes->apu.dmc.abort_delay == 1u);
+    uint8_t aborted;
     /* Give the ordinary and split-status timings constant arguments. This
        keeps PPUSTATUS-only temporaries out of every other read's hot path. */
     uint8_t sample;
+    /* Only a read that actually stalls may report it to store_sh; a stale flag
+       from an earlier read would drop the AND on the next unstable store. */
+    nes->cpu.halted_in_read = 0u;
+    /* Capture before this cycle's APU clock expires the countdown. A write or
+       an OAM cycle expires it without a retry or a sample fetch. */
+    aborted = (uint8_t)(nes->apu.dmc.abort_delay == 1u);
     if (status_read != 0u)
         sample = cycle(nes, 1u, 1u, dmc_sample_ready, NULL);
     else
@@ -343,6 +347,7 @@ static uint8_t bus_read_cycle(struct nesturbator *nes, uint16_t addr, uint8_t dm
         /* One halted read: repeat the parked CPU access, then resume it. No
            sample fetch and no wrong-phase alignment. [HWC.01 rev 23450,
            Bugs; HWC.19] */
+        nes->cpu.halted_in_read = 1u;
         (void)bus_read_cpu(nes, addr, sample);
         sample = cycle(nes, status_read, 1u, 1u, NULL);
     }
@@ -352,6 +357,7 @@ static uint8_t bus_read_cycle(struct nesturbator *nes, uint16_t addr, uint8_t dm
            distinct from the GET cycle that filled the sample buffer. The
            fresh byte is not yet output-visible on this immediate cycle
            (inferred early-G Loop3 ordering, HWC.19). [HWC.01] */
+        nes->cpu.halted_in_read = 1u;
         sample = cycle(nes, status_read, 1u, 0u, NULL);
     }
     uint8_t value = bus_read_cpu(nes, addr, sample);

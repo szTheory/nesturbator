@@ -381,7 +381,7 @@ static const struct row ROWS[] = {
     ROW(cpu.irq_captured, 1),
     ROW(cpu.poll_latch, 1),
     ROW(cpu.irq_accepted, 1),
-    ROW(cpu.halted_in_read, 0),
+    ROW(cpu.halted_in_read, 1),
     {"cpu.jammed", offsetof(struct nesturbator, cpu.jammed), 1u, 1u, 1, 0, 0, NESTURBATOR_STOP_JAM},
     ROW(bus.apu_get_put_phase, 1),
     ROW(bus.oam_dma_pending, 1),
