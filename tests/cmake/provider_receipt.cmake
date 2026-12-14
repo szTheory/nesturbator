@@ -9645,7 +9645,11 @@ function(pr_validate_release_source_record json expected_source out_error)
     return()
   endif()
 
+  # The release workflow calls ci.yml as a reusable workflow, so the docs-only
+  # `changes` classifier runs here even though a standalone CI run skips it on
+  # a release commit. The release source record must account for it exactly once.
   set(required
+    "ci / changes"
     "ci / hygiene"
     "ci / vector-inventory"
     "ci / session-controls (ubuntu-24.04)"
@@ -10263,6 +10267,7 @@ function(pr_release_asset_controls)
   set(source "0123456789012345678901234567890123456789")
   set(run "{\"id\":73,\"run_attempt\":2,\"name\":\"Release\",\"path\":\".github/workflows/release.yml\",\"event\":\"push\",\"status\":\"in_progress\",\"head_sha\":\"${source}\",\"html_url\":\"https://github.com/${REPOSITORY}/actions/runs/73\"}")
   set(names
+    "ci / changes"
     "ci / hygiene"
     "ci / vector-inventory"
     "ci / session-controls (ubuntu-24.04)"

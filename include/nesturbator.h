@@ -58,7 +58,14 @@ extern "C" {
    unstable SH* stores when DMC DMA or the one-shot aborted halt stalls the
    dummy read, storing the register value while the page-cross high byte stays
    reg & (H + 1); the halt is recorded in the serialized halted_in_read field
-   and cleared at the start of every read. Revision 19 splits the CPU's external open-bus latch from
+   and cleared at the start of every read. The released v16 bus behavior is the
+   external open-bus latch beside the separate internal data-bus latch, the
+   $4015 internal-only read, the DMA source-read split (an OAM source read
+   drives both latches while a DMC memory get drives only the external latch),
+   parked-address APU register activation, the $4016/$4017 PUT-phase controller
+   strobe, and the five unstable SH* stores including the RDY halt recorded in
+   halted_in_read. The supported boundary is NTSC, ABI 1, state format 8 and
+   behaviour revision 20. Revision 19 splits the CPU's external open-bus latch from
    a serialized internal data-bus latch: a $4015 read returns the APU status
    on the internal bus without driving the external bus, every other CPU read
    and every CPU write drives both latches, an OAM DMA source read drives both
