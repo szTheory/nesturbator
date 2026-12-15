@@ -8,6 +8,12 @@ endforeach()
 
 get_filename_component(SOURCE_DIR "${SOURCE_DIR}" REALPATH)
 
+# CI job names come from the list that hygiene.ci_job_set compares with ci.yml.
+# The called names are the same jobs as a release call reports them.
+include("${CMAKE_CURRENT_LIST_DIR}/ci_job_set.cmake")
+set(NESTURBATOR_CI_CALLED_JOBS ${NESTURBATOR_CI_JOBS})
+list(TRANSFORM NESTURBATOR_CI_CALLED_JOBS PREPEND "ci / ")
+
 if(DEFINED RESET_KIND AND NOT RESET_KIND STREQUAL "" AND
    NOT RESET_KIND MATCHES "^(d44-evidence-v1|d45-controls-v1|d46-observer-v1|d51-receipt-v1)$")
   message(FATAL_ERROR "reset-kind: unsupported discriminator ${RESET_KIND}")
@@ -922,7 +928,7 @@ function(pr_validate_run_evidence json role expected_head expected_workflow expe
   math(EXPR last_required_check "${required_check_count} - 1")
   foreach(index RANGE 0 ${last_required_check})
     string(JSON check_name GET "${json}" required_check_names ${index})
-    if(check_name STREQUAL "CI required")
+    if(check_name STREQUAL "${NESTURBATOR_CI_ROLLUP_JOB}")
       set(has_required_rollup TRUE)
     endif()
   endforeach()
@@ -931,28 +937,14 @@ function(pr_validate_run_evidence json role expected_head expected_workflow expe
     return()
   endif()
   if(role STREQUAL "release_source")
-    set(expected_rollup "ci / CI required")
+    set(expected_rollup "ci / ${NESTURBATOR_CI_ROLLUP_JOB}")
   else()
-    set(expected_rollup "CI required")
+    set(expected_rollup "${NESTURBATOR_CI_ROLLUP_JOB}")
   endif()
 
-  set(ci_jobs
-    hygiene vector-inventory
-    "session-controls (ubuntu-24.04)" "session-controls (macos-15)"
-    "build (ubuntu-24.04, ci, ci-build, linux, x64)"
-    "build (ubuntu-24.04-arm, ci, ci-build, linux, arm64)"
-    "build (macos-15, ci, ci-build, macos, arm64)"
-    "build (macos-15-intel, ci, ci-hash, true, macos, x64)"
-    "build (windows-2025, ci-msvc, windows, x64)"
-    "build (windows-11-arm, ci-msvc, windows, arm64)"
-    asan "nofp (ubuntu-24.04)" "nofp (ubuntu-24.04-arm)"
-    hash-equality retroarch-e2e perf "CI required")
+  set(ci_jobs ${NESTURBATOR_CI_JOBS})
   if(role STREQUAL "release_source")
-    set(prefixed_jobs)
-    foreach(job IN LISTS ci_jobs)
-      list(APPEND prefixed_jobs "ci / ${job}")
-    endforeach()
-    set(ci_jobs release-please ${prefixed_jobs} publish)
+    set(ci_jobs release-please ${NESTURBATOR_CI_CALLED_JOBS} publish)
   endif()
   string(JSON job_count LENGTH "${json}" jobs)
   if(job_count LESS 1)
@@ -976,7 +968,7 @@ function(pr_validate_run_evidence json role expected_head expected_workflow expe
     endforeach()
     list(APPEND found_jobs "${job_name}")
     set(allowed_skip FALSE)
-    if(job_name STREQUAL "perf" OR job_name STREQUAL "ci / perf")
+    if(job_name STREQUAL "${NESTURBATOR_CI_PERF_JOB}" OR job_name STREQUAL "ci / ${NESTURBATOR_CI_PERF_JOB}")
       if(expected_event STREQUAL "push" AND job_status STREQUAL "completed" AND
          job_conclusion STREQUAL "skipped")
         set(allowed_skip TRUE)
@@ -1213,7 +1205,7 @@ function(pr_live_required_contexts out_json out_error)
     math(EXPR last_context "${context_count} - 1")
     foreach(index RANGE 0 ${last_context})
       string(JSON context_name GET "${contexts}" ${index})
-      if(context_name STREQUAL "CI required")
+      if(context_name STREQUAL "${NESTURBATOR_CI_ROLLUP_JOB}")
         set(has_ci_required TRUE)
       endif()
     endforeach()
@@ -1286,7 +1278,7 @@ function(pr_live_checkout_evidence jobs expected pr_number out_record out_error)
   math(EXPR last "${count} - 1")
   foreach(index RANGE 0 ${last})
     string(JSON name GET "${jobs}" jobs ${index} name)
-    if(name STREQUAL "build (ubuntu-24.04, ci, ci-build, linux, x64)")
+    if(name STREQUAL "${NESTURBATOR_CI_LINUX_X64_JOB}")
       string(JSON job_id GET "${jobs}" jobs ${index} id)
       break()
     endif()
@@ -3809,7 +3801,7 @@ function(pr_hosted_stage stage)
     if(NOT tested_merge_valid)
       message(FATAL_ERROR "candidate-tested-merge-missing: PR ${pr_number} has no current tested merge SHA")
     endif()
-    pr_live_check_context("${expected_head}" "CI required" required_error)
+    pr_live_check_context("${expected_head}" "${NESTURBATOR_CI_ROLLUP_JOB}" required_error)
     if(required_error)
       message(FATAL_ERROR "${required_error}")
     endif()
@@ -3912,7 +3904,7 @@ function(pr_hosted_stage stage)
         message(FATAL_ERROR "release-pr-missing: no exact live Release Please PR title proof was captured before merge")
       endif()
     endif()
-    pr_live_check_context("${main_sha}" "CI required" required_error)
+    pr_live_check_context("${main_sha}" "${NESTURBATOR_CI_ROLLUP_JOB}" required_error)
     if(required_error)
       message(FATAL_ERROR "${required_error}")
     endif()
@@ -3987,7 +3979,7 @@ function(pr_hosted_stage stage)
         set(release_pr_context "")
       endif()
     endif()
-    pr_live_check_context("${release_pr_head}" "CI required" required_error)
+    pr_live_check_context("${release_pr_head}" "${NESTURBATOR_CI_ROLLUP_JOB}" required_error)
     if(required_error)
       message(FATAL_ERROR "${required_error}")
     endif()
@@ -4002,7 +3994,7 @@ function(pr_hosted_stage stage)
     if(release_pr_error)
       message(FATAL_ERROR "${release_pr_error}")
     endif()
-    pr_live_check_context("${release_source}" "ci / CI required" release_context_error)
+    pr_live_check_context("${release_source}" "ci / ${NESTURBATOR_CI_ROLLUP_JOB}" release_context_error)
     if(release_context_error)
       message(FATAL_ERROR "${release_context_error}")
     endif()
@@ -4838,28 +4830,14 @@ function(pr_synthetic_run_record role workflow workflow_path event head_sha pr_n
   pr_json_set("${json}" "event" "\"${event}\"" json)
   pr_json_set("${json}" "status" "\"completed\"" json)
   pr_json_set("${json}" "conclusion" "\"success\"" json)
-  pr_json_set("${json}" "required_check_names" "[\"CI required\"]" json)
+  pr_json_set("${json}" "required_check_names" "[\"${NESTURBATOR_CI_ROLLUP_JOB}\"]" json)
   if(NOT pr_number STREQUAL "")
     pr_json_set("${json}" "pr_number" "${pr_number}" json)
   endif()
 
-  set(job_names
-    hygiene vector-inventory
-    "session-controls (ubuntu-24.04)" "session-controls (macos-15)"
-    "build (ubuntu-24.04, ci, ci-build, linux, x64)"
-    "build (ubuntu-24.04-arm, ci, ci-build, linux, arm64)"
-    "build (macos-15, ci, ci-build, macos, arm64)"
-    "build (macos-15-intel, ci, ci-hash, true, macos, x64)"
-    "build (windows-2025, ci-msvc, windows, x64)"
-    "build (windows-11-arm, ci-msvc, windows, arm64)"
-    asan "nofp (ubuntu-24.04)" "nofp (ubuntu-24.04-arm)"
-    hash-equality retroarch-e2e perf "CI required")
+  set(job_names ${NESTURBATOR_CI_JOBS})
   if(role STREQUAL "release_source")
-    set(prefixed_names)
-    foreach(job_name IN LISTS job_names)
-      list(APPEND prefixed_names "ci / ${job_name}")
-    endforeach()
-    set(job_names release-please ${prefixed_names} publish)
+    set(job_names release-please ${NESTURBATOR_CI_CALLED_JOBS} publish)
   endif()
   set(jobs "[]")
   set(job_id 200)
@@ -4943,7 +4921,7 @@ function(pr_hosted_controls)
   endif()
 
   pr_synthetic_run_job_conclusion("${candidate_run}"
-    "build (ubuntu-24.04, ci, ci-build, linux, x64)" "skipped" skipped_required_job)
+    "${NESTURBATOR_CI_LINUX_X64_JOB}" "skipped" skipped_required_job)
   pr_validate_run_evidence("${skipped_required_job}" candidate "${candidate_head}" "CI"
     ".github/workflows/ci.yml" "pull_request" 12 skipped_job_error)
   if(NOT skipped_job_error MATCHES "^required-job-incomplete:")
@@ -4958,7 +4936,7 @@ function(pr_hosted_controls)
   if(valid_release_error)
     message(FATAL_ERROR "valid reusable release-source CI fixture failed: ${valid_release_error}")
   endif()
-  pr_synthetic_run_job_conclusion("${release_run}" "ci / CI required" "skipped" skipped_release_rollup)
+  pr_synthetic_run_job_conclusion("${release_run}" "ci / ${NESTURBATOR_CI_ROLLUP_JOB}" "skipped" skipped_release_rollup)
   pr_validate_run_evidence("${skipped_release_rollup}" release_source "${release_source}" "Release"
     ".github/workflows/release.yml" "push" "" skipped_release_error)
   if(NOT skipped_release_error MATCHES "^required-job-incomplete:")
@@ -7300,30 +7278,19 @@ function(pr_run_selection_set_fixture run_endpoint run_response jobs_endpoint jo
 endfunction()
 
 function(pr_run_selection_make_jobs id_base variant out_jobs out_checkout_job_id)
-  set(ci_jobs
-    hygiene vector-inventory
-    "session-controls (ubuntu-24.04)" "session-controls (macos-15)"
-    "build (ubuntu-24.04, ci, ci-build, linux, x64)"
-    "build (ubuntu-24.04-arm, ci, ci-build, linux, arm64)"
-    "build (macos-15, ci, ci-build, macos, arm64)"
-    "build (macos-15-intel, ci, ci-hash, true, macos, x64)"
-    "build (windows-2025, ci-msvc, windows, x64)"
-    "build (windows-11-arm, ci-msvc, windows, arm64)"
-    asan "nofp (ubuntu-24.04)" "nofp (ubuntu-24.04-arm)"
-    hash-equality retroarch-e2e perf "CI required")
   set(jobs "[]")
   set(index 0)
   set(checkout_job_id "")
-  foreach(name IN LISTS ci_jobs)
-    if(variant STREQUAL "missing" AND name STREQUAL "vector-inventory")
+  foreach(name IN LISTS NESTURBATOR_CI_JOBS)
+    if(variant STREQUAL "missing" AND name STREQUAL "${NESTURBATOR_CI_INVENTORY_JOB}")
       continue()
     endif()
     math(EXPR job_id "${id_base} + ${index} + 1")
     set(job_status completed)
     set(job_conclusion success)
-    if(variant STREQUAL "failed" AND name STREQUAL "vector-inventory")
+    if(variant STREQUAL "failed" AND name STREQUAL "${NESTURBATOR_CI_INVENTORY_JOB}")
       set(job_conclusion failure)
-    elseif(variant STREQUAL "push" AND name STREQUAL "perf")
+    elseif(variant STREQUAL "push" AND name STREQUAL "${NESTURBATOR_CI_PERF_JOB}")
       set(job_conclusion skipped)
     endif()
     set(job "{}")
@@ -7333,7 +7300,7 @@ function(pr_run_selection_make_jobs id_base variant out_jobs out_checkout_job_id
     string(JSON job SET "${job}" conclusion "\"${job_conclusion}\"")
     string(JSON job_count LENGTH "${jobs}")
     string(JSON jobs SET "${jobs}" ${job_count} "${job}")
-    if(name STREQUAL "build (ubuntu-24.04, ci, ci-build, linux, x64)")
+    if(name STREQUAL "${NESTURBATOR_CI_LINUX_X64_JOB}")
       set(checkout_job_id "${job_id}")
     endif()
     math(EXPR index "${index} + 1")
@@ -7548,7 +7515,7 @@ function(pr_release_reader_controls work)
   set(api_map "{}")
   set(raw_map "{}")
   set(rulesets "[{\"id\":99,\"name\":\"main\",\"enforcement\":\"active\"}]")
-  set(ruleset_detail "{\"conditions\":{\"ref_name\":{\"include\":[\"refs/heads/main\"]}},\"rules\":[{\"type\":\"required_status_checks\",\"parameters\":{\"required_status_checks\":[{\"context\":\"CI required\"},{\"context\":\"PR title\"}]}}]}")
+  set(ruleset_detail "{\"conditions\":{\"ref_name\":{\"include\":[\"refs/heads/main\"]}},\"rules\":[{\"type\":\"required_status_checks\",\"parameters\":{\"required_status_checks\":[{\"context\":\"${NESTURBATOR_CI_ROLLUP_JOB}\"},{\"context\":\"PR title\"}]}}]}")
   set(release_pr_list "[{\"number\":76,\"title\":\"${release_title}\",\"state\":\"closed\",\"merged_at\":\"${release_merged_at}\",\"head\":{\"sha\":\"${release_pr_head}\",\"ref\":\"release-please--branches--main\",\"repo\":{\"full_name\":\"${REPOSITORY}\"}},\"base\":{\"sha\":\"${implementation_main}\",\"ref\":\"main\",\"repo\":{\"full_name\":\"${REPOSITORY}\"}},\"merge_commit_sha\":\"${release_source}\"}]")
   set(open_unmerged_pr "{\"number\":77,\"title\":\"chore: unrelated open change\",\"state\":\"open\",\"merged_at\":null,\"head\":{\"sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"ref\":\"other-branch\",\"repo\":{\"full_name\":\"${REPOSITORY}\"}},\"base\":{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"ref\":\"main\",\"repo\":{\"full_name\":\"${REPOSITORY}\"}},\"merge_commit_sha\":null}")
   if(NOT wrong_checkout_child)
@@ -7567,24 +7534,13 @@ function(pr_release_reader_controls work)
   set(source_run "{\"id\":7202,\"run_attempt\":1,\"html_url\":\"https://github.com/${REPOSITORY}/actions/runs/7202\",\"name\":\"Release\",\"path\":\".github/workflows/release.yml\",\"event\":\"push\",\"head_sha\":\"${release_source}\",\"status\":\"completed\",\"conclusion\":\"success\",\"pull_requests\":[]}")
   set(source_runs "{\"total_count\":1,\"workflow_runs\":[${source_run}]}")
   pr_run_selection_make_jobs(11000 success pr_jobs checkout_job_id)
-  set(ci_names
-    hygiene vector-inventory
-    "session-controls (ubuntu-24.04)" "session-controls (macos-15)"
-    "build (ubuntu-24.04, ci, ci-build, linux, x64)"
-    "build (ubuntu-24.04-arm, ci, ci-build, linux, arm64)"
-    "build (macos-15, ci, ci-build, macos, arm64)"
-    "build (macos-15-intel, ci, ci-hash, true, macos, x64)"
-    "build (windows-2025, ci-msvc, windows, x64)"
-    "build (windows-11-arm, ci-msvc, windows, arm64)"
-    asan "nofp (ubuntu-24.04)" "nofp (ubuntu-24.04-arm)"
-    hash-equality retroarch-e2e perf "CI required")
   set(source_jobs "[]")
   set(index 0)
-  foreach(job_name IN LISTS ci_names)
+  foreach(job_name IN LISTS NESTURBATOR_CI_CALLED_JOBS)
     math(EXPR job_id "12000 + ${index}")
     set(job "{}")
     string(JSON job SET "${job}" id "${job_id}")
-    pr_title_set_string("${job}" name "ci / ${job_name}" job)
+    pr_title_set_string("${job}" name "${job_name}" job)
     pr_title_set_string("${job}" status completed job)
     pr_title_set_string("${job}" conclusion success job)
     string(JSON job_count LENGTH "${source_jobs}")
@@ -7605,11 +7561,13 @@ function(pr_release_reader_controls work)
   pr_title_set_string("${extra}" conclusion success extra)
   string(JSON extra_count LENGTH "${source_jobs}")
   string(JSON source_jobs SET "${source_jobs}" ${extra_count} "${extra}")
-  set(checks_pr "{\"check_runs\":[{\"name\":\"CI required\",\"head_sha\":\"${release_pr_head}\",\"status\":\"completed\",\"conclusion\":\"success\"}]}")
-  set(checks_source "{\"check_runs\":[{\"name\":\"ci / CI required\",\"head_sha\":\"${release_source}\",\"status\":\"completed\",\"conclusion\":\"success\"}]}")
+  set(checks_pr "{\"check_runs\":[{\"name\":\"${NESTURBATOR_CI_ROLLUP_JOB}\",\"head_sha\":\"${release_pr_head}\",\"status\":\"completed\",\"conclusion\":\"success\"}]}")
+  set(checks_source "{\"check_runs\":[{\"name\":\"ci / ${NESTURBATOR_CI_ROLLUP_JOB}\",\"head_sha\":\"${release_source}\",\"status\":\"completed\",\"conclusion\":\"success\"}]}")
   set(releases "[{\"tag_name\":\"v0.1.15\",\"draft\":false,\"published_at\":\"2026-11-20T16:15:00Z\",\"html_url\":\"https://github.com/${REPOSITORY}/releases/tag/v0.1.15\"}]")
   set(ref "{\"object\":{\"type\":\"commit\",\"sha\":\"${release_source}\"}}")
   set(compare "{\"status\":\"ahead\",\"files\":[{\"filename\":\"CHANGELOG.md\"},{\"filename\":\".release-please-manifest.json\"},{\"filename\":\"README.md\"},{\"filename\":\"version.txt\"},{\"filename\":\"include/nesturbator.h\"},{\"filename\":\"libretro/nesturbator_libretro.info\"}]}")
+  string(JSON pr_job_total LENGTH "${pr_jobs}")
+  string(JSON source_job_total LENGTH "${source_jobs}")
   foreach(pair IN ITEMS
       "repos/${REPOSITORY}/rulesets?includes_parents=true;${rulesets}"
       "repos/${REPOSITORY}/rulesets/99;${ruleset_detail}"
@@ -7620,10 +7578,10 @@ function(pr_release_reader_controls work)
       "repos/${REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${release_pr_head}&event=pull_request&per_page=100;${pr_runs}"
       "repos/${REPOSITORY}/commits/${release_pr_head}/pulls?per_page=100;${release_pr_list}"
       "repos/${REPOSITORY}/actions/runs/7101;{\"id\":7101,\"run_attempt\":2,\"head_sha\":\"${release_pr_head}\"}"
-      "repos/${REPOSITORY}/actions/runs/7101/jobs?per_page=100;{\"total_count\":17,\"jobs\":${pr_jobs}}"
+      "repos/${REPOSITORY}/actions/runs/7101/jobs?per_page=100;{\"total_count\":${pr_job_total},\"jobs\":${pr_jobs}}"
       "repos/${REPOSITORY}/actions/workflows/release.yml/runs?head_sha=${release_source}&event=push&per_page=100;${source_runs}"
       "repos/${REPOSITORY}/actions/runs/7202;{\"id\":7202,\"run_attempt\":1,\"head_sha\":\"${release_source}\"}"
-      "repos/${REPOSITORY}/actions/runs/7202/jobs?per_page=100;{\"total_count\":19,\"jobs\":${source_jobs}}"
+      "repos/${REPOSITORY}/actions/runs/7202/jobs?per_page=100;{\"total_count\":${source_job_total},\"jobs\":${source_jobs}}"
       "repos/${REPOSITORY}/releases?per_page=100;${releases}"
       "repos/${REPOSITORY}/git/ref/tags/v0.1.15;${ref}"
       "repos/${REPOSITORY}/compare/${implementation_main}...${release_source};${compare}")
@@ -7923,7 +7881,7 @@ function(pr_run_selection_controls work)
   set(merge "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
   set(candidate_head "cccccccccccccccccccccccccccccccccccccccc")
   set(candidate_merge "dddddddddddddddddddddddddddddddddddddddd")
-  set(required_contexts "[\"CI required\"]")
+  set(required_contexts "[\"${NESTURBATOR_CI_ROLLUP_JOB}\"]")
   set(main_run_id 91001)
   set(main_attempt 3)
   set(candidate_run_id 91002)
@@ -7960,14 +7918,16 @@ function(pr_run_selection_controls work)
   string(JSON actual_context_count LENGTH "${main_record}" required_check_names)
   string(JSON actual_context GET "${main_record}" required_check_names 0)
   string(JSON actual_job_count LENGTH "${main_record}" jobs)
-  string(JSON actual_perf_conclusion GET "${main_record}" jobs 15 conclusion)
+  list(FIND NESTURBATOR_CI_JOBS "${NESTURBATOR_CI_PERF_JOB}" perf_index)
+  list(LENGTH NESTURBATOR_CI_JOBS expected_job_count)
+  string(JSON actual_perf_conclusion GET "${main_record}" jobs ${perf_index} conclusion)
   if(NOT main_pr_count EQUAL 0 OR NOT actual_run_id EQUAL main_run_id OR
      NOT actual_attempt EQUAL main_attempt OR NOT actual_head STREQUAL head OR
      NOT actual_checkout STREQUAL head OR NOT actual_event STREQUAL "push" OR
      NOT actual_path STREQUAL main_path OR NOT actual_name STREQUAL "CI" OR
      NOT actual_status STREQUAL "completed" OR NOT actual_conclusion STREQUAL "success" OR
-     NOT actual_context_count EQUAL 1 OR NOT actual_context STREQUAL "CI required" OR
-     NOT actual_job_count EQUAL 17 OR NOT actual_perf_conclusion STREQUAL "skipped")
+     NOT actual_context_count EQUAL 1 OR NOT actual_context STREQUAL "${NESTURBATOR_CI_ROLLUP_JOB}" OR
+     NOT actual_job_count EQUAL expected_job_count OR NOT actual_perf_conclusion STREQUAL "skipped")
     message(FATAL_ERROR "production merged-main push record differs from the independently expected full linked-CI identity")
   endif()
   message(STATUS "provider receipt controls: merged-main push record accepted with exact identity and empty PR association")
@@ -8079,7 +8039,7 @@ function(pr_run_selection_controls work)
     message(FATAL_ERROR "production observer discarded a record before required-job validation: ${error}")
   endif()
   pr_validate_run_evidence("${missing_job_record}" main "${head}" "CI" "${main_path}" "push" "" error)
-  if(NOT error MATCHES "^required-job-missing:.*vector-inventory")
+  if(NOT error MATCHES "^required-job-missing:.*${NESTURBATOR_CI_INVENTORY_JOB}")
     message(FATAL_ERROR "merged-main proof accepted a missing required job: ${error}")
   endif()
 
@@ -8092,7 +8052,7 @@ function(pr_run_selection_controls work)
     message(FATAL_ERROR "production observer discarded a record before required-job validation: ${error}")
   endif()
   pr_validate_run_evidence("${failed_job_record}" main "${head}" "CI" "${main_path}" "push" "" error)
-  if(NOT error MATCHES "^required-job-incomplete:.*vector-inventory")
+  if(NOT error MATCHES "^required-job-incomplete:.*${NESTURBATOR_CI_INVENTORY_JOB}")
     message(FATAL_ERROR "merged-main proof accepted a failing required job: ${error}")
   endif()
 
@@ -8949,7 +8909,7 @@ function(pr_reset_admit)
       message(FATAL_ERROR "${live_error}")
     endif()
     pr_reset_main_binding("${route}" "${evidence}" "${live_pr}" main_intent binding_error)
-    pr_live_check_context("${verified_head}" "CI required" required_error)
+    pr_live_check_context("${verified_head}" "${NESTURBATOR_CI_ROLLUP_JOB}" required_error)
     execute_process(COMMAND git -C "${SOURCE_DIR}" merge-base --is-ancestor "${verified_head}" HEAD
       RESULT_VARIABLE candidate_ancestor OUTPUT_QUIET ERROR_VARIABLE candidate_error TIMEOUT 10)
     if(binding_error OR required_error OR NOT candidate_ancestor STREQUAL "0")
@@ -9286,14 +9246,12 @@ function(pr_validate_release_ci_evidence run_json jobs_json expected_run_id expe
     set(${out_error} "ci-evidence-incomplete: release job list is malformed or paginated" PARENT_SCOPE)
     return()
   endif()
-  set(required
-    "ci / CI required"
-    "ci / build (ubuntu-24.04, ci, ci-build, linux, x64)"
-    "ci / build (ubuntu-24.04-arm, ci, ci-build, linux, arm64)"
-    "ci / build (macos-15, ci, ci-build, macos, arm64)"
-    "ci / build (macos-15-intel, ci, ci-hash, true, macos, x64)"
-    "ci / build (windows-2025, ci-msvc, windows, x64)"
-    "ci / build (windows-11-arm, ci-msvc, windows, arm64)")
+  # Deliberately narrower than the whole job list: only the build legs, which
+  # produce the released archives, and the rollup, which covers every other job.
+  string(REGEX REPLACE " .*$" "" build_job "${NESTURBATOR_CI_LINUX_X64_JOB}")
+  set(required ${NESTURBATOR_CI_CALLED_JOBS})
+  list(FILTER required INCLUDE REGEX "^ci / ${build_job} ")
+  list(PREPEND required "ci / ${NESTURBATOR_CI_ROLLUP_JOB}")
   set(observed)
   set(entries)
   if(count GREATER 0)
@@ -9314,7 +9272,7 @@ function(pr_validate_release_ci_evidence run_json jobs_json expected_run_id expe
          NOT job_run_attempt STREQUAL expected_attempt OR
          NOT job_status STREQUAL "completed" OR NOT job_html_url MATCHES "^https://github\\.com/" OR
          (NOT job_conclusion STREQUAL "success" AND
-          NOT (name STREQUAL "ci / perf" AND job_conclusion STREQUAL "skipped")))
+          NOT (name STREQUAL "ci / ${NESTURBATOR_CI_PERF_JOB}" AND job_conclusion STREQUAL "skipped")))
         set(${out_error} "ci-evidence-failed: ${name} is not a successful job in this Release attempt" PARENT_SCOPE)
         return()
       endif()
@@ -9433,8 +9391,8 @@ function(pr_release_candidate_main_ci source out_main_commit out_pr out_head
     set(${out_error} "${rules_error}" PARENT_SCOPE)
     return()
   endif()
-  pr_live_check_context("${candidate_head}" "CI required" candidate_check_error)
-  pr_live_check_context("${main_commit}" "CI required" main_check_error)
+  pr_live_check_context("${candidate_head}" "${NESTURBATOR_CI_ROLLUP_JOB}" candidate_check_error)
+  pr_live_check_context("${main_commit}" "${NESTURBATOR_CI_ROLLUP_JOB}" main_check_error)
   if(candidate_check_error OR main_check_error)
     set(${out_error} "candidate-main-ci-missing: ${candidate_check_error}${main_check_error}" PARENT_SCOPE)
     return()
@@ -9578,7 +9536,7 @@ function(pr_release_please_ci source version required_contexts out_pr out_head
     set(${out_error} "${context_error}" PARENT_SCOPE)
     return()
   endif()
-  pr_live_check_context("${release_head}" "CI required" check_error)
+  pr_live_check_context("${release_head}" "${NESTURBATOR_CI_ROLLUP_JOB}" check_error)
   if(check_error)
     set(${out_error} "release-pr-ci-missing: ${check_error}" PARENT_SCOPE)
     return()
@@ -9648,26 +9606,7 @@ function(pr_validate_release_source_record json expected_source out_error)
   # The release workflow calls ci.yml as a reusable workflow, so the docs-only
   # `changes` classifier runs here even though a standalone CI run skips it on
   # a release commit. The release source record must account for it exactly once.
-  set(required
-    "ci / changes"
-    "ci / hygiene"
-    "ci / vector-inventory"
-    "ci / session-controls (ubuntu-24.04)"
-    "ci / session-controls (macos-15)"
-    "ci / build (ubuntu-24.04, ci, ci-build, linux, x64)"
-    "ci / build (ubuntu-24.04-arm, ci, ci-build, linux, arm64)"
-    "ci / build (macos-15, ci, ci-build, macos, arm64)"
-    "ci / build (macos-15-intel, ci, ci-hash, true, macos, x64)"
-    "ci / build (windows-2025, ci-msvc, windows, x64)"
-    "ci / build (windows-11-arm, ci-msvc, windows, arm64)"
-    "ci / asan"
-    "ci / nofp (ubuntu-24.04)"
-    "ci / nofp (ubuntu-24.04-arm)"
-    "ci / hash-equality"
-    "ci / retroarch-e2e"
-    "ci / perf"
-    "ci / CI required"
-    )
+  set(required ${NESTURBATOR_CI_CALLED_JOBS})
   string(JSON count LENGTH "${json}" jobs)
   list(LENGTH required required_count)
   if(NOT count EQUAL required_count)
@@ -9698,7 +9637,7 @@ function(pr_validate_release_source_record json expected_source out_error)
        NOT job_run_attempt STREQUAL run_attempt OR NOT job_url MATCHES "^https://github\\.com/" OR
        NOT job_status STREQUAL "completed" OR
        (NOT job_conclusion STREQUAL "success" AND
-        NOT (job_name STREQUAL "ci / perf" AND job_conclusion STREQUAL "skipped")))
+        NOT (job_name STREQUAL "ci / ${NESTURBATOR_CI_PERF_JOB}" AND job_conclusion STREQUAL "skipped")))
       set(${out_error} "ci-evidence-failed: release-source job ${job_name} is not passing in the exact run attempt" PARENT_SCOPE)
       return()
     endif()
@@ -10141,21 +10080,10 @@ endfunction()
 
 function(pr_release_asset_ci_control_records candidate_head candidate_checkout main_commit
     candidate_pr out_candidate out_main)
-  set(names
-    hygiene vector-inventory
-    "session-controls (ubuntu-24.04)" "session-controls (macos-15)"
-    "build (ubuntu-24.04, ci, ci-build, linux, x64)"
-    "build (ubuntu-24.04-arm, ci, ci-build, linux, arm64)"
-    "build (macos-15, ci, ci-build, macos, arm64)"
-    "build (macos-15-intel, ci, ci-hash, true, macos, x64)"
-    "build (windows-2025, ci-msvc, windows, x64)"
-    "build (windows-11-arm, ci-msvc, windows, arm64)"
-    asan "nofp (ubuntu-24.04)" "nofp (ubuntu-24.04-arm)"
-    hash-equality retroarch-e2e perf "CI required")
   set(jobs "[]")
   set(job_id 1000)
   set(checkout_job_id "")
-  foreach(name IN LISTS names)
+  foreach(name IN LISTS NESTURBATOR_CI_JOBS)
     set(job "{}")
     string(JSON job SET "${job}" id "${job_id}")
     string(JSON job SET "${job}" run_attempt 1)
@@ -10166,12 +10094,12 @@ function(pr_release_asset_ci_control_records candidate_head candidate_checkout m
     pr_json_set("${job}" completed_at "\"2026-11-02T00:00:00Z\"" job)
     string(JSON count LENGTH "${jobs}")
     string(JSON jobs SET "${jobs}" ${count} "${job}")
-    if(name STREQUAL "build (ubuntu-24.04, ci, ci-build, linux, x64)")
+    if(name STREQUAL "${NESTURBATOR_CI_LINUX_X64_JOB}")
       set(checkout_job_id "${job_id}")
     endif()
     math(EXPR job_id "${job_id} + 1")
   endforeach()
-  set(required_checks "[\"CI required\",\"PR title\"]")
+  set(required_checks "[\"${NESTURBATOR_CI_ROLLUP_JOB}\",\"PR title\"]")
   set(checkout_evidence "{}")
   string(JSON checkout_evidence SET "${checkout_evidence}" job_id "${checkout_job_id}")
   pr_json_set("${checkout_evidence}" checkout_sha "\"${candidate_checkout}\"" checkout_evidence)
@@ -10266,32 +10194,14 @@ function(pr_release_asset_controls)
 
   set(source "0123456789012345678901234567890123456789")
   set(run "{\"id\":73,\"run_attempt\":2,\"name\":\"Release\",\"path\":\".github/workflows/release.yml\",\"event\":\"push\",\"status\":\"in_progress\",\"head_sha\":\"${source}\",\"html_url\":\"https://github.com/${REPOSITORY}/actions/runs/73\"}")
-  set(names
-    "ci / changes"
-    "ci / hygiene"
-    "ci / vector-inventory"
-    "ci / session-controls (ubuntu-24.04)"
-    "ci / session-controls (macos-15)"
-    "ci / CI required"
-    "ci / build (ubuntu-24.04, ci, ci-build, linux, x64)"
-    "ci / build (ubuntu-24.04-arm, ci, ci-build, linux, arm64)"
-    "ci / build (macos-15, ci, ci-build, macos, arm64)"
-    "ci / build (macos-15-intel, ci, ci-hash, true, macos, x64)"
-    "ci / build (windows-2025, ci-msvc, windows, x64)"
-    "ci / build (windows-11-arm, ci-msvc, windows, arm64)"
-    "ci / asan"
-    "ci / nofp (ubuntu-24.04)"
-    "ci / nofp (ubuntu-24.04-arm)"
-    "ci / hash-equality"
-    "ci / retroarch-e2e"
-    "ci / perf")
+  set(names ${NESTURBATOR_CI_CALLED_JOBS})
   set(jobs "[")
   set(separator "")
   set(id 900)
   foreach(name IN LISTS names)
     pr_json_quote("${name}" quoted_name)
     set(conclusion "success")
-    if(name STREQUAL "ci / perf")
+    if(name STREQUAL "ci / ${NESTURBATOR_CI_PERF_JOB}")
       set(conclusion "skipped")
     endif()
     set(job "{\"id\":${id},\"run_id\":73,\"run_attempt\":2,\"name\":${quoted_name},\"status\":\"completed\",\"conclusion\":\"${conclusion}\",\"html_url\":\"https://github.com/${REPOSITORY}/actions/runs/73/job/${id}\"}")
