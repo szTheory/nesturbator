@@ -66,6 +66,15 @@ add_test(NAME hygiene.ci_release_push_policy.selftest
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -DSELFTEST=ON
     -P ${PROJECT_SOURCE_DIR}/tests/cmake/ci_release_push_policy.cmake)
 
+# The job names the release receipt expects are the ones ci.yml produces. The
+# self-test changes the workflow text in memory and requires rejection.
+add_test(NAME hygiene.ci_job_set
+  COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
+    -P ${PROJECT_SOURCE_DIR}/tests/cmake/ci_job_set.cmake)
+add_test(NAME hygiene.ci_job_set.selftest
+  COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -DSELFTEST=ON
+    -P ${PROJECT_SOURCE_DIR}/tests/cmake/ci_job_set.cmake)
+
 # Every tracked C source but the vendored libretro.h is formatted as
 # .clang-format says, checked with clang-format 18.
 add_test(NAME hygiene.format
@@ -83,8 +92,9 @@ set_tests_properties(
   hygiene.timeout_comments hygiene.timeout_comments.bad hygiene.timeout_comments.good
   hygiene.nightly_workflow_policy hygiene.nightly_workflow_policy.selftest hygiene.format
   hygiene.ci_required_rollup hygiene.ci_release_push_policy hygiene.ci_release_push_policy.selftest
-  hygiene.release_version_format
+  hygiene.release_version_format hygiene.ci_job_set hygiene.ci_job_set.selftest
   PROPERTIES LABELS hygiene)
 
 set_tests_properties(hygiene.ci_release_push_policy hygiene.ci_release_push_policy.selftest
+  hygiene.ci_job_set hygiene.ci_job_set.selftest
   PROPERTIES TIMEOUT 5)
