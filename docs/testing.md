@@ -51,17 +51,18 @@ or change the binding, baseline, result or registration bytes.
 Receipt fixtures keep all seven protected-path rejection commits. Restored
 files are staged with the next mutation, with one final restoration commit
 before the registration checks. This removes 12 Git add/commit launches and
-six synthetic commits without removing an assertion or raising the 15-second
-receipt-control cap. A local macOS arm64 prefreeze comparison measured receipt
+six synthetic commits without removing an assertion or raising the 15 s cap
+then in force. A local macOS arm64 prefreeze comparison measured receipt
 controls at 4.50 seconds before and 3.12 seconds after this fix. These local
 measurements do not establish hosted Intel Mac performance.
 
-D-45 uses a separate prepared checkout and ignored driver. Prefreeze controls
-keep the full AccuracyCoin campaign off. Its single later local qualification
-includes the configured campaign; saved-evidence inspection never reruns it.
-The driver enforces the 15-second receipt-control subprocess cap, 180-second
-synthetic cap, 60-second inspection cap and the existing qualification limits.
-No ignored driver is shipped or available from a fresh clone.
+D-45 used a separate prepared checkout and ignored driver. Prefreeze controls
+kept the full AccuracyCoin campaign off. Its single later local qualification
+included the configured campaign; saved-evidence inspection never reran it.
+The driver enforced the 15 s cap then in force on the receipt-control
+subprocess, a 180-second synthetic cap, a 60-second inspection cap and the
+existing qualification limits. No ignored driver is shipped or available from a
+fresh clone.
 
 ## Offline harness work and diagnostics
 
@@ -70,18 +71,12 @@ prefix, then checks the exact full/short registration and real label exclusion.
 It retains the prefix filter for automatically included fixture tests and
 handles an empty selection. Unrelated test names need not be parsed.
 
-Each offline Phase20/Phase21 control invocation reads its unchanged runner/ROM
-inventory once. Every rejection case still rebuilds its fixture, rereads the
-scoreboard and recomputes source/evidence digests. Inventory is not reused
-across invocations or contracts. Changing the runner or ROM within an
-invocation would require a fresh inventory; validator results are never cached.
-
 Receipt selftests print timestamped section markers to locate selector, reset,
 scratch, ancestry, receipt/rights, hosted-control and final-usage costs in saved
 verbose output. These are wall timestamps, affected by `SOURCE_DATE_EPOCH`,
-not timeout enforcement. Test caps, live receipt modes and rejection predicates
-remain unchanged. Focused offline results do not qualify a release or restart
-a stopped acceptance/campaign run.
+not timeout enforcement. Each test's limit is set on its registration; live
+receipt modes and rejection predicates remain unchanged. Focused offline
+results do not qualify a release or restart a stopped acceptance/campaign run.
 
 ## Provider observer preflight
 
@@ -119,8 +114,8 @@ delta and `build/phase28-d46` evidence. D44/D45 retain their original tuples and
 terminal history. Registration, baseline, profile, scenario and public behavior
 remain unchanged. The ignored local supervisor is not shipped.
 
-Prefreeze uses one bounded offline session, full campaign OFF, the existing
-receipt control once under its unchanged15second cap and disposable route
+Prefreeze used one bounded offline session, full campaign OFF, the existing
+receipt control once under the 15 s cap then in force and disposable route
 controls. A separate single source freeze/full local qualification includes its
 fresh configured campaign. Exact candidate/main checks and normal new-head
 release lineage precede actual published-byte/native/rights proof; no result is
@@ -131,8 +126,8 @@ consumer/host acceptance.
 
 ## D-51 optimized receipt validation
 
-D-51 preserves the registered `provider.receipt.controls` test and its
-15-second timeout. In `pr_validate_structure`, checksum name/digest entries
+D-51 preserved the registered `provider.receipt.controls` test and the 15 s
+cap then in force. In `pr_validate_structure`, checksum name/digest entries
 are validated once and retained as paired values. A nonempty prefix plus the
 name's hexadecimal bytes forms a CMake list-safe lookup key, preserving the
 original name, including malformed names and delimiters. Archive matching
@@ -153,7 +148,7 @@ discriminator against the shared receipt helpers; it does not launch a hosted
 operation.
 
 Implementation-time snapshot: the earlier candidate CI run had timed out this
-test at its unchanged 15-second cap, and the optimization's runtime margin had
+test at the 15 s cap then in force, and the optimization's runtime margin had
 not yet been measured. That approved preparation scope allowed up to three
 focused prefreeze validations and a separate full qualification. Later D-51
 evidence records the fresh route and its terminal duplicate-run stop during
@@ -184,11 +179,11 @@ receipt preserves those exact records. The flag defaults off for historical
 receipt fixtures and older read-only callers; the new normal release driver
 passes it explicitly. The title proof adds no test registration or timeout;
 its parser and malformed/stale/workflow/head cases run inside the existing
-receipt-control registration and its unchanged 15-second cap.
+receipt-control registration, which now has a 30-second limit.
 
 The generic supervisor runs the actual registered `provider.receipt.controls`
-CTest selection, checks that its timeout remains 15 seconds and retains its
-absolute JUnit output. A full local proof still runs `cmake --workflow --preset
+CTest selection, checks its registered limit (now a 30-second limit) and
+retains its absolute JUnit output. A full local proof still runs `cmake --workflow --preset
 ci` with the configured full AccuracyCoin campaign, installed gameplay/profile
 checks and package inventory. Static preparation or a direct helper invocation
 cannot substitute for those registered tests.

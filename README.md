@@ -165,16 +165,25 @@ source identity, cap rationale, timing sensitivity and CI placement input.
 
 `NESTURBATOR_ACCURACYCOIN_FULL` defaults to `OFF` for local builds. Required CI
 enables the full campaign on its primary Linux x64 lane only; the other five
-platform lanes still run the decoder, classifier, protected-pass and parity
-checks. Every build lane uploads the AccuracyCoin evidence directory even on a
+platform lanes skip the full campaign; the `nofp` and Intel pull-request lanes
+also run a reduced test set. Every build lane uploads the AccuracyCoin evidence directory even on a
 failed run, and missing evidence artifacts fail that job. To reproduce the
 complete local CI lane, configure with `-DNESTURBATOR_ACCURACYCOIN_FULL=ON`
 before `cmake --workflow --preset ci`. Restore the ordinary local setting with
 `cmake --preset ci -DNESTURBATOR_ACCURACYCOIN_FULL=OFF` afterward.
 
-Offline harness checks keep their existing assertions and timeouts while
-limiting session discovery to its name prefix and reading unchanged fixture
-inventory once per hosted-control invocation. Receipt selftests include section
+[`tests/accuracy/protected-pass.txt`](tests/accuracy/protected-pass.txt) lists
+every passing scored row as its key, a tab and its exact result byte, sorted by
+key. The `accuracycoin.activation` test checks the list's format wherever the full
+test preset runs and, on the Linux x64 lane, requires it to equal the passes of the full campaign;
+CI also fails if that lane produces no checked result. A change that newly passes
+a row adds its line in the same pull request, and removing a line needs a stated
+reason in the pull request. The guard has a limit: a pull request that removes or
+weakens the list, the check, the CI step or its policy test together with a
+regression is accepted by these checks, and is caught
+only by reviewing the diff.
+
+Offline harness checks limit session discovery to its name prefix. Receipt selftests include section
 timestamps in verbose output; see [testing details](docs/testing.md#offline-harness-work-and-diagnostics).
 These changes do not qualify a release or restart a stopped acceptance run.
 
@@ -1038,133 +1047,6 @@ tests/perf/allow.txt carries a valid line for that ROM; an unstable base (two ba
 differ) always fails; a base that cannot be built or run shows `n/a` and does not fail the pull
 request. Wall time is never measured or gated. The `perf.roms_render` test shows that
 all three ROMs draw a non-blank frame 60, so the job never measures an idle PPU.
-
-### Phase 20 hosted evidence collection
-
-The six build jobs retain their executed `LastTest.log` and the cold-fetched
-protected-main scoreboard and metadata in their existing run-and-attempt
-AccuracyCoin artifacts. The `perf` job retains its raw base/head Cachegrind
-measurements, summary, and run identity for 60 days. The read-only collector
-downloads those artifacts and the related CI and Nightly job logs into a
-scratch directory, then validates their contents, checksums, exact tested
-source identity, all six NMI target rows, all 108 original protected PASS keys,
-the full native hash inventory, per-ROM performance samples, host marker
-evidence, and Nightly vectors/MMC3 results.
-
-After a separately authorized hosted delivery has produced pull-request CI and
-Nightly runs, create `ROOT/delivery.json` with the repository, run IDs and
-attempts, candidate branch head, and pull-request number. Run the collector and
-then revalidate the saved bundle against the current source:
-
-```json
-{
-  "repository": "szTheory/nesturbator",
-  "ci_run_id": "123456789",
-  "ci_run_attempt": "1",
-  "nightly_run_id": "123456790",
-  "nightly_run_attempt": "1",
-  "candidate_head_sha": "<40-digit candidate commit SHA>",
-  "pr_number": "123"
-}
-```
-
-```sh
-cmake -DMODE=collect -DROOT=build/phase20-evidence -DSOURCE_REF=. \
-  -P tests/cmake/phase20_hosted_evidence.cmake
-cmake -DMODE=validate -DROOT=build/phase20-evidence -DSOURCE_REF=. \
-  -P tests/cmake/phase20_hosted_evidence.cmake
-```
-
-To check whether delivery metadata is ready before downloading content, save
-the authorized candidate SHA in a text file and run:
-
-```sh
-cmake -DMODE=availability -DROOT=build/phase20-evidence \
-  -DSOURCE_REF=. -DEXPECTED_CANDIDATE_FILE=build/candidate-sha.txt \
-  -DEXPECTED_PR_NUMBER=123 \
-  -P tests/cmake/phase20_hosted_evidence.cmake
-```
-
-Availability compares that captured SHA and exact PR number with
-`ROOT/delivery.json`, the current PR snapshot and both selected run attempts.
-It checks complete run, job and artifact inventories, matrix job identities,
-merge parents, per-job metadata and full source trees. Success writes only
-`ROOT/availability/availability.txt` with an `available` verdict, source and
-run identities, selected job and artifact IDs, metadata-file digests and
-retrieval time. This is a time-bounded metadata snapshot, not hosted
-acceptance. It requests no artifact or job log, extracts no archive, and does
-not replace collection provenance or acceptance files.
-
-`ROOT` must be under `build/` or `/tmp`. Collection uses read-only GitHub CLI API,
-run-view, per-job log, and artifact-download requests. For raw job logs and
-artifact ZIP downloads it feature-detects the installed CLI's
-`--allow-escape-sequences` option because API responses may contain terminal
-escape bytes; a CLI that does not advertise the option is rejected before a
-raw response is requested. The collector derives the actual tested checkout and
-protected base from saved GitHub run and PR metadata; pull-request
-builds normally test a synthetic merge commit, so the candidate head SHA is
-checked against the merge commit's two parents instead of being treated as the
-tested checkout SHA. The run API's `head_sha` identifies the candidate, while
-the matching PR snapshot's `merge_commit_sha` selects the merge for independent
-parent, artifact and full-tree checks. Required matrix jobs use their complete
-hosted names, including session-control and no-floating-point lanes. The six
-required CTest results are read from each selected matrix job's own
-workflow-execution step and are bound to that job's ID, run attempt, step
-metadata and the digest of its preserved raw plain-text job log. GitHub's job
-logs endpoint returns a full timestamped job log, not a ZIP; the collector
-retains its original BOM, line endings and ANSI sequences in
-`downloads/job-<platform>.txt`, then writes a derived step log after selecting
-the unique named workflow step within the API metadata's start/completion
-bounds. The derived copy removes a leading UTF-8 BOM and ANSI CSI sequences and
-normalizes line endings; validation recomputes it from the raw bytes and saved
-step timestamps before accepting any result. Lines before the named workflow
-step group, outside its metadata time bounds, or from another job cannot supply
-passing results. The Holy Mapperel result uses the registered name
-`holymapperel.m2.decode`. `LastTest.log` remains byte-for-byte raw supporting
-evidence; it may contain only start/end lines and is not a CTest summary.
-Artifact files are normalized by matching complete path suffixes at
-directory boundaries, including root-level members. The AccuracyCoin upload
-uses `build/<preset>/accuracycoin/**`, so its ZIP stores `full/` at the archive
-root; the collector places those files in the canonical
-`artifacts/build-linux-x64/accuracycoin/full/` tree. RetroArch evidence keeps
-the authored `hosted-evidence.txt`, intended driver output and that output's
-attempt-bound oracle, session record and journal. Nightly's registered CTest
-inventory includes tests outside the selected lane, so validation selects the
-tests carrying the `vectors-full` or `mmc3-oracle` CTest label and checks that
-every one appears as a successful executed JUnit testcase. A clean CTest JUnit
-file may omit the optional `errors` count; explicit nonzero error, failure,
-skipped or disabled counts and failing testcase elements are rejected. Every
-expected artifact file must have exactly one raw path; root/nested ambiguity
-and duplicate ZIP members fail. `provenance/normalization.tsv` records raw and
-normalized paths with the unchanged content digest. Its full effective-source manifest hashes
-regular-file contents and symlink target text, excluding only `.planning/`
-and `tests/accuracy/measurements.md`. Hosted-tree comparisons check regular
-files against their Git blobs and symlinks against their mode-120000
-link-target blobs. This is distinct from the narrower
-AccuracyCoin build-input fingerprint. The collector records the source digest,
-run/job/artifact metadata, retrieval time, and checksums beside the downloaded
-evidence. It rejects local fixtures as hosted provenance, dirty effective
-source, missing or expired artifacts, incomplete jobs, and changed source.
-The independent Phase 21 mode/blob inventory queries the committed tree and
-raw working files in batches, retaining separate committed, index and worktree
-identities. Its controls cap Git launches at 12 for the full tracked inventory,
-and still reject missing or changed evidence under the original 120-second cap.
-
-In the campaign metadata, `inventory_sha256` identifies the pinned ROM's
-authoritative input inventory and is checked against the tracked baseline
-metadata. The emitted `full/inventory.tsv` is the campaign's page/row
-inventory; validation compares its complete scored-key set with the current
-scoreboard and pairs its rows with the terminal report.
-
-Without authorized run IDs and attempts, `MODE=collect` exits nonzero with
-`pending_delivery` and does not write a hosted-pass manifest. Dispatch or push
-runs that skip the pull-request performance job cannot establish performance
-acceptance. Local fixture controls verify validator behavior only; actual
-hosted acceptance remains pending Plan 20-10.
-
-The saved raw job-log shape follows the [GitHub workflow jobs logs API](https://docs.github.com/en/rest/actions/workflow-jobs#download-job-logs-for-a-workflow-run),
-which redirects to plain text. Artifact downloads remain ZIP archives and keep
-their existing path, duplicate-member, traversal and symlink checks.
 
 `.github/workflows/nightly.yml` runs the `vectors-full` lane every night at
 04:17 UTC on Ubuntu 24.04, on demand, on every push to `main`, and on pull
@@ -2563,8 +2445,8 @@ delta and `build/phase28-d46` evidence. D44/D45 retain their original tuples and
 terminal history. Registration, baseline, profile, scenario and public behavior
 remain unchanged. The ignored local supervisor is not shipped.
 
-Prefreeze uses one bounded offline session, full campaign OFF, the existing
-receipt control once under its unchanged15second cap and disposable route
+Prefreeze used one bounded offline session, full campaign OFF, the existing
+receipt control once under the 15 s cap then in force and disposable route
 controls. A separate single source freeze/full local qualification includes its
 fresh configured campaign. Exact candidate/main checks and normal new-head
 release lineage precede actual published-byte/native/rights proof; no result is
@@ -2587,9 +2469,9 @@ D-46 keep their own source bindings and evidence.
 The receipt checker reads already-validated asset, archive and checksum
 collections as subtrees and reuses each validated checksum name/digest pair
 when matching archive entries. The lookup key encodes the original name's bytes
-so CMake list delimiters cannot separate a name from its digest. Existing
-failure reasons, test registration, the 15-second receipt-control limit,
-package profile and public behavior remain fixed. Three added controls cover
+so CMake list delimiters cannot separate a name from its digest. D-51 kept
+the existing failure reasons, test registration, the 15 s cap then in force on
+the receipt test, package profile and public behavior fixed. Three added controls cover
 reversed checksum order with distinct digests, swapped digests, and a
 separator-plus-duplicate name case.
 
