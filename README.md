@@ -165,8 +165,8 @@ source identity, cap rationale, timing sensitivity and CI placement input.
 
 `NESTURBATOR_ACCURACYCOIN_FULL` defaults to `OFF` for local builds. Required CI
 enables the full campaign on its primary Linux x64 lane only; the other five
-platform lanes still run the decoder, classifier, protected-pass and parity
-checks. Every build lane uploads the AccuracyCoin evidence directory even on a
+platform lanes skip the full campaign; the `nofp` and Intel pull-request lanes
+also run a reduced test set. Every build lane uploads the AccuracyCoin evidence directory even on a
 failed run, and missing evidence artifacts fail that job. To reproduce the
 complete local CI lane, configure with `-DNESTURBATOR_ACCURACYCOIN_FULL=ON`
 before `cmake --workflow --preset ci`. Restore the ordinary local setting with
@@ -174,8 +174,8 @@ before `cmake --workflow --preset ci`. Restore the ordinary local setting with
 
 [`tests/accuracy/protected-pass.txt`](tests/accuracy/protected-pass.txt) lists
 every passing scored row as its key, a tab and its exact result byte, sorted by
-key. The `accuracycoin.activation` test checks the list's format on every lane
-and, on the Linux x64 lane, requires it to equal the passes of the full campaign;
+key. The `accuracycoin.activation` test checks the list's format wherever the full
+test preset runs and, on the Linux x64 lane, requires it to equal the passes of the full campaign;
 CI also fails if that lane produces no checked result. A change that newly passes
 a row adds its line in the same pull request, and removing a line needs a stated
 reason in the pull request. The guard has a limit: a pull request that removes or
@@ -183,9 +183,7 @@ weakens the list, the check, the CI step or its policy test together with a
 regression is accepted by these checks, and is caught
 only by reviewing the diff.
 
-Offline harness checks keep their existing assertions and timeouts while
-limiting session discovery to its name prefix and reading unchanged fixture
-inventory once per hosted-control invocation. Receipt selftests include section
+Offline harness checks limit session discovery to its name prefix. Receipt selftests include section
 timestamps in verbose output; see [testing details](docs/testing.md#offline-harness-work-and-diagnostics).
 These changes do not qualify a release or restart a stopped acceptance run.
 

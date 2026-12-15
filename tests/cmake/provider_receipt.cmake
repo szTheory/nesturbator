@@ -9071,7 +9071,7 @@ function(pr_phase31_dispatch_controls work)
   # The scratch copy of this script includes the job list from its own folder.
   file(COPY_FILE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ci_job_set.cmake" "${work}/ci_job_set.cmake")
   file(READ "${CMAKE_CURRENT_FUNCTION_LIST_FILE}" copied_script)
-  string(CONCAT base_assignment"set(" "phase31_base")
+  string(CONCAT base_assignment "set(" "phase31_base")
   string(FIND "${copied_script}" "${base_assignment}" base_assignment_offset)
   if(base_assignment_offset EQUAL -1)
     message(FATAL_ERROR "pinned Phase 31 base assignment is missing from the scratch script")

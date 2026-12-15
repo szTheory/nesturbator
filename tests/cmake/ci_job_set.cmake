@@ -102,7 +102,11 @@ function(nesturbator_ci_job_parse text out_names out_error)
       if(line MATCHES "^    name: (.+)$")
         set(name "${CMAKE_MATCH_1}")
       elseif(line STREQUAL "    strategy:")
+        # A strategy whose matrix is not read below is an error at the job's end.
         set(in_strategy TRUE)
+        set(shape "unread")
+      elseif(line MATCHES "^    uses:")
+        set(error "unsupported called workflow in ci.yml job ${id}")
       elseif(line MATCHES "^    strategy:")
         set(error "unsupported matrix in ci.yml job ${id}")
       endif()
@@ -220,6 +224,15 @@ function(nesturbator_ci_job_selftest text)
     "        runner: [ubuntu-24.04, ubuntu-24.04-arm]\n        extra: [one]\n" changed "${text}")
   nesturbator_ci_job_expect_rejection("two-key matrix" "${text}" "${changed}"
     "unsupported matrix in ci.yml job nofp")
+
+  string(REPLACE "\n  asan:\n"
+    "\n  asan:\n    strategy:\n        matrix:\n          runner: [a]\n" changed "${text}")
+  nesturbator_ci_job_expect_rejection("unread strategy" "${text}" "${changed}"
+    "unsupported matrix in ci.yml job asan")
+
+  string(REPLACE "\n  asan:\n" "\n  asan:\n    uses: ./other.yml\n" changed "${text}")
+  nesturbator_ci_job_expect_rejection("called workflow" "${text}" "${changed}"
+    "unsupported called workflow in ci.yml job asan")
 endfunction()
 
 function(nesturbator_ci_job_entry)
