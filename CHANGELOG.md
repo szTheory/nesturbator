@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.27](https://github.com/szTheory/nesturbator/compare/v0.1.26...v0.1.27) (2026-12-15)
+
+
+### Features
+
+* **ppu:** read and write sprite memory like the console while rendering ([#116](https://github.com/szTheory/nesturbator/issues/116)) ([5ee1952](https://github.com/szTheory/nesturbator/commit/5ee19529ea5d499a0091cce05abea8757283775d))
+
 ## [0.1.26](https://github.com/szTheory/nesturbator/compare/v0.1.25...v0.1.26) (2026-12-14)
 
 
