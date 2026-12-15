@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.28](https://github.com/szTheory/nesturbator/compare/v0.1.27...v0.1.28) (2026-12-15)
+
+
+### Features
+
+* **ppu:** draw sprites with packed output units and model OAM corruption ([#118](https://github.com/szTheory/nesturbator/issues/118)) ([7b98e97](https://github.com/szTheory/nesturbator/commit/7b98e97f9f23df355614a21943ff2173f33f6321))
+
 ## [0.1.27](https://github.com/szTheory/nesturbator/compare/v0.1.26...v0.1.27) (2026-12-15)
 
 
