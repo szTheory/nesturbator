@@ -54,22 +54,43 @@ extern "C" {
 #define NESTURBATOR_ABI_VERSION 1
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
-   the same inputs. Revision 20 drops the reg & (H + 1) AND from the five
-   unstable SH* stores when DMC DMA or the one-shot aborted halt stalls the
-   dummy read, storing the register value while the page-cross high byte stays
-   reg & (H + 1); the halt is recorded in the serialized halted_in_read field
-   and cleared at the start of every read. The released v16 bus behavior is the
-   external open-bus latch beside the separate internal data-bus latch, the
-   $4015 internal-only read, the DMA source-read split (an OAM source read
-   drives both latches while a DMC memory get drives only the external latch),
-   parked-address APU register activation, the $4016/$4017 PUT-phase controller
-   strobe, and the five unstable SH* stores including the RDY halt recorded in
-   halted_in_read. The supported boundary is NTSC, ABI 1, state format 8 and
-   behaviour revision 20. Revision 19 splits the CPU's external open-bus latch from
-   a serialized internal data-bus latch: a $4015 read returns the APU status
-   on the internal bus without driving the external bus, every other CPU read
-   and every CPU write drives both latches, an OAM DMA source read drives both
-   latches so a following $4015 activation takes its open-bus bit 5 from the
+   the same inputs. Revision 21 keeps sprite evaluation walking primary OAM after
+   all 64 entries, reading secondary OAM and writing nothing, and tests each Y
+   against the current line. It clears secondary OAM one byte at a time on dots
+   1-64, leaves a missed Y in it, steps the ninth-sprite search's sprite index
+   and byte offset together without carry, realigns that search after the third
+   overflow read when that byte is out of range (an assumption), drops bits 2-4
+   of attribute bytes on their way into secondary OAM, and sets no sprite
+   overflow flag on a line with rendering disabled. It also returns from a $2004
+   read while rendering, on visible lines and the pre-render line, $FF on dots
+   1-64, the sprite evaluation bus byte on dots 65-256, the fetched sprite's
+   secondary-OAM byte on dots 257-320 (Y, tile, attributes, then X for five
+   dots) and the byte at the secondary-OAM address on dots 321-340 and dot 0;
+   with rendering off, and on lines 240-260, the read returns primary OAM at
+   OAMADDR with attribute bits 2-4 zero. A $2004 write while rendering, from the
+   CPU or from OAM DMA, stores nothing and sets OAMADDR to (OAMADDR + 4) & 0xfc.
+   Evaluation takes OAMADDR once, at dot 65: a later change does not move the
+   walk, and OAMADDR does not follow it (a limit of this model). The next line's
+   sprite count drops to zero when the clear writes its first byte, on dot 2, so
+   if rendering goes off during the clear, secondary-OAM bytes it had not reached
+   are not drawn; only sprites evaluation finds later on that line are (a model
+   choice). An empty slot's dummy pattern fetch takes its row from secondary
+   OAM, where the first empty slot holds sprite 63's Y; in 8x16 mode it can read
+   tile $FE, which a board such as the MMC2 sees.
+   Save states made by earlier releases (state format 8 and older) do not load.
+   Revision 20 drops the reg & (H + 1) AND from the
+   five unstable SH* stores when DMC DMA or the one-shot aborted halt stalls the dummy read, storing
+   the register value while the page-cross high byte stays reg & (H + 1); the halt is recorded in
+   the serialized halted_in_read field and cleared at the start of every read. The released v16 bus
+   behavior is the external open-bus latch beside the separate internal data-bus latch, the $4015
+   internal-only read, the DMA source-read split (an OAM source read drives both latches while a DMC
+   memory get drives only the external latch), parked-address APU register activation, the
+   $4016/$4017 PUT-phase controller strobe, and the five unstable SH* stores including the RDY halt
+   recorded in halted_in_read. The supported boundary is NTSC, ABI 1, state format 9 and behaviour
+   revision 21. Revision 19 splits the CPU's external open-bus latch from a serialized internal
+   data-bus latch: a $4015 read returns the APU status on the internal bus without driving the
+   external bus, every other CPU read and every CPU write drives both latches, an OAM DMA source
+   read drives both latches so a following $4015 activation takes its open-bus bit 5 from the
    fetched byte, and a DMC memory get drives only the external latch so the
    internal latch keeps the parked read's value. Both OAM and DMC DMA derive
    APU register activation
@@ -147,7 +168,7 @@ extern "C" {
    write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
    that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
    pipeline. */
-#define NESTURBATOR_BEHAVIOUR_REVISION 20
+#define NESTURBATOR_BEHAVIOUR_REVISION 21
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with
@@ -166,7 +187,8 @@ extern "C" {
    or a rendering-enable transition resumes the same counter, latch and pending mask.
    Version 8 adds the serialized internal data-bus latch beside the external open-bus latch, so a
    save taken between a $4015 read and the next external bus drive resumes both latch values.
-   Formats 1 through 7 are refused with
+   Version 9 adds the sprite evaluation done flag and drops the stored evaluation target line.
+   Formats 1 through 8 are refused with
    NESTURBATOR_ERR_STATE_FORMAT. Completed interrupt-entry actions form internal load cutpoints;
    ordinary instruction and frame execution drains a restored entry before returning to the next
    instruction boundary. Public frame calls remain synchronous and do not expose a mid-entry stop.
@@ -175,7 +197,7 @@ extern "C" {
    saved bytes. A fix that changes only emulated output raises NESTURBATOR_BEHAVIOUR_REVISION
    instead, which a state records but a load does not enforce. Raising it is not a breaking change
    to the C interface and leaves NESTURBATOR_ABI_VERSION as it is. */
-#define NESTURBATOR_STATE_FORMAT_VERSION 8
+#define NESTURBATOR_STATE_FORMAT_VERSION 9
 
 /* Result of a call. Values are fixed and only appended. */
 enum nesturbator_status {
