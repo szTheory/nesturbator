@@ -7,6 +7,7 @@ accuracycoin/$17   SLO zeropage,X	0x01
 accuracycoin/$1B   SLO absolute,Y	0x01
 accuracycoin/$1F   SLO absolute,X	0x01
 accuracycoin/$2002 flag timing	0x01
+accuracycoin/$2004 Stress Test	0x01
 accuracycoin/$2007 read w/ rendering	0x01
 accuracycoin/$23   RLA indirect,X	0x01
 accuracycoin/$27   RLA zeropage	0x01
@@ -68,6 +69,7 @@ accuracycoin/$FB   ISC absolute,Y	0x01
 accuracycoin/$FF   ISC absolute,X	0x01
 accuracycoin/APU Register Activation	0x09
 accuracycoin/Absolute Indexed	0x01
+accuracycoin/Address $2004 behavior	0x41
 accuracycoin/All NOP instructions	0x01
 accuracycoin/Arbitrary Sprite zero	0x01
 accuracycoin/Attributes As Tiles	0x01

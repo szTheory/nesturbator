@@ -1,12 +1,14 @@
 /* Owned model of the primary OAM address walk during sprite evaluation.
-   `correct_step` mirrors the pinned AccuracyCoin Misaligned OAM behavior
-   semantics: an out-of-range Y advances 4 and masks with $FC while secondary
-   OAM has room, advances exactly 5 with no mask when it is full, and the
-   copied X byte repeats the range test with +1 then $FC. `wrong_step` keeps
-   the superseded core behavior: no X re-test and a full-OAM2 Y miss of
-   n+1, m+1 instead of the exact address advance. No ROM bytes are used; the
-   addresses are the test's own named dots. [AccuracyCoin.asm tests 4-7 and
-   LUTs 7766-7867; HWP.18] */
+   `correct_step`: an out-of-range Y advances 4 and masks with $FC while
+   secondary OAM has room; once it is full the sprite index n and the byte
+   offset m each advance by one without carry from m into n ("If the value is
+   not in range, increment n and m (without carry)", NESdev Wiki, PPU sprite
+   evaluation, step 3b); the copied X byte repeats the range test with +1 then
+   $FC. The model used to advance the full-OAM2 address by exactly 5, which
+   carries from m = 3 into n; the hardware does no such carry, so that
+   assertion was replaced and the address plus 5 is now the named wrong model.
+   `wrong_step` also keeps the other superseded behaviour, no X re-test. No ROM
+   bytes are used; the addresses are the test's own named dots. */
 #ifndef NESTURBATOR_TESTS_PPU_OAM_EVAL_MODEL_H
 #define NESTURBATOR_TESTS_PPU_OAM_EVAL_MODEL_H
 
@@ -19,16 +21,11 @@ struct oam_eval_step {
     uint8_t m;
 };
 
-/* The walk position for an 8-bit address. 64 is the finished sentinel. */
+/* The walk position for an address; the six-bit sprite index wraps. */
 static inline struct oam_eval_step oam_eval_step_from_address(uint16_t address)
 {
     struct oam_eval_step out;
-    if (address > 0xffu) {
-        out.n = 64u;
-        out.m = 0u;
-        return out;
-    }
-    out.n = (uint8_t)(address >> 2);
+    out.n = (uint8_t)((address >> 2) & 63u);
     out.m = (uint8_t)(address & 3u);
     return out;
 }
@@ -40,8 +37,12 @@ static inline struct oam_eval_step oam_eval_correct_step(uint8_t n, uint8_t m, u
     if (in_range != 0)
         return oam_eval_step_from_address((uint16_t)(address + 1u));
     if (role == OAM_EVAL_Y) {
-        if (eval_count == 8u)
-            return oam_eval_step_from_address((uint16_t)(address + 5u));
+        if (eval_count == 8u) {
+            struct oam_eval_step full;
+            full.n = (uint8_t)((n + 1u) & 63u);
+            full.m = (uint8_t)((m + 1u) & 3u);
+            return full;
+        }
         return oam_eval_step_from_address((uint16_t)((address + 4u) & 0xfcu));
     }
     return oam_eval_step_from_address((uint16_t)((address + 1u) & 0xfcu));
@@ -54,8 +55,10 @@ static inline struct oam_eval_step oam_eval_wrong_step(uint8_t n, uint8_t m, uin
     struct oam_eval_step out;
     if (in_range != 0 || role == OAM_EVAL_X)
         return oam_eval_step_from_address((uint16_t)(address + 1u));
-    out.n = (uint8_t)(n + 1u);
-    out.m = eval_count == 8u ? (uint8_t)((m + 1u) & 3u) : 0u;
+    if (eval_count == 8u)
+        return oam_eval_step_from_address((uint16_t)(address + 5u));
+    out.n = (uint8_t)((n + 1u) & 63u);
+    out.m = 0u;
     return out;
 }
 

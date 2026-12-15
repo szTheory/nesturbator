@@ -243,7 +243,6 @@ static struct nesturbator *sprite_overflow_transition_fixture(void)
     nes->ppu.eval_count = 8u;
     nes->ppu.eval_n = 8u;
     nes->ppu.eval_m = 0u;
-    nes->ppu.eval_target = 1u;
     nes->ppu.eval_latch = 0u;
     nes->ppu.eval_remaining = 0u;
     nes->ppu.eval_copy_remaining = 0u;
@@ -368,15 +367,16 @@ static void test_sprite_status_no_transition_controls(void)
             nes->ppu.eval_count = 7u;
             nes->ppu.eval_n = 7u;
         } else {
-            /* A ninth Y of zero is outside target=9's range. */
-            nes->ppu.eval_target = 9u;
+            /* A ninth Y of zero is outside line 9's range. */
+            nes->ppu.scanline = 8u;
         }
         nesturbator__ppu_run_until(nes, 23u);
         CHECK_EQ_U64(nes->ppu.dot, 131u);
         CHECK_EQ_HEX(nes->ppu.status & 0x20u, 0u);
-        printf("CASE guard sprite-overflow-no-transition control=%s coordinate=0:131 status=%02x\n",
-               control == 0u ? "eighth-slot" : "ninth-y-out-of-range",
-               (unsigned)(nes->ppu.status & 0x20u));
+        printf(
+            "CASE guard sprite-overflow-no-transition control=%s coordinate=%u:131 status=%02x\n",
+            control == 0u ? "eighth-slot" : "ninth-y-out-of-range", (unsigned)nes->ppu.scanline,
+            (unsigned)(nes->ppu.status & 0x20u));
         nesturbator_destroy((nesturbator *)nes);
     }
 }

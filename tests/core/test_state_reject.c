@@ -1,8 +1,8 @@
 /* STATE-04 (D-03, D-04, D-16): a hostile or damaged state is refused with the right status and
    changes nothing. For each ROM a state is made after 20 frames, then:
      1. cross-ROM matrix and no-cartridge: ERR_STATE_CARTRIDGE
-     2. format_version 0 through 7 and 9: FORMAT; header_size 63 and 65: CHECKSUM, then INVALID with
-   the CRC recomputed
+     2. format_version 0 through 8 and 10: FORMAT; header_size 63 and 65: CHECKSUM, then INVALID
+   with the CRC recomputed
      3. truncation to every length below S, S + 1 bytes, NULL arguments, S itself loads
      4. flip every header byte and body byte: the D-04 class per offset (RAM bytes with a stride
         under --short)
@@ -435,9 +435,10 @@ static const struct row ROWS[] = {
     ARR(ppu.palette, 32u, 0x3f),
     ROW(ppu.sprite_count, 8),
     ROW(ppu.eval_count, 8),
-    ROW(ppu.eval_n, 64),
+    ROW(ppu.eval_n, 63),
     ROW(ppu.eval_m, 3),
     ROW(ppu.eval_remaining, 3),
+    ROW(ppu.eval_done, 1),
     ROW(ppu.mask_delay, 3),
     ARR(ppu.eval_sprite_zero, 8u, 1),
     ARR(ppu.sprite_zero, 8u, 1),
