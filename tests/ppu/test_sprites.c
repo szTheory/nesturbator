@@ -104,13 +104,13 @@ static void setup_diagonal_overflow(void)
 static void test_diagonal_overflow_compares_non_y_bytes(void)
 {
     /* Eight selected sprites take eight dots each. The ninth Y is read at
-       dots 129/130; after its miss, a full secondary OAM advances the primary
-       address by 5 with no mask, so the walk steps $20, $25, $2A, $2F, $34.
-       The byte offset 3 step from $2F carries the sprite index by two and
-       skips entry 12. [AccuracyCoin Misaligned OAM behavior, tests 3 and 7] */
-    const uint8_t compared_entries[] = {9u, 10u, 11u, 13u};
+       dots 129/130; after its miss, a full secondary OAM advances the sprite
+       index and the byte offset each by one without carry, so the walk steps
+       $20, $25, $2A, $2F, $30. $2A is an attribute byte, whose bits 2-4 read
+       as zero. [NESdev Wiki, PPU sprite evaluation step 3b and PPU OAM] */
+    const uint8_t compared_entries[] = {9u, 10u, 11u, 12u};
     const uint8_t compared_bytes[] = {1u, 2u, 3u, 0u};
-    const uint8_t walk_addresses[] = {0x20u, 0x25u, 0x2au, 0x2fu, 0x34u};
+    const uint8_t walk_addresses[] = {0x20u, 0x25u, 0x2au, 0x2fu, 0x30u};
     for (uint8_t case_index = 0u; case_index < 4u; case_index++) {
         setup_diagonal_overflow();
         uint32_t address = (uint32_t)compared_entries[case_index] * 4u;
@@ -122,7 +122,8 @@ static void test_diagonal_overflow_compares_non_y_bytes(void)
             nesturbator__ppu_run_until(&nes, read_dot * 8u);
             CHECK_EQ_U64(nes.ppu.eval_n, walk_addresses[step] >> 2);
             CHECK_EQ_U64(nes.ppu.eval_m, walk_addresses[step] & 3u);
-            CHECK_EQ_U64(nes.ppu.eval_latch, step == case_index + 1u ? 0u : 0xffu);
+            uint8_t miss = (walk_addresses[step] & 3u) == 2u ? 0xe3u : 0xffu;
+            CHECK_EQ_U64(nes.ppu.eval_latch, step == case_index + 1u ? 0u : miss);
             CHECK_EQ_U64(nes.ppu.status & 0x20u, 0u);
             if (read_dot + 1u < comparison_dot)
                 nesturbator__ppu_run_until(&nes, (read_dot + 1u) * 8u);
@@ -265,6 +266,27 @@ static void test_oam_dma_copies_page_and_wraps_destination(void)
     CHECK_EQ_U64(nes.ppu.ppu_ticks, nes.ticks);
 }
 
+/* OAM DMA puts are $2004 writes, so a transfer issued while a visible line is
+   rendering stores nothing and leaves OAMADDR on a multiple of four. The fetch
+   dots clear OAMADDR during the transfer, so its final value is not checked
+   further. Wrong: every put stores a byte. [NESdev Wiki, PPU registers] */
+static void test_oam_dma_while_rendering_stores_nothing(void)
+{
+    setup();
+    for (uint16_t i = 0u; i < 256u; i++)
+        nes.bus.ram[i] = (uint8_t)(i ^ 0xa5u);
+    uint8_t before[sizeof nes.ppu.oam];
+    memcpy(before, nes.ppu.oam, sizeof before);
+    nes.ppu.scanline = 20u;
+    nes.ppu.dot = 0u;
+    nes.ticks = nes.ppu.ppu_ticks; /* the CPU and PPU start together */
+    nesturbator__bus_write(&nes, 0x4014u, 0x00u);
+    (void)nesturbator__bus_read(&nes, 0x0000u);
+    CHECK(nes.ppu.scanline < 240u); /* the whole transfer ran while rendering */
+    CHECK(memcmp(before, nes.ppu.oam, sizeof before) == 0);
+    CHECK_EQ_U64(nes.ppu.oam_addr & 3u, 0u);
+}
+
 static void test_dma_keeps_ppu_vblank_timing_while_stalling_cpu(void)
 {
     setup();
@@ -388,15 +410,16 @@ static void test_misaligned_oamaddr_81_copies_bytes_in_order(void)
     CHECK_EQ_U64(nes.ppu.sprite_x[0], 16u);
 }
 
-/* Reproducer. (derived: NESdev PPU registers, evaluation stops at the end of OAM.) OAMADDR $FD
-   reads OAM[$FD] as Y and OAM[$FE], OAM[$FF] as tile and attribute; the walk ends at the end of
-   OAM and never indexes past it (checked under asan). */
+/* Reproducer. (derived: NESdev PPU sprite evaluation, the primary address wraps.) OAMADDR $FD
+   reads OAM[$FD] as Y and OAM[$FE], OAM[$FF] as tile and attribute; the fourth copied byte comes
+   from OAM[0], and the walk never indexes past OAM (checked under asan). The superseded core
+   stopped the copy at the end of OAM and left the fourth byte $FF. */
 static void test_oamaddr_fd_ends_at_end_of_oam(void)
 {
     setup();
     nes.ppu.scanline = 0u;
     nes.ppu.oam_addr = 0xfdu;
-    nes.ppu.oam[0u] = 0xffu;
+    nes.ppu.oam[0u] = 0x37u;
     nes.ppu.oam[0xfd] = 0u; /* Y: in range for line 1 */
     nes.ppu.oam[0xfe] = 1u; /* tile 1 */
     nes.ppu.oam[0xff] = 0u; /* attribute */
@@ -404,6 +427,8 @@ static void test_oamaddr_fd_ends_at_end_of_oam(void)
     CHECK_EQ_U64(nes.ppu.eval_count, 1u);
     CHECK_EQ_U64(nes.ppu.sprite_lo[0], 0x80u);
     CHECK_EQ_U64(nes.ppu.sprite_attr[0], 0u);
+    CHECK_EQ_U64(nes.ppu.secondary_oam[3], 0x37u);
+    CHECK_EQ_U64(nes.ppu.sprite_x[0], 0x37u);
 }
 
 /* Reproducer. (derived: NESdev PPU OAM, a sprite is in range only from its Y; AccuracyCoin
@@ -477,8 +502,9 @@ static void test_all_oam_y_ff_gives_no_hit(void)
 /* ---- Primary OAM address walk (Phase 33) ----
    Expected values are the pinned AccuracyCoin Misaligned OAM behavior traces
    (assembly tests 4-7 and their LUTs): a Y miss advances 4 then masks with $FC
-   while secondary OAM has room, a full secondary OAM advances 5 with no mask,
-   and the copied X byte repeats the range test with +1 then $FC. */
+   while secondary OAM has room, a full secondary OAM steps n and m without
+   carry (NESdev Wiki, PPU sprite evaluation), and the copied X byte repeats the range test with +1
+   then $FC. */
 
 static void oam_put_sprite(uint16_t address, uint8_t x)
 {
@@ -529,7 +555,7 @@ static void test_misaligned_offset_1_x_retest_not_full(void)
 
 /* Offset 1, secondary OAM full (pinned test 5). The eighth sprite at $1D has
    X = $80 at $20; the X rule is still +1 then $FC, and the next Y miss at $20
-   advances 5 with no mask to $25. */
+   steps to $25. */
 static void test_misaligned_offset_1_x_retest_full(void)
 {
     setup();
@@ -544,7 +570,7 @@ static void test_misaligned_offset_1_x_retest_full(void)
     CHECK_EQ_U64(nes.ppu.eval_m, 0u);
     CHECK_EQ_U64(nes.ppu.eval_count, 8u);
     check_x_retest_model(8u, 0u, 8u);
-    nesturbator__ppu_run_until(&nes, 130u * 8u); /* Full Y miss: +5, no mask. */
+    nesturbator__ppu_run_until(&nes, 130u * 8u); /* Full Y miss: n+1, m+1. */
     CHECK_EQ_U64(nes.ppu.eval_n, 9u);
     CHECK_EQ_U64(nes.ppu.eval_m, 1u);
     nesturbator__ppu_run_until(&nes, 133u * 8u);
@@ -626,7 +652,7 @@ static void test_misaligned_offset_3_x_retest_not_full(void)
 
 /* Offset 3, secondary OAM full (pinned test 7). The eighth sprite at $1F has
    X = $80 at $22; +1 then $FC lands on $20, whose $80 is an out-of-range Y, and
-   the full-OAM2 rule advances 5 to $25. */
+   the full-OAM2 rule steps to $25. */
 static void test_misaligned_offset_3_x_retest_full(void)
 {
     setup();
@@ -649,18 +675,19 @@ static void test_misaligned_offset_3_x_retest_full(void)
     CHECK_EQ_U64(nes.ppu.status & 0x20u, 0x20u);
 }
 
-/* The full-OAM2 Y miss at byte offset 3 is the exact +5 carry: the walk steps
-   $20, $25, $2A, $2F, $34, so the entry-12 address is skipped and the sprite
-   index carries by two. The wrong model (n+1, m+1) stays at entry 12. */
-static void test_oam_eval_model_full_oam2_offset_3_carry(void)
+/* The full-OAM2 Y miss at byte offset 3 does not carry: the walk steps $20,
+   $25, $2A, $2F, $30, so entry 12 is compared at byte 0. The wrong model
+   (address plus 5) lands on entry 13. [NESdev Wiki, PPU sprite evaluation
+   step 3b] */
+static void test_oam_eval_model_full_oam2_offset_3_no_carry(void)
 {
     setup_diagonal_overflow();
     nesturbator__ppu_run_until(&nes, 136u * 8u); /* Y miss at $2F completes. */
     struct oam_eval_step correct = oam_eval_correct_step(11u, 3u, 8u, OAM_EVAL_Y, 0);
     struct oam_eval_step wrong = oam_eval_wrong_step(11u, 3u, 8u, OAM_EVAL_Y, 0);
-    CHECK_EQ_U64(correct.n, 13u);
+    CHECK_EQ_U64(correct.n, 12u);
     CHECK_EQ_U64(correct.m, 0u);
-    CHECK_EQ_U64(wrong.n, 12u);
+    CHECK_EQ_U64(wrong.n, 13u);
     CHECK_EQ_U64(nes.ppu.eval_n, correct.n);
     CHECK_EQ_U64(nes.ppu.eval_m, correct.m);
     CHECK_EQ_U64(oam_eval_step_equal(correct, wrong), 0u);
@@ -679,6 +706,7 @@ int main(void)
     test_priority_and_horizontal_flip_select_expected_pixels();
     test_8x16_selects_pattern_table_and_vertical_flip();
     test_oam_dma_copies_page_and_wraps_destination();
+    test_oam_dma_while_rendering_stores_nothing();
     test_dma_keeps_ppu_vblank_timing_while_stalling_cpu();
     test_oamaddr_cleared_after_dot_320_with_rendering();
     test_oamaddr_kept_with_rendering_off();
@@ -697,6 +725,6 @@ int main(void)
     test_misaligned_offset_2_y_miss_full_after_retest();
     test_misaligned_offset_3_x_retest_not_full();
     test_misaligned_offset_3_x_retest_full();
-    test_oam_eval_model_full_oam2_offset_3_carry();
+    test_oam_eval_model_full_oam2_offset_3_no_carry();
     CHECK_DONE();
 }

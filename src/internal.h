@@ -186,7 +186,7 @@ struct nesturbator__ppu {
     uint8_t secondary_oam[32];
     uint8_t sprite_count, eval_count, eval_n, eval_m, eval_remaining;
     uint8_t eval_copy_remaining;
-    uint8_t eval_latch, eval_target;
+    uint8_t eval_latch, eval_done;
     uint8_t eval_sprite_zero[8];
     /* Secondary-OAM address counter and overflow latch. The counter advances
        four times per copied sprite during evaluation and four times per fetch

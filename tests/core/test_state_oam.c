@@ -4,8 +4,9 @@
    same video and audio digests as the uninterrupted run. The cutpoints cover
    the first found sprite, a copy, the address walk, a fetch slot, the
    dots-321-340 $2004 read window, a frozen overflow latch and a pending $2001
-   rendering-enable transition. A field-omission control zeroes the new delay
-   field in one loaded copy and shows the continuation diverges. */
+   rendering-enable transition, the walk past the 64th entry and the
+   secondary-OAM clear. A field-omission control zeroes
+   the new delay field in one loaded copy and shows the continuation diverges. */
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +30,8 @@ static const struct cutpoint CUTPOINTS[] = {
     {"miss/full walk", 100u, 130u, 0, 0}, {"fetch 258", 100u, 258u, 0, 0},
     {"fetch 262", 100u, 262u, 0, 0},      {"read window", 100u, 324u, 0, 1},
     {"frozen latch", 100u, 140u, 1, 0},   {"pending $2001", 100u, 200u, 0, 0},
+    {"done state", 100u, 230u, 0, 0},     {"mid clear", 100u, 32u, 0, 0},
+    {"fetch $2004", 100u, 270u, 0, 1},
 };
 
 /* Two sprites are in range and the rest miss, so the primary address walk runs
@@ -115,6 +118,11 @@ static void run_cutpoint(const struct cutpoint *cut)
         CHECK_EQ_U64(a->ppu.eval_count, 8u);
         CHECK_EQ_U64(a->ppu.oam2_overflow, 1u);
         CHECK_EQ_U64(a->ppu.oam2_addr, 0u);
+    } else if (strcmp(cut->name, "mid clear") == 0) {
+        CHECK_EQ_U64(a->ppu.eval_count, 0u);
+        CHECK_EQ_U64(a->ppu.oam2_addr, 16u);
+    } else if (strcmp(cut->name, "done state") == 0) {
+        CHECK_EQ_U64(a->ppu.eval_done, 1u);
     } else if (strcmp(cut->name, "pending $2001") == 0) {
         CHECK_EQ_U64(a->ppu.mask, 0x1eu);
         /* A rendering-enable change on an active line is pending for three dots. */
@@ -125,6 +133,8 @@ static void run_cutpoint(const struct cutpoint *cut)
     }
     if (cut->read_2004 != 0)
         window_a = nesturbator__ppu_register_read(a, 0x2004u);
+    if (strcmp(cut->name, "fetch $2004") == 0)
+        CHECK_EQ_U64(window_a, 1u); /* dot 270 is in slot 1's X dots; sprite 1's X is 1 */
 
     /* The state needs a tick count that covers the PPU position. */
     a->ticks = a->ppu.ppu_ticks;
@@ -145,6 +155,7 @@ static void run_cutpoint(const struct cutpoint *cut)
     CHECK_EQ_U64(b->ppu.oam2_overflow, a->ppu.oam2_overflow);
     CHECK_EQ_U64(b->ppu.mask_pending, a->ppu.mask_pending);
     CHECK_EQ_U64(b->ppu.mask_delay, a->ppu.mask_delay);
+    CHECK_EQ_U64(b->ppu.eval_done, a->ppu.eval_done);
     if (cut->read_2004 != 0)
         window_b = nesturbator__ppu_register_read(b, 0x2004u);
     if (cut->read_2004 != 0)

@@ -374,8 +374,8 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
     /* S: eval_count indexes secondary_oam and eval_sprite_zero. */
     nesturbator__sio_cross(io);
     eval_count = nesturbator__sio_u8(io, &p->eval_count, 8u);
-    /* S: eval_n indexes oam (64 sprites, 64 is the finished scan). */
-    nesturbator__sio_u8(io, &p->eval_n, 64u);
+    /* S: eval_n indexes oam (64 sprites; the walk wraps and eval_done marks it). */
+    nesturbator__sio_u8(io, &p->eval_n, 63u);
     /* S: eval_m is the byte within a sprite. */
     nesturbator__sio_u8(io, &p->eval_m, 3u);
     nesturbator__sio_u8(io, &p->eval_remaining, 3u);
@@ -384,7 +384,7 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
     eval_copy_remaining = nesturbator__sio_u8(io, &p->eval_copy_remaining, 3u);
     nesturbator__sio_check(io, eval_copy_remaining == 0u || eval_count >= 1u);
     nesturbator__sio_u8(io, &p->eval_latch, 255u);
-    nesturbator__sio_u8(io, &p->eval_target, 255u);
+    nesturbator__sio_u8(io, &p->eval_done, 1u);
     flags_io(io, p->eval_sprite_zero, sizeof p->eval_sprite_zero, 1u);
     /* The secondary-OAM address is five bits. It advances four times per
        copied sprite and at fetch offsets 0, 1, 2 and 7; a step past 31 wraps
