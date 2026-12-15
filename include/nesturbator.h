@@ -55,11 +55,12 @@ extern "C" {
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
    the same inputs. Revision 23 changes rendering-time $2007 reads. The old
-   buffer is returned immediately outside palette space. AccuracyCoin's $2007
-   Stress Test places the buffer load four dots after the CPU read ends.
+   buffer is returned immediately outside palette space. AccuracyCoin's own
+   text and key place the buffer load four dots after the CPU read ends; NESdev
+   gives no cycle count.
    The load uses the fetch byte on a read dot. On an address dot, the ALE
    latch keeps the prior pin byte and a memory read fills the buffer. The ROM
-   describes this result and leaves its circuit explanation uncertain. This
+   describes this result, while its author is unsure why it occurs. This
    model increments coarse X and Y at the load. Rendering-time writes stay
    immediate as a deliberate limit.
    Revision 22 draws sprites with eight output units whose

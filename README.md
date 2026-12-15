@@ -3,17 +3,44 @@
 A NES emulator core in C: a library you can embed, a headless runner for
 automation, and a libretro adapter.
 
-**Status: v16.** The core supports mappers 0, 1, 2, 3, 4 and 7, plus the bounded
+**Status: v17.** The core supports mappers 0, 1, 2, 3, 4 and 7, plus the bounded
 mapper 9/submapper 0 profile described below, with battery saves and the soft reset
 (`nesturbator_reset()`, which RetroArch's Reset button runs). Save states arrived in v3 and are
-now at state format 11; v16 published behaviour revision 20 with the external open-bus
+now at state format 11; v17 publishes behaviour revision 23. Earlier release save states
+(formats 1 through 10) do not load, and there is no converter. Earlier revisions include the external open-bus
 latch and the separate internal data-bus latch, the `$4015` internal-only read, the DMA
 source-read split, parked-address APU register activation, the `$4016`/`$4017` PUT-phase
 controller strobe, and the five unstable `SH*` stores including the RDY halt recorded in
 the serialized `halted_in_read` field. Game Genie 6- and 8-letter codes are accepted
 through the libretro cheat callbacks. The supported boundary is NTSC, ABI 1, state format
-11 and behaviour revision 23, which adds delayed rendering-time `$2007` reads. Save states
-made by earlier releases do not load. The library and runner expose save states
+11 and behaviour revision 23.
+
+v17 adds these PPU behaviours:
+
+- `$2004` reads follow the sprite-memory activity for the current rendering phase;
+  rendering-time writes store nothing and step OAMADDR.
+- Eight sprite output units keep counting while rendering is off, but hold their
+  pattern bits; they re-arm at dot 339 only when rendering is on.
+- The pre-render line does not clear or evaluate sprites. Its stale secondary OAM
+  can draw on line 0, but the unwrapped range check does not draw a hidden Y=`$FF`
+  sprite. On an odd frame the dot-340 skip draws each unit's first pixel at x=0
+  and leaves its other seven pixels in place; the AccuracyCoin comment disagrees,
+  and no row distinguishes the two descriptions.
+- Turning rendering off schedules one OAM corruption when rendering resumes.
+  AccuracyCoin pins the outcomes only for landing dots 7, 9 and 10; other landing
+  dots and the inferred seed bands follow the cited hardware notes, which the
+  owned model tests cannot independently validate.
+- While rendering, `$2007` returns the old buffer immediately outside palette
+  space. Palette reads return the palette byte immediately. The buffer loads
+  four dots after the CPU read ends, when coarse X and Y increment. That timing
+  comes from AccuracyCoin's text and key. On an address dot, the old pin byte stays in the ALE latch and the
+  core fills the buffer from memory as the ROM describes, though its author says
+  the reason is uncertain. Hardware's address-dot byte is analog; the core uses
+  a deterministic value. Rendering-time writes remain immediate as a deliberate
+  limit.
+
+AccuracyCoin's `$2007 Stress Test` and `ALE + Read` rows both report `0x01`.
+The library and runner expose save states
 (`nesturbator_save_state`, `--state-at-frame`, `--load-state`, `--hash-state`),
 rewind and run-ahead in RetroArch (the core declares the `deterministic` save state level), a
 runner stop contract (SIGINT and SIGTERM, Ctrl+C and Ctrl+Break finish the frame and the save,
