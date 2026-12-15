@@ -66,6 +66,15 @@ add_test(NAME hygiene.ci_release_push_policy.selftest
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -DSELFTEST=ON
     -P ${PROJECT_SOURCE_DIR}/tests/cmake/ci_release_push_policy.cmake)
 
+# The docs-only classifier's script, taken from ci.yml, run on scratch changes:
+# a source file moved into a docs folder must still run the full CI.
+add_test(NAME hygiene.ci_docs_only
+  COMMAND ${CMAKE_COMMAND}
+    -DCI_YML=${PROJECT_SOURCE_DIR}/.github/workflows/ci.yml -DGIT=${NESTURBATOR_GIT}
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/ci_docs_only
+    -P ${PROJECT_SOURCE_DIR}/tests/cmake/ci_docs_only.cmake)
+set_tests_properties(hygiene.ci_docs_only PROPERTIES LABELS hygiene TIMEOUT 30)
+
 # The job names the release receipt expects are the ones ci.yml produces. The
 # self-test changes the workflow text in memory and requires rejection.
 add_test(NAME hygiene.ci_job_set
