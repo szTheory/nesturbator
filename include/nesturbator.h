@@ -54,7 +54,22 @@ extern "C" {
 #define NESTURBATOR_ABI_VERSION 1
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
-   the same inputs. Revision 21 keeps sprite evaluation walking primary OAM after
+   the same inputs. Revision 22 draws sprites with eight output units whose
+   counters keep counting while rendering is off, whose pattern bits hold while
+   rendering is off, and which re-arm at dot 339 only while rendering is on. The
+   pre-render line neither clears nor evaluates secondary OAM: its sprite fetch
+   loads whatever secondary OAM holds, range-testing it on the low eight bits of
+   the line without wrapping, so line 0 can show a stale sprite but not a hidden
+   Y=$FF one; dot 65 of every rendering line clears the sprite-zero flag, so a
+   stale flag cannot make a hit. A $2004 read on dots 65-256 of the pre-render
+   line returns the secondary-OAM byte at the counter (a model choice: no source
+   states it). On an odd frame the skipped dot 340 leaves every unit drawing at
+   dot 1 of line 0, so each unit's first pixel is drawn at x=0 and its other
+   seven pixels stay where they are (NESdev forum t=26291, Fiskbit, 9 and 12 Oct
+   2025). The AccuracyCoin ROM's own comment says those seven pixels shift left
+   by one pixel; the two sources disagree, no AccuracyCoin row tells them apart,
+   and the forum's hardware analysis is followed (residual uncertainty). Revision
+   21 keeps sprite evaluation walking primary OAM after
    all 64 entries, reading secondary OAM and writing nothing, and tests each Y
    against the current line. It clears secondary OAM one byte at a time on dots
    1-64, leaves a missed Y in it, steps the ninth-sprite search's sprite index
@@ -70,14 +85,45 @@ extern "C" {
    OAMADDR with attribute bits 2-4 zero. A $2004 write while rendering, from the
    CPU or from OAM DMA, stores nothing and sets OAMADDR to (OAMADDR + 4) & 0xfc.
    Evaluation takes OAMADDR once, at dot 65: a later change does not move the
-   walk, and OAMADDR does not follow it (a limit of this model). The next line's
-   sprite count drops to zero when the clear writes its first byte, on dot 2, so
-   if rendering goes off during the clear, secondary-OAM bytes it had not reached
-   are not drawn; only sprites evaluation finds later on that line are (a model
-   choice). An empty slot's dummy pattern fetch takes its row from secondary
+   walk, and OAMADDR does not follow it (a limit of this model). The sprite
+   fetch range-tests whatever secondary OAM holds, so if rendering goes off
+   during the clear, the secondary-OAM bytes it had not reached are range-tested
+   and drawn (revision 22; source: NESdev forum t=26291, with the uncertainty
+   that no console test of a partial clear is known; revision 21 dropped them as
+   a model choice). An empty slot's dummy pattern fetch takes its row from secondary
    OAM, where the first empty slot holds sprite 63's Y; in 8x16 mode it can read
    tile $FE, which a board such as the MMC2 sees.
-   Save states made by earlier releases (state format 8 and older) do not load.
+   Secondary OAM powers on holding $FF (the real power-on contents are
+   undocumented, so this follows what the clear writes): rendering first
+   enabled during the first vblank draws nothing on line 0 and, in 8x16 mode,
+   fetches tile $FF on the first pre-render line, so an MMC3 sees the A12 rise
+   there. A soft reset leaves secondary OAM alone.
+   OAM corruption. Turning rendering off on a visible line or the pre-render
+   line leaves a pending OAM corruption: on the first rendering dot after it
+   is back on, OAM row 0 (bytes 0-7) is copied over OAM row seed and
+   secondary-OAM byte 0 over byte seed, once. The seed is the secondary-OAM
+   address counter when the delayed $2001 change lands, counting the landing
+   dot's own step (alignments 1 and 2, with the three-dot delay: a write on
+   dot 7 lands on dot 10 and corrupts row 5, and AccuracyCoin lists rows 3,
+   4 and 5 for landing dots 7, 9 and 10). In dots 1-64 it is the clear's
+   address (0 on dot 1, one more on each even dot); in dots 65-256 that
+   address rounded up to a multiple of 4 (a copy on the landing dot itself
+   is not counted, an inference with no source); in dots 257-320 the fetch
+   loop's address; in dots 321-340 and 0 the plain address, which is 0, so
+   nothing changes (recalled on NESdev forum t=24239, low-medium
+   confidence). The source row is row 0 in every band, as the AccuracyCoin
+   comment says; the NESdev Errata says "OAM1ADDR row", which differs only
+   past row 0 in dots 65-256, and no row asserts it. A change in vblank, a
+   change that is undone inside the three-dot delay, and the instant of the
+   disable corrupt nothing, and a soft reset clears a pending corruption.
+   OAMADDR and palette memory are not changed by it, and no $2003-write
+   corruption is modelled. AccuracyCoin's OAM Corruption reports 0x01, but the
+   ROM exercises only landing dots 7, 9 and 10, so every other landing dot,
+   the rest of the dots 1-64 band and all of the later bands included, rests on
+   the notes above and is an inference. The owned tests compare the core with a
+   model written from the same notes, so they catch a slip in the code and
+   cannot tell a wrong inference from a right one.
+   Save states made by earlier releases (state format 9 and older) do not load.
    Revision 20 drops the reg & (H + 1) AND from the
    five unstable SH* stores when DMC DMA or the one-shot aborted halt stalls the dummy read, storing
    the register value while the page-cross high byte stays reg & (H + 1); the halt is recorded in
@@ -86,8 +132,8 @@ extern "C" {
    internal-only read, the DMA source-read split (an OAM source read drives both latches while a DMC
    memory get drives only the external latch), parked-address APU register activation, the
    $4016/$4017 PUT-phase controller strobe, and the five unstable SH* stores including the RDY halt
-   recorded in halted_in_read. The supported boundary is NTSC, ABI 1, state format 9 and behaviour
-   revision 21. Revision 19 splits the CPU's external open-bus latch from a serialized internal
+   recorded in halted_in_read. The supported boundary is NTSC, ABI 1, state format 10 and behaviour
+   revision 22. Revision 19 splits the CPU's external open-bus latch from a serialized internal
    data-bus latch: a $4015 read returns the APU status on the internal bus without driving the
    external bus, every other CPU read and every CPU write drives both latches, an OAM DMA source
    read drives both latches so a following $4015 activation takes its open-bus bit 5 from the
@@ -168,7 +214,7 @@ extern "C" {
    write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
    that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
    pipeline. */
-#define NESTURBATOR_BEHAVIOUR_REVISION 21
+#define NESTURBATOR_BEHAVIOUR_REVISION 22
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with
@@ -188,16 +234,19 @@ extern "C" {
    Version 8 adds the serialized internal data-bus latch beside the external open-bus latch, so a
    save taken between a $4015 read and the next external bus drive resumes both latch values.
    Version 9 adds the sprite evaluation done flag and drops the stored evaluation target line.
-   Formats 1 through 8 are refused with
+   Version 10 replaces the per-slot sprite arrays with eight packed sprite output units (pattern
+   bits, start counter and halted flag per unit) and adds two fields: spr_skip (the dot-340
+   skip pixel pending on line 0) and corrupt (the pending OAM corruption, bit 7 and a
+   five-bit seed). Formats 1 through 9 are refused with
    NESTURBATOR_ERR_STATE_FORMAT. Completed interrupt-entry actions form internal load cutpoints;
    ordinary instruction and frame execution drains a restored entry before returning to the next
    instruction boundary. Public frame calls remain synchronous and do not expose a mid-entry stop.
-   Derived sprite eligibility is rebuilt on load; the first CPU clock also reconciles restored
+   The unit start position is rebuilt on load; the first CPU clock also reconciles restored
    synthesis history with channel levels, even without an oscillator event. These caches add no
    saved bytes. A fix that changes only emulated output raises NESTURBATOR_BEHAVIOUR_REVISION
    instead, which a state records but a load does not enforce. Raising it is not a breaking change
    to the C interface and leaves NESTURBATOR_ABI_VERSION as it is. */
-#define NESTURBATOR_STATE_FORMAT_VERSION 9
+#define NESTURBATOR_STATE_FORMAT_VERSION 10
 
 /* Result of a call. Values are fixed and only appended. */
 enum nesturbator_status {
@@ -359,8 +408,10 @@ typedef struct nesturbator_info {
 /* In/out of nesturbator_run_frame. The caller owns both buffers.
  *
  * Video: native pixels, one uint16_t each, rows 0-239 in physical visible
- * scanline order, with row 0 rendered after pre-render scanline 261. A sprite
- * with OAM Y=$FF can wrap into row 0. Row y starts at
+ * scanline order, with row 0 rendered after pre-render scanline 261. The
+ * pre-render line does not evaluate sprites; its fetch loads stale secondary OAM
+ * through a range test on the low eight bits of the line, so row 0 can show a
+ * stale sprite but not a hidden Y=$FF one. Row y starts at
  * video[y * video_pitch]. A pixel is a palette entry 0-63 in bits 0-5 and
  * the three PPUMASK emphasis bits in bits 6-8; bits 9-15 are zero. Background
  * pixels reflect the cartridge's nametable mirroring, pattern/attribute data, scroll,

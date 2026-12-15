@@ -119,6 +119,7 @@ accuracycoin/NMI Suppression	0x01
 accuracycoin/NMI Timing	0x01
 accuracycoin/NMI at VBlank end	0x01
 accuracycoin/NMI disabled at VBlank	0x01
+accuracycoin/OAM Corruption	0x01
 accuracycoin/Open Bus	0x01
 accuracycoin/PC Wraparound	0x01
 accuracycoin/PPU Read Buffer	0x41
@@ -131,6 +132,9 @@ accuracycoin/Relative	0x01
 accuracycoin/Rendering Flag Behavior	0x01
 accuracycoin/Sprite 0 Hit behavior	0x01
 accuracycoin/Sprite overflow behavior	0x01
+accuracycoin/Sprites On Scanline 0	0x05
+accuracycoin/Stale BG Shift Registers	0x01
+accuracycoin/Stale Sprite Shift Regs	0x01
 accuracycoin/Suddenly Resize Sprite	0x01
 accuracycoin/The B Flag	0x01
 accuracycoin/The Decimal Flag	0x01

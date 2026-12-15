@@ -184,26 +184,16 @@ static void background_access(struct nesturbator *nes)
     }
 }
 
-/* The line whose sprites are being prepared: the next one, or visible line 0 from the
-   pre-render line. */
-static inline uint16_t target_line(const struct nesturbator__ppu *ppu)
-{
-    return ppu->scanline == 261u ? 0u : (uint16_t)(ppu->scanline + 1u);
-}
-
-/* The scanline range test: the target line minus the byte position is within
-   the sprite height, with the pre-render first-row wrap. The copied X byte
-   repeats this same test. [AccuracyCoin Misaligned OAM behavior, tests 4-7;
-   NESdev Wiki, PPU sprite evaluation] */
+/* The scanline range test: the next line minus the byte position is within the sprite height.
+   The copied X byte repeats this same test. Only visible lines evaluate; the pre-render line
+   does not. [AccuracyCoin Misaligned OAM behavior, tests 4-7; NESdev Wiki, PPU sprite
+   evaluation: "Sprite evaluation does not happen on the pre-render scanline"] */
 static int sprite_in_range(const struct nesturbator__ppu *ppu, uint8_t position)
 {
-    /* The line is taken at the compare. Y+1 wraps at eight bits on the 2C02.
-       [HWP.02][HWP.06] */
-    uint16_t target = target_line(ppu);
+    /* The line is taken at the compare. Y+1 wraps at eight bits on the 2C02. [HWP.02][HWP.06] */
+    uint16_t target = (uint16_t)(ppu->scanline + 1u);
     uint16_t top = (uint16_t)position + 1u;
     uint8_t height = (ppu->control & 0x20u) != 0u ? 16u : 8u;
-    if (target == 0u && top == 256u)
-        return 1;
     return target >= top && target < top + height;
 }
 
@@ -281,11 +271,91 @@ static void oam2_clear_dot(struct nesturbator__ppu *ppu)
     ppu->eval_done = 0u;
 }
 
+/* The pre-render line, with rendering on. It neither clears nor evaluates secondary OAM and
+   writes nothing to it: dot 1 and dot 65 reset the secondary-OAM address, even dots 2-64 advance
+   it as the clear does (unless the overflow latch is up), and dot 65 forces the sprite-zero flag
+   to 0. Dots 65-256 show the secondary-OAM byte at the address on $2004; no source states that
+   view, it is a model choice recorded in the header. The fetch that follows loads whatever
+   secondary OAM holds. [NESdev forum t=26291, Fiskbit, 9 Oct 2025: "OAM2 init cannot clear
+   OAM2", the fetch phase "should work as normal, so it will load the 8 sprites from OAM2";
+   NESdev Wiki, PPU sprite evaluation] */
+static void prerender_dot(struct nesturbator__ppu *ppu)
+{
+    unsigned dot = ppu->dot;
+    if (dot == 1u) {
+        ppu->oam2_addr = 0u;
+    } else if (dot < 65u) {
+        if ((dot & 1u) == 0u && ppu->oam2_overflow == 0u)
+            ppu->oam2_addr = (uint8_t)((ppu->oam2_addr + 1u) & 31u);
+    } else if (dot <= 256u) {
+        if (dot == 65u) {
+            ppu->oam2_addr = 0u;
+            ppu->eval_sprite_zero = 0u;
+        }
+        ppu->eval_latch = ppu->secondary_oam[ppu->oam2_addr];
+    }
+}
+
+/* OAM corruption. Turning rendering off on a visible line or the pre-render line leaves a pending
+   corruption: on the first later rendering dot, OAM row 0 (bytes 0-7) is copied over OAM row
+   `seed` and secondary-OAM byte 0 over byte `seed`, once. The seed is the secondary-OAM address
+   counter at the moment of the change, taken after the landing dot's own step on this model's
+   alignment (alignments 1 and 2: the write lands three dots later and the increment counts before
+   use). Dots 1-64: the clear's address, 0 on dot 1 and one more on each even dot unless the
+   overflow latch is up. Dots 65-256: the address rounded up to a multiple of 4 (a copy on the
+   landing dot itself is not counted; that is an inference, no source says). Dots 257-320: the
+   address after the fetch step, which resets at 257 and adds one at loop offsets 0, 1, 2 and 7
+   unless the latch is up. Dots 321-340 and 0: the plain address, 0 after the 32 fetch steps, so
+   the corruption changes nothing (a poster on NESdev forum t=24239 recalls that turning rendering
+   off from dots 320-340 is safe; low-medium confidence). The source row is row 0 in every band, as
+   the AccuracyCoin comment states; the Errata says "OAM1ADDR row", which differs only past row 0
+   in dots 65-256. OAMADDR, palette memory and everything else are untouched. [AccuracyCoin.asm at
+   commit 6bee919529289c555803b612b8c9e4f7eaaeeabb lines 14300-14420 "OAM Corruption": seed
+   bands and the rows for landing dots 7, 9 and 10; NESdev Wiki, Errata and PPU registers] */
+static uint8_t corruption_seed(const struct nesturbator__ppu *ppu)
+{
+    unsigned dot = ppu->dot;
+    unsigned addr = ppu->oam2_addr;
+    unsigned latch = ppu->oam2_overflow;
+    if (dot == 1u)
+        return 0u;
+    if (dot < 65u) {
+        if ((dot & 1u) == 0u && latch == 0u)
+            addr = (addr + 1u) & 31u;
+        return (uint8_t)addr;
+    }
+    if (dot <= 256u)
+        return (uint8_t)(((addr + 3u) & ~3u) & 31u);
+    if (dot <= 320u) {
+        unsigned offset = dot - 257u;
+        if (dot == 257u)
+            addr = 0u;
+        if (latch == 0u && ((offset & 7u) <= 2u || (offset & 7u) == 7u))
+            addr = (addr + 1u) & 31u;
+        return (uint8_t)addr;
+    }
+    return (uint8_t)addr;
+}
+
+static void corruption_apply(struct nesturbator__ppu *ppu)
+{
+    unsigned seed = ppu->corrupt & 31u;
+    ppu->corrupt = 0u;
+    if (seed == 0u)
+        return;
+    for (unsigned i = 0u; i < 8u; i++)
+        ppu->oam[seed * 8u + i] = ppu->oam[i];
+    ppu->secondary_oam[seed] = ppu->secondary_oam[0];
+}
+
 static void sprite_evaluate(struct nesturbator *nes)
 {
     struct nesturbator__ppu *ppu = &nes->ppu;
-    if (ppu->scanline > 239u && ppu->scanline != 261u)
+    if (ppu->scanline > 239u) {
+        if (ppu->scanline == 261u && (ppu->mask & 0x18u) != 0u)
+            prerender_dot(ppu);
         return;
+    }
     if ((ppu->mask & 0x18u) == 0u)
         return;
     /* Clearing and evaluation run only while rendering is enabled, so secondary
@@ -301,6 +371,9 @@ static void sprite_evaluate(struct nesturbator *nes)
     }
     if (ppu->dot == 65u) {
         ppu->eval_count = 0u;
+        /* The sprite-zero flag is forced to 0 at dot 65 and set again only when the dot-66 read
+           finds a sprite in range, so a stale 1 cannot make a hit. [NESdev forum t=26291] */
+        ppu->eval_sprite_zero = 0u;
         /* OAMADDR at dot 65 sets where evaluation starts and which sprite counts as sprite 0; a
            misaligned address makes the first read a non-Y byte. Model limit: the walk takes
            OAMADDR only here. A later change does not move it and OAMADDR does not follow it,
@@ -319,8 +392,7 @@ static void sprite_evaluate(struct nesturbator *nes)
     }
     /* The overflow comparison result reaches the readable status bit on the following dot.
        AccuracyCoin TEST_2002FlagTiming distinguishes this from the compare dot at M2 fall. */
-    if (ppu->eval_remaining == 3u && ppu->eval_count == 8u && ppu->scanline != 261u &&
-        (ppu->dot & 1u) != 0u)
+    if (ppu->eval_remaining == 3u && ppu->eval_count == 8u && (ppu->dot & 1u) != 0u)
         ppu->status |= 0x20u;
     /* The OAM2 overflow latch clears at dots 63, 255 and 339 while rendering
        is enabled. Those clears live in the fetch path, where the dot dispatch
@@ -398,8 +470,9 @@ static void sprite_evaluate(struct nesturbator *nes)
             uint8_t slot = ppu->eval_count++;
             ppu->secondary_oam[(uint16_t)slot * 4u] = ppu->eval_latch;
             oam2_increment(ppu); /* the copied Y is one of the four writes */
-            /* The sprite found in range on the dot-66 read is sprite zero. */
-            ppu->eval_sprite_zero[slot] = (ppu->dot == 66u);
+            /* The sprite found in range on the dot-66 read is sprite zero; only slot 0 matters. */
+            if (slot == 0u)
+                ppu->eval_sprite_zero = (ppu->dot == 66u);
             eval_step_byte(ppu);
             ppu->eval_copy_remaining = 3u;
             return;
@@ -434,24 +507,40 @@ static uint8_t reverse_bits(uint8_t value)
     return (uint8_t)((value << 4) | (value >> 4));
 }
 
-/* Pattern address of secondary OAM slot `slot` for the next scanline. An empty slot fetches
-   tile $FF: in 8x8 mode that is $0FF0 or $1FF0 by PPUCTRL bit 3, in 8x16 mode $1FE0-$1FFF
-   (A12 high). The row comes from the slot's own Y and attribute bytes, as for a filled slot.
-   The first empty slot holds sprite 63's Y, left by evaluation, and later ones hold $FF. In
-   8x16 mode the row picks tile $FE or $FF, and a board that latches on tile $FE, such as the
-   MMC2, sees it. That later slots do so on lines 7-14, 23-30 and so on is documented; that
-   the first slot's row follows sprite 63's Y is inferred from the byte it holds.
-   [NESdev Wiki, PPU sprite evaluation, PPU rendering and MMC2] */
+/* Row of the sprite in `slot` on the line being fetched for: the low eight bits of the line
+   minus the slot's Y, as an unsigned value that does not wrap in eight bits, so a Y past the
+   line gives a huge row and is out of range. On a visible line the fetch is for the next line
+   and the compare uses the current one, the same test as evaluation; line 261 is checked as line
+   5, so a stale slot with Y = 3 shows its row 2 on line 0 and a hidden Y = $FF never does.
+   [NESdev forum t=26291, Fiskbit, 9 Oct 2025: "the in-range check only uses the bottom 8 bits
+   of the vertical counter"] */
+static inline unsigned sprite_slot_row(const struct nesturbator__ppu *ppu, unsigned slot)
+{
+    return (unsigned)(ppu->scanline & 255u) - (unsigned)oam2_fetch_byte(ppu, slot, 0u);
+}
+
+static inline unsigned sprite_height(const struct nesturbator__ppu *ppu)
+{
+    return (ppu->control & 0x20u) != 0u ? 16u : 8u;
+}
+
+/* Pattern address of secondary OAM slot `slot` for the next scanline. The tile is the secondary-OAM
+   byte whatever the slot holds: a cleared slot reads $FF, so an empty slot fetches tile $FF: in
+   8x8 mode that is $0FF0 or $1FF0 by PPUCTRL bit 3, in 8x16 mode $1FE0-$1FFF (A12 high). The row
+   comes from the slot's own Y and attribute bytes, as for a filled slot. The first empty slot
+   holds sprite 63's Y, left by evaluation, and later ones hold $FF. In 8x16 mode the row picks
+   tile $FE or $FF, and a board that latches on tile $FE, such as the MMC2, sees it. That later
+   slots do so on lines 7-14, 23-30 and so on is documented; that the first slot's row follows
+   sprite 63's Y is inferred from the byte it holds. [NESdev Wiki, PPU sprite evaluation, PPU
+   rendering and MMC2] */
 static inline uint16_t sprite_pattern_address(const struct nesturbator *nes, unsigned slot,
                                               unsigned plane)
 {
     const struct nesturbator__ppu *ppu = &nes->ppu;
-    uint8_t height = (ppu->control & 0x20u) != 0u ? 16u : 8u;
-    uint8_t tile = slot < ppu->eval_count ? oam2_fetch_byte(ppu, slot, 1u) : 0xffu;
+    uint8_t height = (uint8_t)sprite_height(ppu);
+    uint8_t tile = oam2_fetch_byte(ppu, slot, 1u);
     uint8_t attr = oam2_fetch_byte(ppu, slot, 2u);
-    uint8_t target = (uint8_t)target_line(ppu);
-    uint16_t top = (uint16_t)oam2_fetch_byte(ppu, slot, 0u) + 1u;
-    uint8_t row = target == 0u && top == 256u ? 0u : (uint8_t)((uint16_t)target - top);
+    uint8_t row = (uint8_t)sprite_slot_row(ppu, slot);
     if ((attr & 0x80u) != 0u)
         row = (uint8_t)(height - 1u - row);
     row = (uint8_t)(row & (height - 1u));
@@ -469,11 +558,127 @@ static inline uint16_t sprite_pattern_address(const struct nesturbator *nes, uns
     return (uint16_t)(pattern + row + (plane != 0u ? 8u : 0u));
 }
 
+#define SPR_LANE_LOW 0x0101010101010101ull
+#define SPR_LANE_TOP 0x8080808080808080ull
+
+/* X of the smallest counter among the lanes that are not drawing, 256 when none. */
+static uint16_t sprite_units_min_waiting(const struct nesturbator__ppu *ppu)
+{
+    uint16_t next = 256u;
+    for (unsigned lane = 0u; lane < 8u; lane++) {
+        unsigned shift = lane * 8u;
+        if (((ppu->spr_halted >> shift) & 0x80u) == 0u) {
+            uint16_t x = (uint16_t)((ppu->spr_cnt >> shift) & 0xffu);
+            if (x < next)
+                next = x;
+        }
+    }
+    return next;
+}
+
+void nesturbator__ppu_rebuild_sprite_next(struct nesturbator__ppu *ppu)
+{
+    ppu->spr_next = ppu->spr_skip != 0u ? 1u : sprite_units_min_waiting(ppu);
+}
+
+/* The event at x = 1 on the line after a skipped dot 340. Every unit was drawing at dot 1, so its
+   first pixel was output at x = 0 and the shift at dot 2 consumed it. A lane whose counter is 0
+   keeps drawing, which is where it would be anyway. Any other lane starts waiting again with the
+   counter raised by one (the delayed count), so its remaining seven pixels start at X + 1 and
+   land where they normally do; a lane at 255 would start beyond the visible line, so its pixels
+   go. [NESdev forum t=26291, Fiskbit, 9 Oct 2025: "The first pixel shifting cancels out with the
+   delayed count, so the remaining 7 pixels are drawn in the same place they normally are", and
+   12 Oct 2025: "The other 7 pixels of each sprite are drawn as normal". Residual uncertainty:
+   the AccuracyCoin comment (asm lines 15800-15835) says the other seven pixels are "shifted
+   left by 1 pixel"; the two sources disagree, no AccuracyCoin row tells them apart (its sprite
+   zero has one pixel), and the forum's hardware analysis is followed.] */
+static void sprite_units_skip_start(struct nesturbator__ppu *ppu)
+{
+    ppu->spr_skip = 0u;
+    for (unsigned lane = 0u; lane < 8u; lane++) {
+        unsigned shift = lane * 8u;
+        unsigned count = (unsigned)((ppu->spr_cnt >> shift) & 0xffu);
+        if (count == 0u)
+            continue;
+        if (count == 255u) {
+            ppu->spr_lo &= ~(0xffull << shift);
+            ppu->spr_hi &= ~(0xffull << shift);
+            ppu->spr_cnt &= ~(0xffull << shift);
+        } else {
+            ppu->spr_halted &= ~(0x80ull << shift);
+            ppu->spr_cnt += 1ull << shift;
+        }
+    }
+    ppu->spr_next = sprite_units_min_waiting(ppu);
+}
+
+/* Start every waiting unit whose X is `x`: it becomes drawing and its counter reads zero. */
+static void sprite_units_start(struct nesturbator__ppu *ppu, unsigned x)
+{
+    if (ppu->spr_skip != 0u) {
+        sprite_units_skip_start(ppu);
+        return;
+    }
+    for (unsigned lane = 0u; lane < 8u; lane++) {
+        unsigned shift = lane * 8u;
+        if (((ppu->spr_halted >> shift) & 0x80u) == 0u && ((ppu->spr_cnt >> shift) & 0xffu) == x) {
+            ppu->spr_halted |= 0x80ull << shift;
+            ppu->spr_cnt &= ~(0xffull << shift);
+        }
+    }
+    ppu->spr_next = sprite_units_min_waiting(ppu);
+}
+
+/* One dot of the sprite units, run after the fetch and only while a pattern bit remains, on a
+   visible line, at dots 1-257. The shifters move only while rendering is on; a waiting unit
+   starts when the beam reaches its X, whatever rendering does, which is the same as a counter
+   that counted down from X through forced blanking. [NESdev forum t=26291] */
+static inline void sprite_units_step(struct nesturbator__ppu *ppu, unsigned dot)
+{
+    if (dot > 1u && (ppu->mask & 0x18u) != 0u) {
+        uint64_t drawing = ppu->spr_halted | (ppu->spr_halted - (ppu->spr_halted >> 7));
+        ppu->spr_lo = (ppu->spr_lo & ~drawing) | ((ppu->spr_lo << 1) & drawing & ~SPR_LANE_LOW);
+        ppu->spr_hi = (ppu->spr_hi & ~drawing) | ((ppu->spr_hi << 1) & drawing & ~SPR_LANE_LOW);
+    }
+    if (dot - 1u == ppu->spr_next)
+        sprite_units_start(ppu, dot - 1u);
+}
+
+/* Lane of the lowest set top bit of `v`, which must not be zero. Isolate the lowest set bit,
+   turn it into a mask of the lanes below it and add the lanes up with one multiply. */
+static inline unsigned sprite_lowest_lane(uint64_t v)
+{
+    uint64_t bit = v & (~v + 1u);
+    return (unsigned)(((((bit >> 7) - 1u) & SPR_LANE_LOW) * SPR_LANE_LOW) >> 56);
+}
+
+/* Dot 257 of a visible line: every unit has started, so every unit reads as drawing and keeps
+   its X in the counter until the dot-339 start. */
+static inline void sprite_units_line_end(struct nesturbator__ppu *ppu)
+{
+    if (ppu->scanline < NESTURBATOR_HEIGHT) {
+        ppu->spr_skip = 0u;
+        ppu->spr_halted = SPR_LANE_TOP;
+        ppu->spr_next = 256u;
+    }
+}
+
+/* The fetch rewrites a unit's counter. On a visible line every unit is drawing here (dot 257
+   put them there), so the cache is 256 and stays. On the pre-render line the units are waiting
+   and the fetch changes which counter is smallest. The cache is rebuilt where the counter
+   changes, not left for the dot-339 restart: rendering can go off before that dot and the cache
+   would keep the earlier counters. */
+static inline void sprite_next_after_fetch(struct nesturbator__ppu *ppu)
+{
+    if (ppu->spr_halted != SPR_LANE_TOP)
+        nesturbator__ppu_rebuild_sprite_next(ppu);
+}
+
 /* Dots 257-320: eight slots of eight dots. Two garbage nametable accesses (address and read
-   each), then the sprite pattern low and high bytes. A slot past eval_count loads transparent
-   zeros. The dot-257 address uses v before the horizontal copy, which the caller applies after
-   this returns; the dot-258 read rebuilds its high bits from the copied v and keeps the
-   latched low 8, the mix NESdev "PPU scrolling" describes. */
+   each), then the sprite pattern low and high bytes. A slot whose Y is not in range of the line
+   loads transparent zeros, whatever evaluation counted. The dot-257 address uses v before the
+   horizontal copy, which the caller applies after this returns; the dot-258 read rebuilds its high
+   bits from the copied v and keeps the latched low 8, the mix NESdev "PPU scrolling" describes. */
 static void sprite_access(struct nesturbator *nes)
 {
     struct nesturbator__ppu *ppu = &nes->ppu;
@@ -484,7 +689,6 @@ static void sprite_access(struct nesturbator *nes)
        2C02G corruption that accompanies it is not modelled. [NESdev Wiki, PPU registers, OAMADDR
        values during rendering] */
     ppu->oam_addr = 0u;
-    int filled = slot < ppu->eval_count;
     switch (offset & 7u) {
     case 0u:
         /* Only the secondary-OAM address resets at dot 257, which is fetch
@@ -511,7 +715,14 @@ static void sprite_access(struct nesturbator *nes)
         break;
     case 5u: {
         uint8_t lo = read_dot(nes, sprite_pattern_address(nes, slot, 0u));
-        ppu->sprite_lo[slot] = filled ? lo : 0u;
+        unsigned shift = slot * 8u;
+        if (sprite_slot_row(ppu, slot) >= sprite_height(ppu))
+            lo = 0u;
+        else if ((oam2_fetch_byte(ppu, slot, 2u) & 0x40u) != 0u)
+            lo = reverse_bits(lo);
+        ppu->spr_lo = (ppu->spr_lo & ~(0xffull << shift)) | ((uint64_t)lo << shift);
+        ppu->spr_cnt &= ~(0xffull << shift);
+        sprite_next_after_fetch(ppu);
         break;
     }
     case 6u:
@@ -520,19 +731,22 @@ static void sprite_access(struct nesturbator *nes)
     default: {
         uint8_t hi = read_dot(nes, sprite_pattern_address(nes, slot, 1u));
         uint8_t attr = oam2_fetch_byte(ppu, slot, 2u);
-        ppu->sprite_hi[slot] = filled ? hi : 0u;
-        if (filled && (attr & 0x40u) != 0u) {
-            ppu->sprite_lo[slot] = reverse_bits(ppu->sprite_lo[slot]);
-            ppu->sprite_hi[slot] = reverse_bits(ppu->sprite_hi[slot]);
-        }
-        ppu->sprite_x[slot] = oam2_fetch_byte(ppu, slot, 3u);
+        uint8_t x = oam2_fetch_byte(ppu, slot, 3u);
+        unsigned shift = slot * 8u;
+        if (sprite_slot_row(ppu, slot) >= sprite_height(ppu))
+            hi = 0u;
+        else if ((attr & 0x40u) != 0u)
+            hi = reverse_bits(hi);
+        ppu->spr_hi = (ppu->spr_hi & ~(0xffull << shift)) | ((uint64_t)hi << shift);
+        ppu->spr_cnt = (ppu->spr_cnt & ~(0xffull << shift)) | ((uint64_t)x << shift);
+        sprite_next_after_fetch(ppu);
         ppu->sprite_attr[slot] = attr;
+        /* The dot-320 $2004 read returns the X byte this fetch took. */
+        ppu->eval_latch = x;
         /* Fetch offset 7 reads the X byte and then advances the counter. */
         oam2_increment(ppu);
-        ppu->sprite_zero[slot] = filled ? ppu->eval_sprite_zero[slot] : 0u;
-        uint8_t bit = (uint8_t)(1u << slot);
-        ppu->sprite_zero_slots = (uint8_t)((ppu->sprite_zero_slots & (uint8_t)~bit) |
-                                           (ppu->sprite_zero[slot] != 0u ? bit : 0u));
+        if (slot == 0u)
+            ppu->spr_zero = ppu->eval_sprite_zero;
         break;
     }
     }
@@ -550,7 +764,7 @@ static void fetch_step(struct nesturbator *nes)
         return;
     if (!rendering_active(nes)) {
         if (dot == 257u)
-            ppu->sprite_count = ppu->eval_count;
+            sprite_units_line_end(ppu);
         set_bus(nes, ppu->v);
         return;
     }
@@ -564,7 +778,7 @@ static void fetch_step(struct nesturbator *nes)
         sprite_access(nes);
         if (dot == 257u) {
             copy_horizontal(nes);
-            ppu->sprite_count = ppu->eval_count;
+            sprite_units_line_end(ppu);
         }
         /* Pre-render only: the vertical copy repeats on 280-304. */
         if (ppu->scanline == 261u && dot >= 280u && dot <= 304u)
@@ -573,8 +787,14 @@ static void fetch_step(struct nesturbator *nes)
         /* Dot 339 is the third OAM2 latch clear; it falls in this dummy-fetch
            path, which already runs only while rendering is active. [HWP.18
            obj_eval; AccuracyCoin Frozen OAM2 Increment] */
-        if (ppu->oam2_overflow != 0u && dot == 339u)
-            ppu->oam2_overflow = 0u;
+        if (dot == 339u) {
+            if (ppu->oam2_overflow != 0u)
+                ppu->oam2_overflow = 0u;
+            /* The counters start only while rendering is on, so a missed dot 339 leaves the
+               units drawing. [NESdev forum t=26291; AccuracyCoin Stale Sprite Shift Regs] */
+            ppu->spr_halted = 0u;
+            ppu->spr_next = sprite_units_min_waiting(ppu);
+        }
         address_dot(nes, nt_address(nes));
     } else {
         (void)read_dot(nes, nt_address(nes));
@@ -611,7 +831,6 @@ static uint16_t background_color(const struct nesturbator *nes, uint32_t x, uint
 static void detect_sprite_zero_hit(struct nesturbator *nes, uint32_t x)
 {
     struct nesturbator__ppu *ppu = &nes->ppu;
-    uint8_t slots = ppu->sprite_zero_slots;
     if ((x < 8u && (ppu->mask & 0x06u) != 0x06u) || x == 255u)
         return;
 
@@ -621,16 +840,9 @@ static void detect_sprite_zero_hit(struct nesturbator *nes, uint32_t x)
     if ((((ppu->bg_shift_lo | ppu->bg_shift_hi) >> pattern_bit) & 1u) == 0u)
         return;
 
-    for (uint8_t i = 0u; i < ppu->sprite_count && slots != 0u; i++, slots >>= 1) {
-        uint8_t sx = ppu->sprite_x[i];
-        if ((slots & 1u) == 0u || x < sx || x >= (uint32_t)sx + 8u)
-            continue;
-        uint8_t bit = (uint8_t)(7u - (x - sx));
-        if ((((ppu->sprite_lo[i] >> bit) & 1u) | (((ppu->sprite_hi[i] >> bit) & 1u) << 1)) != 0u) {
-            ppu->status |= 0x40u;
-            return;
-        }
-    }
+    /* Sprite zero is lane 0; its output is bit 7 of the lane while the unit is drawing. */
+    if (((ppu->spr_lo | ppu->spr_hi) & ppu->spr_halted & 0x80u) != 0u)
+        ppu->status |= 0x40u;
 }
 
 static uint16_t compose_pixel(struct nesturbator *nes, uint32_t x)
@@ -640,24 +852,20 @@ static uint16_t compose_pixel(struct nesturbator *nes, uint32_t x)
     struct nesturbator__ppu *ppu = &nes->ppu;
     if ((ppu->mask & 0x10u) == 0u || (x < 8u && (ppu->mask & 0x04u) == 0u))
         return bg;
-    for (uint8_t i = 0u; i < ppu->sprite_count; i++) {
-        uint8_t sx = ppu->sprite_x[i];
-        if (x < sx || x >= (uint32_t)sx + 8u)
-            continue;
-        uint8_t bit = (uint8_t)(7u - (x - sx));
-        uint8_t color =
-            (uint8_t)(((ppu->sprite_lo[i] >> bit) & 1u) | (((ppu->sprite_hi[i] >> bit) & 1u) << 1));
-        if (color == 0u)
-            continue;
-        if (bg_opaque != 0u && (ppu->sprite_attr[i] & 0x20u) != 0u)
-            return bg;
-        uint8_t palette = (uint8_t)(0x10u + (ppu->sprite_attr[i] & 3u) * 4u + color);
-        uint8_t value = (uint8_t)(ppu->palette[palette] & 0x3fu);
-        if ((ppu->mask & 1u) != 0u)
-            value &= 0x30u;
-        return (uint16_t)(value | (uint16_t)((ppu->mask >> 5) & 7u) << 6);
-    }
-    return bg;
+    uint64_t out = (ppu->spr_lo | ppu->spr_hi) & ppu->spr_halted;
+    if (out == 0u)
+        return bg;
+    /* The lowest drawing lane with a non-zero pixel wins. */
+    unsigned lane = sprite_lowest_lane(out);
+    unsigned shift = lane * 8u + 7u;
+    uint8_t color = (uint8_t)(((ppu->spr_lo >> shift) & 1u) | (((ppu->spr_hi >> shift) & 1u) << 1));
+    if (bg_opaque != 0u && (ppu->sprite_attr[lane] & 0x20u) != 0u)
+        return bg;
+    uint8_t palette = (uint8_t)(0x10u + (ppu->sprite_attr[lane] & 3u) * 4u + color);
+    uint8_t value = (uint8_t)(ppu->palette[palette] & 0x3fu);
+    if ((ppu->mask & 1u) != 0u)
+        value &= 0x30u;
+    return (uint16_t)(value | (uint16_t)((ppu->mask >> 5) & 7u) << 6);
 }
 
 uint8_t nesturbator__ppu_read(struct nesturbator *nes, uint16_t addr)
@@ -723,8 +931,21 @@ void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
            fetch. [HWP.04] */
         if (nes->ppu.mask_delay != 0u) {
             nes->ppu.mask_delay--;
-            if (nes->ppu.mask_delay == 0u)
+            if (nes->ppu.mask_delay == 0u) {
+                uint8_t was_on = (uint8_t)(nes->ppu.mask & 0x18u);
                 nes->ppu.mask = nes->ppu.mask_pending;
+                /* The delayed change lands before this dot's step, so the seed sees the
+                   counter as the previous dot left it. A pending corruption is applied once,
+                   by the first change back on that lands on an active line (a write that
+                   arrives in vblank applies at line 261 dot 1 instead). */
+                if (nes->ppu.scanline < 240u || nes->ppu.scanline == 261u) {
+                    uint8_t now_on = (uint8_t)(nes->ppu.mask & 0x18u);
+                    if (was_on != 0u && now_on == 0u)
+                        nes->ppu.corrupt = (uint8_t)(0x80u | corruption_seed(&nes->ppu));
+                    else if (was_on == 0u && now_on != 0u && nes->ppu.corrupt != 0u)
+                        corruption_apply(&nes->ppu);
+                }
+            }
         }
         /* NTSC vblank starts at scanline 241 dot 1 and ends at 261 dot 1.
            The flag and PPUCTRL enable derive the active-low /NMI output; the
@@ -736,6 +957,10 @@ void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
                 nes->ppu.vblank_suppress = 0u;
             } else if (nes->ppu.scanline == 261u) {
                 nes->ppu.status &= 0x1fu;
+                /* Rendering enabled in vblank applies at once, so its pending corruption
+                   lands on the first dot of the pre-render line. */
+                if (nes->ppu.corrupt != 0u && (nes->ppu.mask & 0x18u) != 0u)
+                    corruption_apply(&nes->ppu);
                 /* The reset signal clears with VBlank, sprite 0 and overflow.
                    [NESdev Wiki, PPU power up state] */
                 nes->ppu.reset_flag = 0u;
@@ -753,13 +978,21 @@ void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
             nes->ppu.scanline = 0u;
             nes->ppu.dot = 0u;
             nes->ppu.odd_frame = 0u;
+            /* The skipped dot leaves every sprite unit drawing at dot 1, so each unit's first
+               pixel is output at x = 0; the event at x = 1 puts the units back in place. */
+            nes->ppu.spr_skip = 1u;
+            nes->ppu.spr_halted = SPR_LANE_TOP;
+            nes->ppu.spr_next = 1u;
             continue;
         }
-        if (nes->ppu.sprite_zero_slots != 0u && (nes->ppu.mask & 0x18u) == 0x18u &&
+        if (nes->ppu.spr_zero != 0u && (nes->ppu.mask & 0x18u) == 0x18u &&
             (nes->ppu.status & 0x40u) == 0u && nes->ppu.scanline < NESTURBATOR_HEIGHT &&
             nes->ppu.dot >= 2u && nes->ppu.dot <= 257u)
             detect_sprite_zero_hit(nes, (uint32_t)nes->ppu.dot - 2u);
         fetch_step(nes);
+        if ((nes->ppu.spr_lo | nes->ppu.spr_hi) != 0u && nes->ppu.scanline < NESTURBATOR_HEIGHT &&
+            nes->ppu.dot <= 257u)
+            sprite_units_step(&nes->ppu, nes->ppu.dot);
         if (nes->ppu.dot == 341u) {
             nes->ppu.dot = 0;
             nes->ppu.scanline++;
@@ -844,8 +1077,9 @@ uint8_t nesturbator__ppu_register_read(struct nesturbator *nes, uint16_t reg)
            secondary-OAM address. A latched address counter reads index 0. Dot 320's own step
            can raise the latch, so that dot returns the X byte its fetch took. Secondary-OAM bytes
            are not masked here: attributes were masked on the way in, and a cleared byte reads $FF.
-           The pre-render line is given the same view as a visible line for now. [NESdev Wiki, PPU
-           sprite evaluation and PPU registers] */
+           On the pre-render line, which evaluates nothing, dots 65-256 show the secondary-OAM byte
+           at the counter (a model choice; no source states it). [NESdev Wiki, PPU sprite evaluation
+           and PPU registers] */
         if (rendering_active(nes)) {
             uint16_t dot = nes->ppu.dot;
             if (dot == 0u || dot > 320u) {
@@ -855,7 +1089,7 @@ uint8_t nesturbator__ppu_register_read(struct nesturbator *nes, uint16_t reg)
             } else if (dot <= 256u) {
                 value = nes->ppu.eval_latch;
             } else if (dot == 320u) {
-                value = nes->ppu.sprite_x[7];
+                value = nes->ppu.eval_latch;
             } else {
                 unsigned offset = dot - 257u;
                 unsigned byte = (offset & 7u) > 3u ? 3u : (offset & 7u);
@@ -911,6 +1145,7 @@ void nesturbator__ppu_reset(struct nesturbator *nes)
     nes->ppu.mask = 0u;
     nes->ppu.mask_pending = 0u;
     nes->ppu.mask_delay = 0u;
+    nes->ppu.corrupt = 0u;
     nes->ppu.address_latch = 0u;
     nes->ppu.t = 0u;
     nes->ppu.fine_x = 0u;
