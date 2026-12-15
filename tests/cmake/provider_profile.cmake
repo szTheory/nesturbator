@@ -1014,9 +1014,9 @@ function(provider_profile_selftest source_dir profile_path work)
     "game":"DABG", "candidate_status":"unpublished", "scenario":"positive",
     "route":"ntsc-only-base-api", "video":{"width":256,"height":240},
     "header_version":{"major":@version_major@,"minor":@version_minor@,"patch":@version_patch@,
-      "abi":1,"behaviour_revision":22,"state_format":10},
+      "abi":1,"behaviour_revision":23,"state_format":11},
     "library_version":{"major":@version_major@,"minor":@version_minor@,"patch":@version_patch@,
-      "abi":1,"behaviour_revision":22},
+      "abi":1,"behaviour_revision":23},
     "rates":{"fps_num":39375000,"fps_den":655171,"sample_rate_num":48000,"sample_rate_den":1},
     "completed_frames":110, "pcm":{"first_frame":61,"last_frame":76,
       "audio_count_min":798,"audio_count_max":799,"samples":12779},
@@ -1038,8 +1038,8 @@ function(provider_profile_selftest source_dir profile_path work)
   endif()
   foreach(case IN ITEMS
       "route|\"borrowed-region-query\"|runtime.route:"
-      "header_version.behaviour_revision|23|runtime.header_version.behaviour_revision:"
-      "header_version.state_format|11|runtime.header_version.state_format:"
+      "header_version.behaviour_revision|24|runtime.header_version.behaviour_revision:"
+      "header_version.state_format|12|runtime.header_version.state_format:"
       "rates.fps_num|1|runtime.rates.fps_num:"
       "pcm.audio_count_max|800|runtime.pcm.audio_count_max:"
       "predicates.input_caused_progress|false|runtime.predicates.input_caused_progress:")
@@ -1146,8 +1146,8 @@ function(provider_profile_selftest source_dir profile_path work)
     "compatibility.abi|99|compatibility.abi"
     "region.nes20_timing_byte12|1|region.nes20_timing_byte12"
     "region.ines_reserved_bytes_first|9|region.ines_reserved_bytes_first"
-    "compatibility.behaviour_revision|23|compatibility.behaviour_revision"
-    "compatibility.state_format|11|compatibility.state_format"
+    "compatibility.behaviour_revision|24|compatibility.behaviour_revision"
+    "compatibility.state_format|12|compatibility.state_format"
     "compatibility.abi|\"1\"|compatibility.abi"
     "provider|1|provider"
     "region.runtime_region_query|\"false\"|region.runtime_region_query")

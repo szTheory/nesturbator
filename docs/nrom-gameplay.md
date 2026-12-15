@@ -3,7 +3,7 @@
 This guide records the upstream C package scenario used by `install.gameplay`.
 It proves a bounded DABG transition through a newly configured consumer after
 the installed prefix has been moved. It is provider-side evidence for ABI 1,
-behavior revision 22, native state format 10 and the NTSC route in the
+behavior revision 23, native state format 11 and the NTSC route in the
 accompanying machine profile. Read the semantic version from the installed
 header macros and `lib/pkgconfig/nesturbator.pc`; for a published package,
 confirm it against the Release Please tag and the separate provider receipt.
