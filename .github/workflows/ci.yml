@@ -65,13 +65,13 @@ jobs:
         run: |
           docs_only=false
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            changed=$(git diff --name-only --diff-filter=ACDMRT \
+            changed=$(git diff --name-only --no-renames --diff-filter=ACDMRT \
               "${{ github.event.pull_request.base.sha }}" HEAD)
             if [ -n "$changed" ]; then
               docs_only=true
               while IFS= read -r path; do
                 case "$path" in
-                  .planning/*|docs/*|CHANGELOG.md) ;;
+                  .planning/*|.planning|docs/*|CHANGELOG.md) ;;
                   *) docs_only=false; break ;;
                 esac
               done <<< "$changed"
