@@ -345,8 +345,9 @@ static void flags_io(struct nesturbator__sio *io, uint8_t *p, size_t n, uint8_t 
 static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
 {
     uint8_t status, mask, oam2_addr, oam2_overflow, mask_delay, mask_pending;
-    uint8_t eval_count, eval_copy_remaining;
-    uint64_t ppu_ticks;
+    uint8_t eval_count, eval_copy_remaining, spr_skip, corrupt;
+    uint16_t scanline, dot;
+    uint64_t ppu_ticks, spr_halted;
     nesturbator__sio_u8(io, &p->control, 255u);
     mask = nesturbator__sio_u8(io, &p->mask, 255u);
     /* Only bits 7 to 5 are ever set. */
@@ -369,9 +370,7 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
     flags_io(io, p->palette, sizeof p->palette, 0x3fu);
     nesturbator__sio_bytes(io, p->oam, sizeof p->oam);
     nesturbator__sio_bytes(io, p->secondary_oam, sizeof p->secondary_oam);
-    /* S: sprite_count bounds the loop over the eight sprite slots. */
-    nesturbator__sio_u8(io, &p->sprite_count, 8u);
-    /* S: eval_count indexes secondary_oam and eval_sprite_zero. */
+    /* S: eval_count indexes secondary_oam. */
     nesturbator__sio_cross(io);
     eval_count = nesturbator__sio_u8(io, &p->eval_count, 8u);
     /* S: eval_n indexes oam (64 sprites; the walk wraps and eval_done marks it). */
@@ -385,7 +384,7 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
     nesturbator__sio_check(io, eval_copy_remaining == 0u || eval_count >= 1u);
     nesturbator__sio_u8(io, &p->eval_latch, 255u);
     nesturbator__sio_u8(io, &p->eval_done, 1u);
-    flags_io(io, p->eval_sprite_zero, sizeof p->eval_sprite_zero, 1u);
+    nesturbator__sio_u8(io, &p->eval_sprite_zero, 1u);
     /* The secondary-OAM address is five bits. It advances four times per
        copied sprite and at fetch offsets 0, 1, 2 and 7; a step past 31 wraps
        to 0 and raises the latch, which inhibits further increments and freezes
@@ -405,11 +404,21 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
     nesturbator__sio_cross(io);
     mask_pending = nesturbator__sio_u8(io, &p->mask_pending, 255u);
     nesturbator__sio_check(io, mask_delay != 0u || mask_pending == mask);
-    flags_io(io, p->sprite_zero, sizeof p->sprite_zero, 1u);
-    nesturbator__sio_bytes(io, p->sprite_x, sizeof p->sprite_x);
+    nesturbator__sio_u64(io, &p->spr_lo);
+    nesturbator__sio_u64(io, &p->spr_hi);
+    nesturbator__sio_u64(io, &p->spr_cnt);
+    /* Only bit 7 of each lane is ever set: it marks a drawing unit. */
+    nesturbator__sio_cross(io);
+    spr_halted = nesturbator__sio_u64(io, &p->spr_halted);
+    nesturbator__sio_check(io, (spr_halted & ~0x8080808080808080ull) == 0u);
     nesturbator__sio_bytes(io, p->sprite_attr, sizeof p->sprite_attr);
-    nesturbator__sio_bytes(io, p->sprite_lo, sizeof p->sprite_lo);
-    nesturbator__sio_bytes(io, p->sprite_hi, sizeof p->sprite_hi);
+    nesturbator__sio_u8(io, &p->spr_zero, 1u);
+    nesturbator__sio_cross(io);
+    spr_skip = nesturbator__sio_u8(io, &p->spr_skip, 1u);
+    /* Pending corruption: 0, or bit 7 with a five-bit seed and bits 5 and 6 clear. */
+    nesturbator__sio_cross(io);
+    corrupt = nesturbator__sio_u8(io, &p->corrupt, 255u);
+    nesturbator__sio_check(io, corrupt == 0u || (corrupt & 0xe0u) == 0x80u);
     nesturbator__sio_u16(io, &p->bus_addr, 0x3fffu);
     nesturbator__sio_u8(io, &p->ale_latch, 255u);
     nesturbator__sio_u8(io, &p->bg_nt, 255u);
@@ -441,11 +450,13 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
                                    (ppu_ticks <= io->ticks
                                         ? io->ticks - ppu_ticks < NESTURBATOR_TICKS_PER_FRAME
                                         : ppu_ticks - io->ticks == 8u));
-    nesturbator__sio_u16(io, &p->scanline, 261u);
-    nesturbator__sio_u16(io, &p->dot, 340u);
+    scanline = nesturbator__sio_u16(io, &p->scanline, 261u);
+    dot = nesturbator__sio_u16(io, &p->dot, 340u);
     nesturbator__sio_u8(io, &p->odd_frame, 1u);
     nesturbator__sio_u8(io, &p->reset_flag, 1u);
-    /* sprite_zero_slots is derived from the saved tags, not serialized. */
+    /* A skip pixel is pending only before the first visible dots of line 0. */
+    nesturbator__sio_check(io, spr_skip == 0u || (scanline == 0u && dot <= 257u));
+    /* spr_next is derived from the saved counters and halted bits, not serialized. */
 }
 
 static void mapper_io(struct nesturbator__sio *io, struct nesturbator *nes)
@@ -614,10 +625,7 @@ nesturbator_status nesturbator_load_state(nesturbator *inst, const void *buf, si
     io.mode = NESTURBATOR__SIO_APPLY;
     io.r = b + STATE_HEADER_SIZE;
     body_io(&io, inst);
-    inst->ppu.sprite_zero_slots = 0u;
-    for (unsigned slot = 0u; slot < 8u; slot++)
-        if (inst->ppu.sprite_zero[slot] != 0u)
-            inst->ppu.sprite_zero_slots |= (uint8_t)(1u << slot);
+    nesturbator__ppu_rebuild_sprite_next(&inst->ppu);
     /* The $2001 effect-delay fields are serialized: a resumed instance reads
        the saved pending mask and countdown instead of rebuilding them from the
        applied mask. [HWP.04] */

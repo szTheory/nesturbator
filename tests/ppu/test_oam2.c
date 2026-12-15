@@ -15,6 +15,11 @@
 static struct nesturbator nes;
 static uint8_t chr[8192];
 
+/* These cases switch rendering by assigning `nes.ppu.mask` directly. That skips the delayed
+   $2001 landing where a rendering change arms OAM corruption (ppu.oam_corruption covers that),
+   so no seed is ever pending here and the toggles across dots 64-66 below corrupt nothing. With a
+   register write the seed would be the secondary-OAM address after the landing dot's step: 31 or
+   0 at dots 63-64 (rows 31 and 0) and the rounded-up address at dots 65-66. */
 static void setup(void)
 {
     memset(&nes, 0, sizeof nes);
@@ -225,9 +230,9 @@ static void test_latched_fetch_reads_index_zero(void)
     nes.ppu.eval_count = 8u;
     nes.ppu.oam2_addr = 0u;
     nes.ppu.oam2_overflow = 1u;
-    nesturbator__ppu_run_until(&nes, 272u * 8u); /* slot 1 fetch complete */
-    CHECK_EQ_U64(nes.ppu.sprite_attr[1], 0x00u); /* OAM2[0], not OAM2[6] */
-    CHECK_EQ_U64(nes.ppu.sprite_x[1], 0x00u);    /* OAM2[0], not OAM2[7] */
+    nesturbator__ppu_run_until(&nes, 272u * 8u);         /* slot 1 fetch complete */
+    CHECK_EQ_U64(nes.ppu.sprite_attr[1], 0x00u);         /* OAM2[0], not OAM2[6] */
+    CHECK_EQ_U64((nes.ppu.spr_cnt >> 8) & 0xffu, 0x00u); /* lane 1 X: OAM2[0], not OAM2[7] */
     CHECK_EQ_U64(nes.ppu.oam2_addr, 0u);
     CHECK_EQ_U64(nes.ppu.oam2_overflow, 1u);
 }
@@ -247,7 +252,7 @@ static void test_unlatched_fetch_reads_own_slot(void)
     nes.ppu.eval_count = 8u;
     nesturbator__ppu_run_until(&nes, 272u * 8u);
     CHECK_EQ_U64(nes.ppu.sprite_attr[1], 0x04u);
-    CHECK_EQ_U64(nes.ppu.sprite_x[1], 0x06u);
+    CHECK_EQ_U64((nes.ppu.spr_cnt >> 8) & 0xffu, 0x06u); /* lane 1 holds its X */
 }
 
 /* Dots 321-340 read the secondary-OAM byte at the current address. */
@@ -358,8 +363,8 @@ static void test_disabled_line_preserves_oam2_and_latch(void)
     CHECK_EQ_U64(nes.ppu.secondary_oam[0], 0u);
     nes.ppu.mask = 0x1eu;
     nesturbator__ppu_run_until(&nes, (341u + 257u) * 8u);
-    CHECK_EQ_U64(nes.ppu.sprite_count, 8u);
-    CHECK_EQ_U64(nes.ppu.sprite_x[0], nes.ppu.secondary_oam[0]); /* frozen index 0 */
+    /* The eight slots stay filled: lane 0 holds the X of the frozen index 0. */
+    CHECK_EQ_U64(nes.ppu.spr_cnt & 0xffu, nes.ppu.secondary_oam[0]);
 }
 
 /* An OAM attribute byte (oam_addr & 3 == 2) reads bits 2-4 as zero, so a value
@@ -386,7 +391,9 @@ static void test_attribute_byte_readback_mask(void)
    "PPU rendering" and "PPU OAM"; each case names the wrong model it rejects.
    setup() leaves the PPU at dot 0, so run_dots(n) reaches dot n of the line
    set afterwards (341 dots a line). The rules apply on every rendering line,
-   so most cases also run on pre-render line 261, where the target is line 0. */
+   so most cases also run on visible lines. Plan 41-03: the pre-render line 261 neither
+   clears nor evaluates, so these cases no longer run there; its own rules are in
+   test_scanline0.c. */
 
 static void run_dots(unsigned dots)
 {
@@ -400,10 +407,10 @@ static void setup_line(uint16_t scanline, uint8_t fill)
     memset(nes.ppu.oam, fill, sizeof nes.ppu.oam);
 }
 
-/* A Y in range for the line being prepared: $FF matches line 0 only. */
+/* A Y in range for the line being prepared. */
 static uint8_t in_range_y(uint16_t scanline)
 {
-    return scanline == 261u ? 0xffu : (uint8_t)scanline;
+    return (uint8_t)scanline;
 }
 
 /* Secondary OAM is cleared on the even dots 2-64, so rendering turned off at
@@ -471,26 +478,6 @@ static void test_attribute_is_masked_into_oam2(uint16_t scanline)
     CHECK_EQ_U64(nes.ppu.secondary_oam[2], 0xe3u);
 }
 
-/* The ninth-sprite search on line 261 steps n and m without carry, $20, $25,
-   $2A, $2F, $30, and pre-render never sets the overflow flag. Wrong: the
-   address plus 5, which reaches $34. */
-static void test_prerender_overflow_search_does_not_carry(void)
-{
-    const uint8_t walk[] = {0x25u, 0x2au, 0x2fu, 0x30u};
-    setup_line(261u, 0x50u);
-    for (unsigned i = 0u; i < 8u; ++i)
-        nes.ppu.oam[i * 4u] = 0xffu;
-    run_dots(128u);
-    CHECK_EQ_U64(nes.ppu.eval_count, 8u);
-    for (unsigned step = 0u; step < 4u; ++step) {
-        run_dots(130u + 2u * step);
-        CHECK_EQ_U64(nes.ppu.eval_n, walk[step] >> 2);
-        CHECK_EQ_U64(nes.ppu.eval_m, walk[step] & 3u);
-    }
-    run_dots(256u);
-    CHECK_EQ_U64(nes.ppu.status & 0x20u, 0u);
-}
-
 /* The third read after the ninth sprite ($28) realigns when it is out of
    range: the address becomes (address + 1) & $FC. This is an ASSUMPTION, not a
    documented rule: it applies the copied-X-byte rule of AccuracyCoin.asm
@@ -523,7 +510,7 @@ static void test_disabled_line_sets_no_overflow(uint16_t scanline)
         nes.ppu.eval_n = 9u;
         nes.ppu.dot = 128u;
         run_dots(1u);
-        CHECK_EQ_U64(nes.ppu.status & 0x20u, on != 0u && scanline != 261u ? 0x20u : 0u);
+        CHECK_EQ_U64(nes.ppu.status & 0x20u, on != 0u ? 0x20u : 0u);
     }
 }
 
@@ -545,7 +532,7 @@ static void test_rendering_off_across_dot_65(uint16_t scanline)
     run_dots(68u);
     CHECK_EQ_U64(nes.ppu.eval_count, 1u);
     CHECK_EQ_U64(nes.ppu.secondary_oam[0], in_range_y(scanline));
-    CHECK_EQ_U64(nes.ppu.eval_sprite_zero[0], 0u);
+    CHECK_EQ_U64(nes.ppu.eval_sprite_zero, 0u);
     CHECK_EQ_U64(nes.ppu.status & 0x20u, 0u);
 }
 
@@ -566,7 +553,7 @@ static void test_rendering_off_across_dots_64_and_66(void)
         CHECK_EQ_U64(nes.ppu.eval_count, 1u);
         CHECK_EQ_U64(nes.ppu.secondary_oam[0], 100u);
         CHECK_EQ_U64(nes.ppu.secondary_oam[31], missed == 64u ? 0x11u : 0xffu);
-        CHECK_EQ_U64(nes.ppu.eval_sprite_zero[0], missed == 64u ? 1u : 0u);
+        CHECK_EQ_U64(nes.ppu.eval_sprite_zero, missed == 64u ? 1u : 0u);
         CHECK_EQ_U64(nes.ppu.status & 0x20u, 0u);
     }
 }
@@ -599,7 +586,7 @@ static void test_clear_resets_an_interrupted_copy(void)
 
 /* An empty slot's dummy fetch takes its row from what secondary OAM holds, and
    a board such as the MMC2 sees that address. Slot 0 holds sprite 63's Y ($50)
-   with attribute $FF (vertical flip): $1FF3 on line 100, $1FF0 on line 261.
+   with attribute $FF (vertical flip): $1FF3 on line 100.
    The NESdev sprite-evaluation page gives the Y byte; taking the row from it is
    inferred. A12 is the same either way. Wrong: a slot still all $FF, $1FF2 and
    $1FF7. */
@@ -650,26 +637,39 @@ static void test_empty_slot_reaches_mmc2_latch(uint16_t scanline, uint8_t y63, u
     nesturbator_destroy(inst);
 }
 
-/* Pre-render disabled at dot 32 and enabled again at dot 200: the clear has
-   dropped the sprite count, so no slot is loaded for line 0. That the count
-   drops when the clear starts is the model's choice. Wrong: the previous
-   line's eight slots load again. */
-static void test_interrupted_prerender_clear_loads_no_slot(void)
+/* Plan 41-03 replaces the old rule that the sprite count drops to zero when rendering goes off
+   during the clear. Line 100 is disabled at dot 32 and enabled again at dot 200: the clear has
+   reached bytes 0-15 of secondary OAM and no further, so a stale in-range sprite in slot 5
+   (bytes 20-23) is still there and the fetch loads it, because the fetch range-tests whatever
+   secondary OAM holds. [NESdev forum t=26291, Fiskbit, 9 Oct 2025] Wrong: the old model, which
+   loads nothing. */
+static void test_interrupted_clear_keeps_unreached_slots(void)
 {
-    setup_line(261u, 0x50u);
-    nes.ppu.eval_count = 8u;
+    setup_line(100u, 0x50u);
+    nes.ppu.secondary_oam[20] = 100u; /* Y: in range for line 101 */
+    nes.ppu.secondary_oam[21] = 1u;
+    nes.ppu.secondary_oam[22] = 0u;
+    nes.ppu.secondary_oam[23] = 0x40u;
     run_dots(32u);
     nes.ppu.mask = 0u;
     run_dots(200u);
     nes.ppu.mask = 0x1eu;
     run_dots(257u);
-    CHECK_EQ_U64(nes.ppu.eval_count, 0u);
-    CHECK_EQ_U64(nes.ppu.sprite_count, 0u);
+    CHECK_EQ_U64(nes.ppu.secondary_oam[0], 0xffu); /* the clear reached slot 0 */
+    nes.ppu.spr_lo = ~0ull;
+    nes.ppu.spr_hi = ~0ull;
+    nes.ppu.spr_live = 1u;
+    run_dots(321u);
+    /* Slot 5 loaded the row of tile 1 (only its leftmost pixel); every other slot is empty. */
+    CHECK_EQ_U64(nes.ppu.spr_lo, 0x80ull << 40);
+    CHECK_EQ_U64(nes.ppu.spr_hi, 0u);
+    CHECK_EQ_U64((nes.ppu.spr_cnt >> 40) & 0xffu, 0x40u);
 }
 
 static void test_secondary_oam_rules(void)
 {
-    static const uint16_t lines[] = {0u, 100u, 261u};
+    /* Plan 41-03: line 261 is left out; it does not clear or evaluate. */
+    static const uint16_t lines[] = {0u, 100u};
     for (unsigned i = 0u; i < sizeof lines / sizeof lines[0]; ++i) {
         test_clear_is_byte_by_byte(lines[i]);
         test_missed_y_is_left_in_oam2(lines[i]);
@@ -678,24 +678,22 @@ static void test_secondary_oam_rules(void)
         test_disabled_line_sets_no_overflow(lines[i]);
         test_rendering_off_across_dot_65(lines[i]);
     }
-    test_prerender_overflow_search_does_not_carry();
     test_third_overflow_read_realigns_when_out_of_range();
     test_rendering_off_across_dots_64_and_66();
     test_clear_resets_an_interrupted_copy();
     test_empty_slot_fetch_row(100u, 0x1ff3u);
-    test_empty_slot_fetch_row(261u, 0x1ff0u);
     test_empty_slot_reaches_mmc2_latch(100u, 0x48u, 0u, 0x1febu, 1u);
     test_empty_slot_reaches_mmc2_latch(100u, 0x50u, 0u, 0x1ffbu, 0u);
     test_empty_slot_reaches_mmc2_latch(103u, 0x50u, 1u, 0x1fefu, 1u);
-    test_interrupted_prerender_clear_loads_no_slot();
+    test_interrupted_clear_keeps_unreached_slots();
 }
 
 /* ---- The $2004 view, dot by dot ----
    Dot numbers and values come from the NESdev Wiki pages "PPU sprite
    evaluation" and "PPU registers". Every byte is compared exactly. The view
-   applies on lines 0 and 261 as on any other rendering line, so each case runs
-   on all three kinds. OAMADDR points at a marker that no expected value uses,
-   so a read of primary OAM fails every rendering case. */
+   applies on line 0 as on any other visible rendering line, so each case runs
+   on both kinds (plan 41-03: not on line 261, which evaluates nothing). OAMADDR points at a marker
+   that no expected value uses, so a read of primary OAM fails every rendering case. */
 #define MARKER_ADDR 0xf5u
 #define MARKER 0x77u
 
@@ -823,7 +821,7 @@ static void test_view_with_latched_counter(uint16_t scanline)
     CHECK_EQ_U64(read_2004(), in_range_y(scanline));
     nes.ppu.secondary_oam[31] = 0x6bu;
     run_dots(320u);
-    CHECK_EQ_U64(nes.ppu.sprite_x[7], in_range_y(scanline));
+    CHECK_EQ_U64(nes.ppu.spr_cnt >> 56, in_range_y(scanline)); /* lane 7 X */
     CHECK_EQ_U64(read_2004(), in_range_y(scanline));
 
     setup_view(scanline);
@@ -854,7 +852,9 @@ static void test_view_outside_rendering_lines(void)
 
 static void test_2004_view(void)
 {
-    static const uint16_t lines[] = {0u, 100u, 261u};
+    /* Plan 41-03: line 261 is left out; it evaluates nothing, so the evaluation views do not
+       apply there. Its own view is checked in test_scanline0.c. */
+    static const uint16_t lines[] = {0u, 100u};
     for (unsigned i = 0u; i < sizeof lines / sizeof lines[0]; ++i) {
         test_view_during_clear(lines[i]);
         test_view_during_evaluation(lines[i]);

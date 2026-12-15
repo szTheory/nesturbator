@@ -511,8 +511,8 @@ static void mmc3_a12_derived(void)
     }
 }
 
-/* Derived eligibility must follow all eight saved sprite tags, including a
-   native-valid tag outside slot zero, rather than the destination's cache. */
+/* The derived next-start X must be rebuilt from the saved counters and halted bits, not taken
+   from the destination's cache, and the sprite-zero hit must follow lane 0 after the load. */
 static void sprite_zero_eligibility_restored(void)
 {
     size_t image = board_build(0u, 2u, 1u, 0u);
@@ -528,16 +528,18 @@ static void sprite_zero_eligibility_restored(void)
         a->ppu.mask = 0x1eu;
         a->ppu.mask_pending = a->ppu.mask; /* no $2001 transition pending */
         a->ppu.status = 0u;
-        a->ppu.sprite_count = 8u;
         a->ppu.bg_shift_lo = 0x8000u;
         a->ppu.bg_shift_hi = 0u;
-        memset(a->ppu.sprite_zero, 0, sizeof a->ppu.sprite_zero);
-        memset(a->ppu.sprite_x, 0, sizeof a->ppu.sprite_x);
-        memset(a->ppu.sprite_lo, 0, sizeof a->ppu.sprite_lo);
-        memset(a->ppu.sprite_hi, 0, sizeof a->ppu.sprite_hi);
-        a->ppu.sprite_zero[7] = (uint8_t)eligible;
-        a->ppu.sprite_lo[7] = 0x80u;
-        b->ppu.sprite_zero_slots = eligible != 0u ? 0u : 0x80u;
+        /* Lane 0 is drawing with its output bit set (it stood for the old slot 7 tag); the
+           seven waiting lanes hold X = 0x80 + lane, except lane 3 at 0x20 (the smallest). */
+        a->ppu.spr_lo = 0x80u;
+        a->ppu.spr_hi = 0u;
+        a->ppu.spr_halted = 0x80u;
+        a->ppu.spr_cnt = 0u;
+        for (unsigned lane = 1u; lane < 8u; lane++)
+            a->ppu.spr_cnt |= (uint64_t)(lane == 3u ? 0x20u : 0x80u + lane) << (lane * 8u);
+        a->ppu.spr_zero = (uint8_t)eligible;
+        b->ppu.spr_next = 0xffu; /* the destination's stale cache */
         size_t size = nesturbator_state_size(a);
         uint8_t *state = (uint8_t *)malloc(size);
         uint8_t *again = (uint8_t *)malloc(size);
@@ -547,6 +549,7 @@ static void sprite_zero_eligibility_restored(void)
             CHECK_EQ_U64(nesturbator_load_state(b, state, size), NESTURBATOR_OK);
             CHECK_EQ_U64(nesturbator_save_state(b, again, size), NESTURBATOR_OK);
             CHECK_EQ_U64(memcmp(state, again, size), 0u);
+            CHECK_EQ_U64(b->ppu.spr_next, 0x20u);
             nesturbator__ppu_run_until(b, 8u);
             CHECK_EQ_U64(b->ppu.status & 0x40u, eligible != 0u ? 0x40u : 0u);
         }

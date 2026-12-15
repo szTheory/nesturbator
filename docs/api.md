@@ -22,8 +22,8 @@ against an untouched twin, alongside input and buffer edge controls.
 
 Battery game memory is a core-owned span whose persistence and content
 identity the host manages. Native states are whole-machine snapshots with
-separate format and behavior fields. This source uses ABI 1, behavior 21 and
-state format 9; the DABG scenario does not qualify battery restart or snapshot
+separate format and behavior fields. This source uses ABI 1, behavior 22 and
+state format 10; the DABG scenario does not qualify battery restart or snapshot
 interchange, including states from later unreleased branches.
 
 Game Genie 6- and 8-letter codes are accepted through the libretro cheat

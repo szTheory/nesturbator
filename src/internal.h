@@ -184,10 +184,10 @@ struct nesturbator__ppu {
     uint8_t palette[32];
     uint8_t oam[256];
     uint8_t secondary_oam[32];
-    uint8_t sprite_count, eval_count, eval_n, eval_m, eval_remaining;
+    uint8_t eval_count, eval_n, eval_m, eval_remaining;
     uint8_t eval_copy_remaining;
     uint8_t eval_latch, eval_done;
-    uint8_t eval_sprite_zero[8];
+    uint8_t eval_sprite_zero; /* set when slot 0 holds sprite zero; no other slot is read */
     /* Secondary-OAM address counter and overflow latch. The counter advances
        four times per copied sprite during evaluation and four times per fetch
        slot at 8-dot offsets 0, 1, 2 and 7; a step past 31 wraps to 0 and raises
@@ -203,8 +203,31 @@ struct nesturbator__ppu {
        in-flight state. When no transition is pending the pending value equals
        the applied mask. Serialized with the state format 7 bump. [HWP.04] */
     uint8_t mask_pending, mask_delay;
-    uint8_t sprite_zero[8], sprite_x[8], sprite_attr[8];
-    uint8_t sprite_lo[8], sprite_hi[8];
+    /* The eight sprite output units, packed one per byte lane: lane i (byte i of each word) is
+       secondary-OAM slot i. spr_lo and spr_hi are the two pattern planes, bit 7 of a lane being
+       the pixel output now. spr_cnt is the sprite's X, held unchanged until the unit starts and
+       zero afterwards. spr_halted has bit 7 of a lane set while that unit is drawing (its
+       shifter moves and its output counts) and no other bit ever set; a lane that is not set is
+       waiting for its X. The counters keep counting through forced blanking and the shifters
+       hold their bits while rendering is off, and dot 339 starts the counters only while
+       rendering is on, so a unit can be left drawing. [NESdev forum t=26291: counters start
+       when rendering is on at dot 339 and run to expiry, shifters clock only on visible lines
+       while rendering is on; AccuracyCoin Stale Sprite Shift Regs, asm lines 2996-3125] */
+    uint64_t spr_lo, spr_hi, spr_cnt, spr_halted;
+    uint8_t sprite_attr[8];
+    /* Sprite zero occupies lane 0 for the line being drawn. */
+    uint8_t spr_zero;
+    /* A dot-340 skip pixel is pending (written and validated here, first used by a later plan). */
+    uint8_t spr_skip;
+    /* Bit 7 pending, bits 0-4 seed for the OAM corruption a mid-line rendering change leaves;
+       armed and applied in ppu.c (corruption_seed, corruption_apply). */
+    uint8_t corrupt;
+    /* Derived, not saved: X of the next waiting unit, 256 when none, or 1 while spr_skip is set.
+       Rebuilt after a state load. */
+    uint16_t spr_next;
+    /* Derived, not saved: 1 while spr_lo | spr_hi is not zero, so the per-dot paths test one byte.
+       Kept exact wherever the shifters change; rebuilt after a state load. */
+    uint8_t spr_live;
     /* Fetch pipeline state. NESdev "PPU rendering": the PPU puts a 14-bit address on its pins,
        an ALE latch keeps the low 8 bits for the read dot, and each background tile is fetched
        as nametable, attribute, pattern low and pattern high bytes. Two 16-bit shifters hold
@@ -224,8 +247,6 @@ struct nesturbator__ppu {
        $2000, $2001, $2005 and $2006 are dropped. Load and unload zero the PPU,
        so power-on has no such window (D-17). */
     uint8_t reset_flag;
-    /* Derived eligibility bits for sprite_zero[]; rebuilt after state load. */
-    uint8_t sprite_zero_slots;
 };
 
 struct nesturbator__cartridge {
@@ -435,6 +456,8 @@ extern const int16_t nesturbator__synth_kernel[NESTURBATOR_SYNTH_PHASES][NESTURB
 extern const uint16_t nesturbator__pulse_mix[31];
 extern const uint16_t nesturbator__tnd_mix[16][16][128];
 void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks);
+/* Rebuild the derived spr_next from the counters and halted bits after a state load. */
+void nesturbator__ppu_rebuild_sprite_next(struct nesturbator__ppu *ppu);
 uint8_t nesturbator__ppu_read(struct nesturbator *nes, uint16_t addr);
 void nesturbator__ppu_write(struct nesturbator *nes, uint16_t addr, uint8_t value);
 /* The physical /NMI pin asserts when PPUSTATUS.7 and PPUCTRL.7 are set.

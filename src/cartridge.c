@@ -357,6 +357,11 @@ nesturbator_status nesturbator_load_cartridge(nesturbator *inst, const void *dat
     inst->apu.dmc.buffer_empty = 1u;
     nesturbator__synth_reset(inst);
     memset(&inst->ppu, 0, sizeof inst->ppu);
+    /* Secondary OAM powers on holding $FF, what the clear writes and what a slot with no sprite
+       reads as. The pre-render line fetches it without a clear when rendering is first enabled in
+       the first vblank, and an all-zero one would draw tile 0 row 5 at X = 0 on line 0. The real
+       power-on contents are undocumented. Reset leaves it alone, like the rest of OAM. */
+    memset(inst->ppu.secondary_oam, 0xff, sizeof inst->ppu.secondary_oam);
     memset(&inst->cpu, 0, sizeof inst->cpu);
     inst->cpu.s = 0xfdu;
     inst->cpu.p = 0x24u;

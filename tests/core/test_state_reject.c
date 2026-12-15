@@ -1,7 +1,7 @@
 /* STATE-04 (D-03, D-04, D-16): a hostile or damaged state is refused with the right status and
    changes nothing. For each ROM a state is made after 20 frames, then:
      1. cross-ROM matrix and no-cartridge: ERR_STATE_CARTRIDGE
-     2. format_version 0 through 8 and 10: FORMAT; header_size 63 and 65: CHECKSUM, then INVALID
+     2. format_version 0 through 9 and 11: FORMAT; header_size 63 and 65: CHECKSUM, then INVALID
    with the CRC recomputed
      3. truncation to every length below S, S + 1 bytes, NULL arguments, S itself loads
      4. flip every header byte and body byte: the D-04 class per offset (RAM bytes with a stride
@@ -433,15 +433,14 @@ static const struct row ROWS[] = {
     ROW(ppu.v, 0x7fff),
     ROW(ppu.t, 0x7fff),
     ARR(ppu.palette, 32u, 0x3f),
-    ROW(ppu.sprite_count, 8),
     ROW(ppu.eval_count, 8),
     ROW(ppu.eval_n, 63),
     ROW(ppu.eval_m, 3),
     ROW(ppu.eval_remaining, 3),
     ROW(ppu.eval_done, 1),
     ROW(ppu.mask_delay, 3),
-    ARR(ppu.eval_sprite_zero, 8u, 1),
-    ARR(ppu.sprite_zero, 8u, 1),
+    ROW(ppu.eval_sprite_zero, 1),
+    ROW(ppu.spr_zero, 1),
     ROW(ppu.bus_addr, 0x3fff),
     ROW(ppu.bg_at, 3),
     ROW(ppu.at_latch_lo, 1),
@@ -484,6 +483,10 @@ static const struct special SPECIALS[] = {
     {"ppu.oam2_overflow", offsetof(struct nesturbator, ppu.oam2_overflow), 1u},
     {"ppu.mask_pending", offsetof(struct nesturbator, ppu.mask_pending), 1u},
     {"ppu.ppu_ticks", offsetof(struct nesturbator, ppu.ppu_ticks), 8u},
+    /* Sprite output units: case_unit_fields covers the bit pattern and cross-field rules. */
+    {"ppu.spr_halted", offsetof(struct nesturbator, ppu.spr_halted), 8u},
+    {"ppu.spr_skip", offsetof(struct nesturbator, ppu.spr_skip), 1u},
+    {"ppu.corrupt", offsetof(struct nesturbator, ppu.corrupt), 1u},
 };
 
 static const struct special *special(const char *name)
@@ -946,11 +949,23 @@ static void case_at_bound(struct rom *r, int which, const struct nesturbator__st
             }
             for (size_t v = 0u; v < nv; ++v) {
                 uint8_t old[8];
+                /* Plan 41-03: an odd frame's skipped dot 340 leaves spr_skip set until dot 257 of
+                   line 0, and a state is saved at that point. spr_skip is valid only on line 0 up
+                   to dot 257, so the at-bound line and dot values (261, 340) load only with it
+                   clear; the cross-field refusal itself is checked in case_unit_fields. */
+                int line_row =
+                    strcmp(w->name, "ppu.scanline") == 0 || strcmp(w->name, "ppu.dot") == 0;
+                size_t skip = line_row ? special_off(r, "ppu.spr_skip") : 0u;
+                uint8_t skip_old = skip != 0u ? b[skip] : 0u;
+                if (skip != 0u)
+                    b[skip] = 0u;
                 memcpy(old, b + off, w->width);
                 put_raw(b + off, (uint64_t)vals[v], (unsigned)w->width);
                 snprintf(what, sizeof what, "%s[%zu]=%lld", w->name, k, (long long)vals[v]);
                 load_expect(r, b, NESTURBATOR_OK, w->next, what);
                 memcpy(b + off, old, w->width);
+                if (skip != 0u)
+                    b[skip] = skip_old;
             }
         }
     }
@@ -1090,6 +1105,85 @@ static void case_oam2(struct rom *r)
     free(b);
 }
 
+/* The sprite output unit fields: spr_halted holds only bit 7 of each lane, corrupt is 0 or bit 7
+   with a five-bit seed, and spr_skip is set only on scanline 0 up to dot 257. */
+static void case_unit_fields(struct rom *r)
+{
+    uint8_t *b = copy_state(r);
+    size_t halted = special_off(r, "ppu.spr_halted");
+    size_t skip = special_off(r, "ppu.spr_skip");
+    size_t corrupt = special_off(r, "ppu.corrupt");
+    size_t line = locate(r, offsetof(struct nesturbator, ppu.scanline), 2u);
+    size_t dot = locate(r, offsetof(struct nesturbator, ppu.dot), 2u);
+    static const uint8_t bad_lanes[][2] = {{0u, 0x01u}, {3u, 0x7fu}, {7u, 0x40u}, {5u, 0x81u}};
+    static const uint8_t bad_corrupt[] = {0x01u, 0x40u, 0xa0u, 0xe0u};
+    static const uint8_t good_corrupt[] = {0x00u, 0x80u, 0x9fu};
+    struct guard g;
+    CHECK(halted != 0u && skip != 0u && corrupt != 0u && line != 0u && dot != 0u);
+    if (halted == 0u || skip == 0u || corrupt == 0u || line == 0u || dot == 0u) {
+        free(b);
+        return;
+    }
+    memset(b + halted, 0, 8u);
+    b[skip] = 0u;
+    b[corrupt] = 0u;
+    for (size_t i = 0u; i < sizeof bad_lanes / sizeof bad_lanes[0]; ++i) {
+        char what[48];
+        b[halted + bad_lanes[i][0]] = bad_lanes[i][1];
+        st_recrc(b, r->state_size);
+        snprintf(what, sizeof what, "spr_halted lane %u byte %02x", (unsigned)bad_lanes[i][0],
+                 (unsigned)bad_lanes[i][1]);
+        guard_open(&g, r->inst);
+        refuse(&g, b, r->state_size, NESTURBATOR_ERR_STATE_INVALID, what, r->path);
+        guard_close(&g);
+        b[halted + bad_lanes[i][0]] = 0u;
+    }
+    memset(b + halted, 0x80, 8u);
+    load_expect(r, b, NESTURBATOR_OK, NESTURBATOR_OK, "spr_halted all lanes drawing");
+    memset(b + halted, 0, 8u);
+    b[halted + 4u] = 0x80u;
+    load_expect(r, b, NESTURBATOR_OK, NESTURBATOR_OK, "spr_halted lane 4 drawing");
+    b[halted + 4u] = 0u;
+
+    for (size_t i = 0u; i < sizeof bad_corrupt; ++i) {
+        char what[48];
+        b[corrupt] = bad_corrupt[i];
+        st_recrc(b, r->state_size);
+        snprintf(what, sizeof what, "corrupt %02x", (unsigned)bad_corrupt[i]);
+        guard_open(&g, r->inst);
+        refuse(&g, b, r->state_size, NESTURBATOR_ERR_STATE_INVALID, what, r->path);
+        guard_close(&g);
+    }
+    for (size_t i = 0u; i < sizeof good_corrupt; ++i) {
+        char what[48];
+        b[corrupt] = good_corrupt[i];
+        snprintf(what, sizeof what, "corrupt %02x", (unsigned)good_corrupt[i]);
+        load_expect(r, b, NESTURBATOR_OK, NESTURBATOR_OK, what);
+    }
+    b[corrupt] = 0u;
+
+    /* spr_skip: line 5 is refused, line 0 past dot 257 is refused, line 0 dot 257 is accepted. */
+    b[skip] = 1u;
+    b[line] = 5u;
+    b[line + 1u] = 0u;
+    b[dot] = 100u;
+    b[dot + 1u] = 0u;
+    st_recrc(b, r->state_size);
+    guard_open(&g, r->inst);
+    refuse(&g, b, r->state_size, NESTURBATOR_ERR_STATE_INVALID, "spr_skip off scanline 0", r->path);
+    guard_close(&g);
+    b[line] = 0u;
+    b[dot] = 0x02u; /* dot 258 */
+    b[dot + 1u] = 0x01u;
+    st_recrc(b, r->state_size);
+    guard_open(&g, r->inst);
+    refuse(&g, b, r->state_size, NESTURBATOR_ERR_STATE_INVALID, "spr_skip past dot 257", r->path);
+    guard_close(&g);
+    b[dot] = 0x01u; /* dot 257 */
+    load_expect(r, b, NESTURBATOR_OK, NESTURBATOR_OK, "spr_skip scanline 0 dot 257");
+    free(b);
+}
+
 /* ---- Case 8: the ppu_ticks gap ---- */
 
 static void case_ppu_gap(struct rom *r)
@@ -1178,6 +1272,7 @@ int main(int argc, char **argv)
                 case_synth(&roms[i]);
                 case_eval(&roms[i]);
                 case_oam2(&roms[i]);
+                case_unit_fields(&roms[i]);
                 case_ppu_gap(&roms[i]);
             }
         }
