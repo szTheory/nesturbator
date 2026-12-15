@@ -115,7 +115,9 @@ static void address_dot(struct nesturbator *nes, uint16_t addr)
 static inline uint8_t read_dot(struct nesturbator *nes, uint16_t live)
 {
     set_bus(nes, (uint16_t)((live & 0x3f00u) | nes->ppu.ale_latch));
-    return nesturbator__ppu_read(nes, nes->ppu.bus_addr);
+    uint8_t byte = nesturbator__ppu_read(nes, nes->ppu.bus_addr);
+    nes->ppu.fetch_byte = byte;
+    return byte;
 }
 
 /* Pattern shifters shift in 0 for the low plane and 1 for the high plane; the attribute
@@ -880,6 +882,16 @@ static uint16_t compose_pixel(struct nesturbator *nes, uint32_t x)
     return (uint16_t)(value | (uint16_t)((ppu->mask >> 5) & 7u) << 6);
 }
 
+/* Palette RAM has 32 bytes; $3F10/$14/$18/$1C mirror universal entries 0/4/8/12.
+   [NESdev Wiki, PPU palettes; HWP.07] */
+static uint8_t palette_read(struct nesturbator__ppu *ppu, uint16_t addr)
+{
+    uint16_t index = (uint16_t)((addr - 0x3f00u) & 0x1fu);
+    if ((index & 0x13u) == 0x10u)
+        index &= 0x0fu;
+    return (uint8_t)(ppu->palette[index] & 0x3fu);
+}
+
 uint8_t nesturbator__ppu_read(struct nesturbator *nes, uint16_t addr)
 {
     addr &= 0x3fffu;
@@ -899,10 +911,7 @@ uint8_t nesturbator__ppu_read(struct nesturbator *nes, uint16_t addr)
         uint16_t ciram = (uint16_t)(nes->map.nt[table] * 0x400u + within);
         return nes->ppu.nametable[ciram];
     }
-    addr = (uint16_t)((addr - 0x3f00u) & 0x1fu);
-    if ((addr & 0x13u) == 0x10u)
-        addr &= 0x0fu;
-    return (uint8_t)(nes->ppu.palette[addr] & 0x3fu);
+    return palette_read(&nes->ppu, addr);
 }
 
 void nesturbator__ppu_write(struct nesturbator *nes, uint16_t addr, uint8_t value)
@@ -926,31 +935,39 @@ void nesturbator__ppu_write(struct nesturbator *nes, uint16_t addr, uint8_t valu
     }
 }
 
+static void data_port_load(struct nesturbator *nes, uint16_t last);
+
 void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
 {
     while (nes->ppu.ppu_ticks + 8u <= ticks) {
         nes->ppu.ppu_ticks += 8u;
         nes->ppu.dot++;
-        /* A pending $2001 rendering transition counts down one dot at a time
-           and lands on the masked field before this dot's evaluation and
-           fetch. [HWP.04] */
-        if (nes->ppu.mask_delay != 0u) {
-            nes->ppu.mask_delay--;
-            if (nes->ppu.mask_delay == 0u) {
-                uint8_t was_on = (uint8_t)(nes->ppu.mask & 0x18u);
-                nes->ppu.mask = nes->ppu.mask_pending;
-                /* The delayed change lands before this dot's step, so the seed sees the
-                   counter as the previous dot left it. A pending corruption is applied once,
-                   by the first change back on that lands on an active line (a write that
-                   arrives in vblank applies at line 261 dot 1 instead). */
-                if (nes->ppu.scanline < 240u || nes->ppu.scanline == 261u) {
-                    uint8_t now_on = (uint8_t)(nes->ppu.mask & 0x18u);
-                    if (was_on != 0u && now_on == 0u)
-                        nes->ppu.corrupt = (uint8_t)(0x80u | corruption_seed(&nes->ppu));
-                    else if (was_on == 0u && now_on != 0u && nes->ppu.corrupt != 0u)
-                        corruption_apply(&nes->ppu);
+        /* Pending data-port and $2001 work share one per-dot test. The load
+           runs after the previous fetch and before this dot's address; keeping
+           it ahead of the odd-frame skip gives the skipped dot its idle path. */
+        if (nes->ppu.busy != 0u) {
+            if (nes->ppu.dp_wait != 0u && --nes->ppu.dp_wait == 0u)
+                data_port_load(nes, (uint16_t)(nes->ppu.dot - 1u));
+            /* A pending $2001 transition counts down before this dot's fetch. [HWP.04] */
+            if (nes->ppu.mask_delay != 0u) {
+                nes->ppu.mask_delay--;
+                if (nes->ppu.mask_delay == 0u) {
+                    uint8_t was_on = (uint8_t)(nes->ppu.mask & 0x18u);
+                    nes->ppu.mask = nes->ppu.mask_pending;
+                    /* The delayed change lands before this dot's step, so the seed sees the
+                       counter as the previous dot left it. A pending corruption is applied
+                       once, by the first change back on that lands on an active line (a write
+                       that arrives in vblank applies at line 261 dot 1 instead). */
+                    if (nes->ppu.scanline < 240u || nes->ppu.scanline == 261u) {
+                        uint8_t now_on = (uint8_t)(nes->ppu.mask & 0x18u);
+                        if (was_on != 0u && now_on == 0u)
+                            nes->ppu.corrupt = (uint8_t)(0x80u | corruption_seed(&nes->ppu));
+                        else if (was_on == 0u && now_on != 0u && nes->ppu.corrupt != 0u)
+                            corruption_apply(&nes->ppu);
+                    }
                 }
             }
+            nes->ppu.busy = (uint8_t)((nes->ppu.mask_delay | nes->ppu.dp_wait) != 0u);
         }
         /* NTSC vblank starts at scanline 241 dot 1 and ends at 261 dot 1.
            The flag and PPUCTRL enable derive the active-low /NMI output; the
@@ -1040,6 +1057,36 @@ static void advance_v_after_data_access(struct nesturbator *nes)
     }
 }
 
+/* The buffer load is four dots after a rendering-time read. That delay comes
+   from AccuracyCoin TEST_2007_Stress's state-machine table and COMMON MISTAKES
+   text; NESdev gives no cycle count. */
+static void data_port_load(struct nesturbator *nes, uint16_t last)
+{
+    struct nesturbator__ppu *ppu = &nes->ppu;
+    if (last >= 1u && last <= 340u && rendering_active(nes)) {
+        if ((last & 1u) == 0u) {
+            /* On a read dot, that fetch's bus byte supplies the buffer. */
+            ppu->read_buffer = ppu->fetch_byte;
+        } else {
+            /* On an address dot, preserve the previous pin byte for the next ALE. */
+            ppu->ale_latch = ppu->fetch_byte;
+            set_bus(nes, (uint16_t)((ppu->bus_addr & 0x3f00u) | ppu->ale_latch));
+            /* AccuracyCoin ALE + Read describes this real pattern read; its author
+               notes the circuit explanation is uncertain (TEST_ALERead asm 13600-13633). */
+            ppu->read_buffer = nesturbator__ppu_read(nes, ppu->bus_addr);
+        }
+    } else {
+        /* If rendering stopped first, finish the pending access on the idle bus. */
+        uint16_t addr = ppu->v;
+        set_bus(nes, addr);
+        ppu->read_buffer =
+            nesturbator__ppu_read(nes, addr < 0x3f00u ? addr : (uint16_t)(addr - 0x1000u));
+    }
+    /* The increment belongs to this load. The ROM accepts dots 3 and 4; this
+       model applies it with the selected four-dot load (Assumption A2). */
+    advance_v_after_data_access(nes);
+}
+
 /* Record the M2-rise coincidence that suppresses the upcoming flag set. A
    sample before (241,0) must not clear a flag that rises later in the same
    bus cycle; status_read_finish applies the clear only to a sampled high bit. */
@@ -1111,6 +1158,26 @@ uint8_t nesturbator__ppu_register_read(struct nesturbator *nes, uint16_t reg)
             if ((addr & 3u) == 2u)
                 value = (uint8_t)(value & 0xe3u);
         }
+    } else if (reg == 0x2007u && rendering_active(nes)) {
+        if (nes->ppu.dp_wait != 0u) {
+            data_port_load(nes, nes->ppu.dot);
+            nes->ppu.dp_wait = 0u;
+        }
+        /* v's top bit is fine-Y state, not part of the 14-bit PPU address.
+           [NESdev Wiki, PPU scrolling and PPU rendering] */
+        uint16_t addr = (uint16_t)(nes->ppu.v & 0x3fffu);
+        if (addr >= 0x3f00u) {
+            value = palette_read(&nes->ppu, addr);
+            value = (uint8_t)((value & 0x3fu) | (nesturbator__ppu_io_bus(&nes->ppu) & 0xc0u));
+            if ((nes->ppu.mask & 1u) != 0u)
+                value &= 0xf0u;
+        } else {
+            value = nes->ppu.read_buffer;
+        }
+        /* The register access does not fetch the addressed byte, change the
+           external bus or increment v. Rendering-time writes remain immediate. */
+        nes->ppu.dp_wait = 5u;
+        nes->ppu.busy = 1u;
     } else if (reg == 0x2007u) {
         uint8_t memory_value = nesturbator__ppu_read(nes, nes->ppu.v);
         if (nes->ppu.v < 0x3f00u) {
@@ -1148,6 +1215,9 @@ void nesturbator__ppu_reset(struct nesturbator *nes)
     nes->ppu.mask = 0u;
     nes->ppu.mask_pending = 0u;
     nes->ppu.mask_delay = 0u;
+    /* A soft reset abandons an unfinished rendering-time data-port read. */
+    nes->ppu.dp_wait = 0u;
+    nes->ppu.busy = 0u;
     nes->ppu.corrupt = 0u;
     nes->ppu.address_latch = 0u;
     nes->ppu.t = 0u;
@@ -1186,6 +1256,7 @@ void nesturbator__ppu_register_write(struct nesturbator *nes, uint16_t reg, uint
         if (active_line && ((nes->ppu.mask ^ value) & 0x18u) != 0u) {
             nes->ppu.mask_pending = value;
             nes->ppu.mask_delay = PPU_MASK_EFFECT_DELAY;
+            nes->ppu.busy = 1u;
         } else if (nes->ppu.mask_delay != 0u) {
             nes->ppu.mask_pending = value;
         } else {

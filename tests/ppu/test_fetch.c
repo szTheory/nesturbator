@@ -340,15 +340,20 @@ static void test_2006_adjacency(void)
     ppu_fixture_free(nes);
 }
 
-/* PPU scrolling "$2007 reads and writes": while rendering, an access increments coarse X and Y
-   together and ignores PPUCTRL bit 2. */
+/* PPU scrolling "$2007 reads and writes": while rendering, a read increments coarse X and Y
+   together at its delayed buffer load and ignores PPUCTRL bit 2. The four-dot delay comes from
+   AccuracyCoin TEST_2007_Stress's state-machine table and COMMON MISTAKES text, not NESdev. */
 static void test_2007_while_rendering(void)
 {
     struct nesturbator *nes = start(0u, 0x04u, 0x18u, 10u, 0u);
-    ppu_fixture_step_to(nes, NULL, 10u, 100u);
+    ppu_fixture_step_to(nes, NULL, 10u, 98u);
     nes->ppu.v = 0x2085u;
     (void)nesturbator__ppu_register_read(nes, 0x2007u);
-    CHECK_EQ_HEX(nes->ppu.v, 0x3086u); /* coarse X 5 -> 6, fine Y 2 -> 3 */
+    CHECK_EQ_HEX(nes->ppu.v, 0x2085u); /* the register access no longer increments v at once */
+    ppu_fixture_step_to(nes, NULL, 10u, 102u);
+    CHECK_EQ_HEX(nes->ppu.v, 0x2085u); /* the fetch on D+4 has completed; load is next */
+    ppu_fixture_step(nes, NULL);
+    CHECK_EQ_HEX(nes->ppu.v, 0x3086u); /* load increments coarse X 5 -> 6 and fine Y 2 -> 3 */
     ppu_fixture_free(nes);
 }
 

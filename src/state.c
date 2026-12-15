@@ -468,6 +468,8 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
     dot = nesturbator__sio_u16(io, &p->dot, 340u);
     nesturbator__sio_u8(io, &p->odd_frame, 1u);
     nesturbator__sio_u8(io, &p->reset_flag, 1u);
+    nesturbator__sio_u8(io, &p->dp_wait, 5u);
+    nesturbator__sio_u8(io, &p->fetch_byte, UINT8_MAX);
     /* A skip pixel is pending only before the first visible dots of line 0. */
     nesturbator__sio_check(io, spr_skip == 0u || (scanline == 0u && dot <= 257u));
     /* spr_next is derived from the saved counters and halted bits, not serialized. */
@@ -640,6 +642,7 @@ nesturbator_status nesturbator_load_state(nesturbator *inst, const void *buf, si
     io.r = b + STATE_HEADER_SIZE;
     body_io(&io, inst);
     nesturbator__ppu_rebuild_sprite_next(&inst->ppu);
+    inst->ppu.busy = (uint8_t)((inst->ppu.mask_delay | inst->ppu.dp_wait) != 0u);
     nesturbator__ppu_rebuild_io_stamp(&inst->ppu);
     /* The $2001 effect-delay fields are serialized: a resumed instance reads
        the saved pending mask and countdown instead of rebuilding them from the

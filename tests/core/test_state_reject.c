@@ -481,6 +481,7 @@ static const struct row ROWS[] = {
     ROW(ppu.eval_remaining, 3),
     ROW(ppu.eval_done, 1),
     ROW(ppu.mask_delay, 3),
+    ROW(ppu.dp_wait, 5),
     ROW(ppu.eval_sprite_zero, 1),
     ROW(ppu.spr_zero, 1),
     ROW(ppu.bus_addr, 0x3fff),

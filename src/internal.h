@@ -251,6 +251,11 @@ struct nesturbator__ppu {
        $2000, $2001, $2005 and $2006 are dropped. Load and unload zero the PPU,
        so power-on has no such window (D-17). */
     uint8_t reset_flag;
+    /* $2007 data port: dots left until a rendering-time read loads the buffer
+       and the byte the last fetch read left on the pins. Both bytes are saved. */
+    uint8_t dp_wait, fetch_byte;
+    /* Derived, not saved: nonzero while mask_delay or dp_wait is. */
+    uint8_t busy;
 };
 
 /* The PPU I/O bus holds its last value for 160000 dots, then reads zero. The decay is modelled
