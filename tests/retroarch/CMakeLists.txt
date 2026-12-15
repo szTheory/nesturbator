@@ -135,7 +135,9 @@ if(UNIX AND NOT NESTURBATOR_SHORT_RUNS)
   # This test measures a cleanup matrix against its primary invocation; other
   # concurrent tests can inflate the measured wall-time delta beyond the fixed
   # budget without changing the cleanup behavior under test.
-  set_tests_properties(retroarch.session.controls PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE)
+  # Nightly run 49384470219's Intel session-controls job then passed in 769.62 s, 86% of
+  # that 900 s cap. About twice that measured time gives the current 1560 s cap.
+  set_tests_properties(retroarch.session.controls PROPERTIES TIMEOUT 1560 RUN_SERIAL TRUE)
   # Local ci keeps the full matrix. Hosted builds use ci-build and run this
   # label once per OS in dedicated required jobs, without duplicating it in ASan.
   set_tests_properties(retroarch.session.source_root retroarch.session.controls

@@ -164,6 +164,17 @@ function(check_policy ci_source release_source nightly_source out_errors)
     require_fragment("${ci}" "${fragment}" "ci-required-and-artifacts" missing)
     string(APPEND errors "${missing}")
   endforeach()
+  # The primary lane enables the full AccuracyCoin campaign, then fails unless
+  # it left a checked result. The line after the second step is part of its
+  # contract, so nothing such as continue-on-error can be added to it.
+  set(campaign_enable_step
+    "      - name: Enable full AccuracyCoin campaign on primary lane\n        if: matrix.os == 'linux' && matrix.arch == 'x64'\n        run: cmake --preset \${{ matrix.preset }} -DNESTURBATOR_ACCURACYCOIN_FULL=ON\n")
+  set(campaign_require_step
+    "      - name: Require the full AccuracyCoin result\n        if: matrix.os == 'linux' && matrix.arch == 'x64'\n        run: test -s build/\${{ matrix.preset }}/accuracycoin/full/protected-pass.ok\n      - name: Add the executed test log and cold protected-main authority\n")
+  foreach(step IN ITEMS campaign_enable_step campaign_require_step)
+    require_fragment("${ci}" "${${step}}" "ci-full-campaign" missing)
+    string(APPEND errors "${missing}")
+  endforeach()
   foreach(fragment IN ITEMS
       "  ci:\n    needs: release-please\n    if: needs.release-please.outputs.release_created == 'true'\n    uses: ./.github/workflows/ci.yml"
       "  publish:\n    needs: [release-please, ci]\n    if: needs.release-please.outputs.release_created == 'true'"
@@ -614,6 +625,26 @@ function(run_selftest ci_source release_source nightly_source)
   set(mutated_ci "${ci_source}")
   string(REPLACE "path: build/\${{ matrix.preset }}/packages/*.zip" "path: build/wrong/packages/*.zip" mutated_ci "${mutated_ci}")
   expect_rejected("archive path changed" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-required-and-artifacts")
+
+  set(mutated_ci "${ci_source}")
+  string(REPLACE "-DNESTURBATOR_ACCURACYCOIN_FULL=ON" "-DNESTURBATOR_ACCURACYCOIN_FULL=OFF"
+    mutated_ci "${mutated_ci}")
+  expect_rejected("full campaign disabled" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-full-campaign")
+  set(require_head
+    "      - name: Require the full AccuracyCoin result\n        if: matrix.os == 'linux' && matrix.arch == 'x64'\n")
+  set(require_run
+    "        run: test -s build/\${{ matrix.preset }}/accuracycoin/full/protected-pass.ok\n")
+  set(mutated_ci "${ci_source}")
+  string(REPLACE "${require_head}${require_run}" "" mutated_ci "${mutated_ci}")
+  expect_rejected("campaign result step removed" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-full-campaign")
+  set(mutated_ci "${ci_source}")
+  string(REPLACE "${require_head}"
+    "      - name: Require the full AccuracyCoin result\n        if: matrix.os == 'linux' && matrix.arch == 'arm64'\n"
+    mutated_ci "${mutated_ci}")
+  expect_rejected("campaign result condition narrowed" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-full-campaign")
+  set(mutated_ci "${ci_source}")
+  string(REPLACE "${require_run}" "${require_run}        continue-on-error: true\n" mutated_ci "${mutated_ci}")
+  expect_rejected("campaign result failure ignored" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-full-campaign")
 
   set(mutated_nightly "${nightly_source}")
   string(REPLACE "github.event_name != 'pull_request' ||" "github.event_name != 'push' ||" mutated_nightly "${mutated_nightly}")

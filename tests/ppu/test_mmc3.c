@@ -182,23 +182,6 @@ static void test_bg1000_sprites0000_one_per_line(void)
     ppu_fixture_free(nes);
 }
 
-static void step(struct nesturbator *nes, unsigned *dots)
-{
-    nesturbator__ppu_run_until(nes, nes->ppu.ppu_ticks + 8u);
-    if (++*dots % 3u == 0u)
-        nes->cpu_cycle++;
-}
-
-static void step_to(struct nesturbator *nes, unsigned *dots, uint16_t line, uint16_t dot)
-{
-    for (unsigned guard = 0u; guard < 200000u; guard++) {
-        if (nes->ppu.scanline == line && nes->ppu.dot == dot)
-            return;
-        step(nes, dots);
-    }
-    CHECK(0);
-}
-
 /* With BG at $1000 the sprite fetches (table $0000) hold A12 low from dot 257 to the first tile
    of the next line's prefetch at dot 325 (test_fetch.c: the rise at 325, 68 dots or 22 CPU
    cycles later). That rise is the line's one clock; the rises at 5, 13, ... follow 4-dot lows. */
@@ -208,17 +191,18 @@ static void test_bg1000_clock_at_dot_325(void)
     unsigned dots = 0u;
     nes->ppu.scanline = 5u;
     nes->ppu.dot = 0u;
-    step_to(nes, &dots, 5u, 323u);
+    ppu_fixture_step_to(nes, &dots, 5u, 323u);
     arm_counter(nes);
-    step(nes, &dots); /* dot 324 still low */
+    ppu_fixture_step(nes, &dots); /* dot 324 still low */
     CHECK_EQ_U64(clocks(nes), 0u);
-    step(nes, &dots); /* dot 325: the rise */
+    ppu_fixture_step(nes, &dots); /* dot 325: the rise */
     CHECK_EQ_U64(nes->ppu.dot, 325u);
     CHECK_EQ_U64(clocks(nes), 1u);
-    step_to(nes, &dots, 6u, 323u); /* one more line, one more clock, none before dot 325 */
+    ppu_fixture_step_to(nes, &dots, 6u,
+                        323u); /* one more line, one more clock, none before dot 325 */
     CHECK_EQ_U64(clocks(nes), 1u);
-    step(nes, &dots);
-    step(nes, &dots);
+    ppu_fixture_step(nes, &dots);
+    ppu_fixture_step(nes, &dots);
     CHECK_EQ_U64(clocks(nes), 2u);
     ppu_fixture_free(nes);
 }
@@ -231,9 +215,9 @@ static void test_sprites1000_one_clock_not_eight(void)
     unsigned dots = 0u;
     nes->ppu.scanline = 10u;
     nes->ppu.dot = 0u;
-    step_to(nes, &dots, 10u, 250u);
+    ppu_fixture_step_to(nes, &dots, 10u, 250u);
     arm_counter(nes);
-    step_to(nes, &dots, 11u, 250u);
+    ppu_fixture_step_to(nes, &dots, 11u, 250u);
     CHECK_EQ_U64(clocks(nes), 1u); /* eight sprite fetches, one clock */
     ppu_fixture_free(nes);
 }
@@ -246,9 +230,9 @@ static void test_unfiltered_rises_are_many(void)
     unsigned dots = 0u;
     nes->ppu.scanline = 10u;
     nes->ppu.dot = 0u;
-    step_to(nes, &dots, 10u, 250u);
+    ppu_fixture_step_to(nes, &dots, 10u, 250u);
     mapper_test_install(nes, NESTURBATOR_WATCH_PPU_A12);
-    step_to(nes, &dots, 11u, 250u);
+    ppu_fixture_step_to(nes, &dots, 11u, 250u);
     unsigned rises = 0u;
     for (unsigned i = 0u; i < mapper_test_edge_count; i++)
         rises += mapper_test_edges[i].level;

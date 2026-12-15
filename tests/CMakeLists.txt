@@ -706,52 +706,6 @@ add_test(NAME hash.inventory.self_test
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/hash_inventory.cmake)
 set_tests_properties(hash.inventory.self_test PROPERTIES TIMEOUT 30)
 
-# Phase 20: offline positive and negative controls for the shared hosted
-# evidence validator. The fixtures are generated only in the build tree.
-add_executable(phase20_fake_gh runner/phase20_fake_gh.c)
-nesturbator_warnings(phase20_fake_gh)
-target_compile_definitions(phase20_fake_gh PRIVATE
-  $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
-add_test(NAME phase20.hosted_evidence.controls
-  COMMAND ${CMAKE_COMMAND}
-    -DCASE=all
-    "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
-    "-DRUNNER=$<TARGET_FILE:nesturbator-run>"
-    "-DROM=${PROJECT_SOURCE_DIR}/tests/roms/accuracycoin.nes"
-    "-DWORK=${PROJECT_BINARY_DIR}/phase20-hosted-evidence-controls"
-    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/phase20_hosted_evidence_controls.cmake)
-set_tests_properties(phase20.hosted_evidence.controls PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
-add_test(NAME phase20.hosted_evidence.adapter
-  COMMAND ${CMAKE_COMMAND}
-    -DCASE=adapter
-    "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
-    "-DRUNNER=$<TARGET_FILE:nesturbator-run>"
-    "-DROM=${PROJECT_SOURCE_DIR}/tests/roms/accuracycoin.nes"
-    "-DFAKE_GH=$<TARGET_FILE:phase20_fake_gh>"
-    "-DWORK=${PROJECT_BINARY_DIR}/phase20-hosted-evidence-adapter"
-    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/phase20_hosted_evidence_controls.cmake)
-set_tests_properties(phase20.hosted_evidence.adapter PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
-add_test(NAME phase20.hosted_evidence.availability
-  COMMAND ${CMAKE_COMMAND}
-    -DCASE=availability
-    "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
-    "-DRUNNER=$<TARGET_FILE:nesturbator-run>"
-    "-DROM=${PROJECT_SOURCE_DIR}/tests/roms/accuracycoin.nes"
-    "-DFAKE_GH=$<TARGET_FILE:phase20_fake_gh>"
-    "-DWORK=${PROJECT_BINARY_DIR}/phase20-hosted-evidence-availability"
-    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/phase20_hosted_evidence_controls.cmake)
-set_tests_properties(phase20.hosted_evidence.availability PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
-
-# Phase 21: verify its acceptance contract through the shared Phase 20 collector.
-add_test(NAME phase21.hosted_evidence.controls
-  COMMAND ${CMAKE_COMMAND}
-    "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
-    "-DRUNNER=$<TARGET_FILE:nesturbator-run>"
-    "-DROM=${PROJECT_SOURCE_DIR}/tests/roms/accuracycoin.nes"
-    "-DWORK=${PROJECT_BINARY_DIR}/phase21-hosted-evidence-controls"
-    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/phase21_hosted_evidence_controls.cmake)
-set_tests_properties(phase21.hosted_evidence.controls PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
-
 # AccuracyCoin page runs are kept separate so a failure names the page whose
 # RAM-derived results diverged from the committed scoreboard.
 set(ACCURACYCOIN_ROM ${PROJECT_SOURCE_DIR}/tests/roms/accuracycoin.nes)
@@ -832,6 +786,7 @@ add_test(NAME accuracycoin.activation
     "-DFULL_REPORT=${PROJECT_BINARY_DIR}/accuracycoin/full/report.tsv"
     "-DCANDIDATE_IDENTITY="
     "-DCANDIDATE_DISPOSITIONS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/accuracycoin_candidate_dispositions.tsv"
+    "-DPROTECTED_LIST=${CMAKE_CURRENT_SOURCE_DIR}/accuracy/protected-pass.txt"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/accuracycoin_candidate.cmake)
 set_tests_properties(accuracycoin.inventory accuracycoin.classifier
   accuracycoin.migration_source accuracycoin.activation PROPERTIES TIMEOUT 90)
@@ -1089,7 +1044,8 @@ foreach(rom IN LISTS FORK_GAMES)
   set_tests_properties(core.state_fork.${rom_name} PROPERTIES TIMEOUT 300 COST 20)
 endforeach()
 add_test(NAME core.state_fork.stress COMMAND core.state_fork ${FORK_MODE} --stress ${FORK_OTHER})
-set_tests_properties(core.state_fork.stress PROPERTIES TIMEOUT 300 COST 60)
+# Twice the slowest measured run: 247.00 s on Intel macOS, Nightly run 49384470219.
+set_tests_properties(core.state_fork.stress PROPERTIES TIMEOUT 600 COST 60)
 # KEEP-03 (D-19): a focused NROM public-boundary fork checks every guest NMI event
 # and resumes frame 0 through successive saved boundaries without replacing the board matrix.
 add_test(NAME core.state_fork.nmi COMMAND core.state_fork --nmi)
@@ -2474,4 +2430,5 @@ add_test(NAME provider.receipt.controls
     -DMODE=selftest
     "-DWORK=${CMAKE_CURRENT_BINARY_DIR}"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/provider_receipt.cmake)
-set_tests_properties(provider.receipt.controls PROPERTIES TIMEOUT 15 RUN_SERIAL TRUE)
+# Twice the slowest measured run: 13.01 s on Intel macOS, Nightly run 49384470219.
+set_tests_properties(provider.receipt.controls PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)

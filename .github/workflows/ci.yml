@@ -65,13 +65,13 @@ jobs:
         run: |
           docs_only=false
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            changed=$(git diff --name-only --diff-filter=ACDMRT \
+            changed=$(git diff --name-only --no-renames --diff-filter=ACDMRT \
               "${{ github.event.pull_request.base.sha }}" HEAD)
             if [ -n "$changed" ]; then
               docs_only=true
               while IFS= read -r path; do
                 case "$path" in
-                  .planning/*|docs/*|CHANGELOG.md) ;;
+                  .planning/*|.planning|docs/*|CHANGELOG.md) ;;
                   *) docs_only=false; break ;;
                 esac
               done <<< "$changed"
@@ -167,6 +167,11 @@ jobs:
       - name: Clear native hash output before testing
         run: cmake -E rm -f "build/${{ matrix.preset }}/tests/hashes.txt"
       - run: cmake --workflow --preset ${{ matrix.workflow || matrix.preset }}
+      # accuracycoin.activation writes this marker only after it has compared a
+      # full campaign with tests/accuracy/protected-pass.txt.
+      - name: Require the full AccuracyCoin result
+        if: matrix.os == 'linux' && matrix.arch == 'x64'
+        run: test -s build/${{ matrix.preset }}/accuracycoin/full/protected-pass.ok
       - name: Add the executed test log and cold protected-main authority
         if: always()
         shell: bash

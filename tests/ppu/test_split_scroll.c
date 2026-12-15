@@ -227,16 +227,6 @@ static int find_origin(const uint16_t *row, unsigned *fx, unsigned *fy)
     return 0;
 }
 
-static void step_to(struct nesturbator *nes, uint16_t line, uint16_t dot)
-{
-    for (unsigned guard = 0u; guard < 200000u; guard++) {
-        if (nes->ppu.scanline == line && nes->ppu.dot == dot)
-            return;
-        nesturbator__ppu_run_until(nes, nes->ppu.ppu_ticks + 8u);
-    }
-    CHECK(0);
-}
-
 static void write_stream(struct nesturbator *nes, uint16_t addr, const uint8_t *bytes, unsigned n)
 {
     nesturbator__ppu_register_write(nes, 0x2006u, (uint8_t)(addr >> 8));
@@ -269,10 +259,10 @@ static void run_case(const struct scroll_case *c)
     nesturbator__ppu_register_write(nes, 0x2005u, c->initial_y);
     nesturbator__ppu_register_write(nes, 0x2001u, 0x0au); /* background and its left column */
     for (unsigned i = 0u; i < c->event_count; i++) {
-        step_to(nes, c->events[i].line, c->events[i].dot);
+        ppu_fixture_step_to(nes, NULL, c->events[i].line, c->events[i].dot);
         nesturbator__ppu_register_write(nes, c->events[i].reg, c->events[i].value);
     }
-    step_to(nes, 239u, 256u);
+    ppu_fixture_step_to(nes, NULL, 239u, 256u);
 
     unsigned bad_lines = 0u;
     for (unsigned line = 0u; line < NESTURBATOR_HEIGHT; line++) {
