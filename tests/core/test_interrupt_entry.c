@@ -186,7 +186,7 @@ static struct nesturbator *prepare_natural_nmi_entry(void)
     /* The PPU, rather than a seeded CPU request, raises /NMI at VBlank dot 1. */
     nes->ticks = 0u;
     nes->cpu_cycle = 0u;
-    nes->ppu.ppu_ticks = 0u;
+    nesturbator__ppu_set_ticks(&nes->ppu, 0u);
     nes->ppu.scanline = 241u;
     nes->ppu.dot = 0u;
     nes->ppu.status = 0u;

@@ -522,7 +522,7 @@ static void sprite_zero_eligibility_restored(void)
         st_load(a, board_image, image);
         st_load(b, board_image, image);
         a->ticks = 0u;
-        a->ppu.ppu_ticks = 0u;
+        nesturbator__ppu_set_ticks(&a->ppu, 0u);
         a->ppu.scanline = 0u;
         a->ppu.dot = 1u;
         a->ppu.mask = 0x1eu;

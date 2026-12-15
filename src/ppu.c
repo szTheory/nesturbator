@@ -576,6 +576,11 @@ static uint16_t sprite_units_min_waiting(const struct nesturbator__ppu *ppu)
     return next;
 }
 
+void nesturbator__ppu_rebuild_io_stamp(struct nesturbator__ppu *ppu)
+{
+    nesturbator__ppu_io_set_age(ppu, (uint32_t)ppu->io_bus_stamp);
+}
+
 void nesturbator__ppu_rebuild_sprite_next(struct nesturbator__ppu *ppu)
 {
     ppu->spr_live = (ppu->spr_lo | ppu->spr_hi) != 0u;
@@ -925,13 +930,6 @@ void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
 {
     while (nes->ppu.ppu_ticks + 8u <= ticks) {
         nes->ppu.ppu_ticks += 8u;
-        /* Model the analog PPU I/O bus decay at the conservative 30 ms end
-           of the measured 3-30 ms range. This avoids platform time sources. [HWP.04] */
-        if (nes->ppu.io_bus_age < 160000u) {
-            nes->ppu.io_bus_age++;
-            if (nes->ppu.io_bus_age == 160000u)
-                nes->ppu.io_bus = 0u;
-        }
         nes->ppu.dot++;
         /* A pending $2001 rendering transition counts down one dot at a time
            and lands on the masked field before this dot's evaluation and
@@ -1053,13 +1051,12 @@ void nesturbator__ppu_status_read_begin(struct nesturbator *nes, uint8_t suppres
 
 uint8_t nesturbator__ppu_status_read_finish(struct nesturbator *nes, uint8_t early_vblank)
 {
-    uint8_t value =
-        (uint8_t)((early_vblank & 0x80u) | (nes->ppu.status & 0x60u) | (nes->ppu.io_bus & 0x1fu));
+    uint8_t value = (uint8_t)((early_vblank & 0x80u) | (nes->ppu.status & 0x60u) |
+                              (nesturbator__ppu_io_bus(&nes->ppu) & 0x1fu));
     if ((early_vblank & 0x80u) != 0u)
         nes->ppu.status &= 0x7fu;
     nes->ppu.address_latch = 0u;
-    nes->ppu.io_bus = value;
-    nes->ppu.io_bus_age = 0u;
+    nesturbator__ppu_io_set(&nes->ppu, value);
     return value;
 }
 
@@ -1075,7 +1072,7 @@ uint8_t nesturbator__ppu_register_read(struct nesturbator *nes, uint16_t reg)
     if (reg == 0x2002u)
         return nesturbator__ppu_status_read(nes, (uint8_t)(nes->ppu.status & 0x80u));
 
-    uint8_t value = nes->ppu.io_bus;
+    uint8_t value = nesturbator__ppu_io_bus(&nes->ppu);
     if (reg == 0x2004u) {
         /* While rendering, $2004 shows what the chip is doing with sprite memory on this dot,
            derived here from the evaluation state: $FF on dots 1-64 (the clear), the OAM data bus
@@ -1125,14 +1122,13 @@ uint8_t nesturbator__ppu_register_read(struct nesturbator *nes, uint16_t reg)
                still fills the read buffer from its $2Fxx nametable mirror. [CF.01] */
             nes->ppu.read_buffer = nesturbator__ppu_read(nes, (uint16_t)(nes->ppu.v - 0x1000u));
             value = nesturbator__ppu_read(nes, nes->ppu.v);
-            value = (uint8_t)((value & 0x3fu) | (nes->ppu.io_bus & 0xc0u));
+            value = (uint8_t)((value & 0x3fu) | (nesturbator__ppu_io_bus(&nes->ppu) & 0xc0u));
             if ((nes->ppu.mask & 1u) != 0u)
                 value &= 0xf0u;
         }
         advance_v_after_data_access(nes);
     }
-    nes->ppu.io_bus = value;
-    nes->ppu.io_bus_age = 0u;
+    nesturbator__ppu_io_set(&nes->ppu, value);
     return value;
 }
 
@@ -1168,8 +1164,7 @@ void nesturbator__ppu_reset(struct nesturbator *nes)
 void nesturbator__ppu_register_write(struct nesturbator *nes, uint16_t reg, uint8_t value)
 {
     /* PPU I/O retains its last register write independently of CPU bus traffic. [HWP.04] */
-    nes->ppu.io_bus = value;
-    nes->ppu.io_bus_age = 0u;
+    nesturbator__ppu_io_set(&nes->ppu, value);
     /* After a reset these four registers ignore writes, without touching the w latch. [NESdev
        Wiki, PPU registers and PPU power up state] */
     if (nes->ppu.reset_flag != 0u &&

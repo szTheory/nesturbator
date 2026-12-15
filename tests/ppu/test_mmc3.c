@@ -67,7 +67,7 @@ static void test_irq_capture_before_tied_a12(uint16_t start_dot, uint8_t expecte
     struct nesturbator *loaded = start(0x08u, 0x18u);
     nes->ticks = 240u;
     nes->cpu_cycle = 10u;
-    nes->ppu.ppu_ticks = 240u;
+    nesturbator__ppu_set_ticks(&nes->ppu, 240u);
     nes->ppu.scanline = 261u;
     nes->ppu.dot = start_dot;
     nes->cpu.pc = 0u;

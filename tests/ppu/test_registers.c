@@ -157,15 +157,14 @@ static void test_register_open_bus_and_ppudata_buffer(void)
     CHECK_EQ_U64(nes.ppu.read_buffer, 0x35u);
 
     nes.ppu.mask = 1u;
-    nes.ppu.io_bus = 0xc0u;
+    nesturbator__ppu_io_set(&nes.ppu, 0xc0u);
     nes.ppu.palette[0x0cu] = 0x1au;
     nes.ppu.v = 0x3f1cu;
     CHECK_EQ_U64(nesturbator__ppu_register_read(&nes, 0x2007u), 0xd0u);
 
-    nes.ppu.io_bus = 0xffu;
-    nes.ppu.io_bus_age = 0u;
-    nesturbator__ppu_run_until(&nes, 160000u * 8u);
-    CHECK_EQ_U64(nes.ppu.io_bus, 0u);
+    nesturbator__ppu_io_set(&nes.ppu, 0xffu);
+    nesturbator__ppu_run_until(&nes, nes.ppu.ppu_ticks + 160000u * 8u);
+    CHECK_EQ_U64(nesturbator__ppu_io_bus(&nes.ppu), 0u);
 }
 
 static void test_ppumask_render_enable_effect_delay(void)

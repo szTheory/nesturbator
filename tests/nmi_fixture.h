@@ -152,8 +152,7 @@ static inline void nmi_fixture_at(struct nesturbator *nes, uint16_t scanline, ui
     nes->ppu.dot = dot;
     nes->ppu.status = status;
     nes->ppu.control = control;
-    nes->ppu.io_bus = io_bus;
-    nes->ppu.io_bus_age = 0u;
+    nesturbator__ppu_io_set(&nes->ppu, io_bus);
     nes->ppu.vblank_suppress = 0u;
     nes->ppu.address_latch = 0u;
     nes->ppu.reset_flag = 0u;

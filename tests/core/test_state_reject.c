@@ -290,6 +290,10 @@ static void case_two_faults(struct rom *r)
 
 /* ---- Locating fields ---- */
 
+/* The io_bus age has no member: the core keeps a stamp, and locate() finds the saved age through
+   the set-age helper when it is given this marker as the member offset. */
+#define IO_AGE_MEMBER ((size_t) - 1)
+
 /* The state offset of the width bytes at member_off in the instance: save, change the field,
    save again, and find the first byte that differs. Returns 0 when the field is not in the
    state. */
@@ -300,8 +304,46 @@ static size_t locate(struct rom *r, size_t member_off, size_t width)
     uint8_t *field = (uint8_t *)r->inst + member_off;
     uint8_t save[8];
     size_t found = 0u;
+    if (member_off == IO_AGE_MEMBER) {
+        /* The saved age is derived from a stamp, so it is changed through the helper: 0 and then 7,
+           both inside the bound, and put back afterwards. */
+        struct nesturbator__ppu *ppu = &((struct nesturbator *)r->inst)->ppu;
+        uint32_t old = nesturbator__ppu_io_age(ppu);
+        nesturbator__ppu_io_set_age(ppu, 0u);
+        CHECK_EQ_U64(nesturbator_save_state(r->inst, a, r->state_size), NESTURBATOR_OK);
+        nesturbator__ppu_io_set_age(ppu, 7u);
+        CHECK_EQ_U64(nesturbator_save_state(r->inst, c, r->state_size), NESTURBATOR_OK);
+        nesturbator__ppu_io_set_age(ppu, old);
+        for (size_t i = HEADER; i < r->state_size; ++i) {
+            if (a[i] != c[i]) {
+                found = i;
+                break;
+            }
+        }
+        free(a);
+        free(c);
+        return found;
+    }
     /* The baseline is the instance as it is now: earlier cases may have run a frame on it. */
     CHECK_EQ_U64(nesturbator_save_state(r->inst, a, r->state_size), NESTURBATOR_OK);
+    if (member_off == offsetof(struct nesturbator, ppu.ppu_ticks)) {
+        /* The saved age is the distance from ppu_ticks to the bus stamp, so the clock is moved
+           through the helper, which keeps the age: only the saved clock changes. */
+        struct nesturbator__ppu *ppu = &((struct nesturbator *)r->inst)->ppu;
+        uint64_t old = ppu->ppu_ticks;
+        nesturbator__ppu_set_ticks(ppu, ~old);
+        CHECK_EQ_U64(nesturbator_save_state(r->inst, c, r->state_size), NESTURBATOR_OK);
+        nesturbator__ppu_set_ticks(ppu, old);
+        for (size_t i = HEADER; i < r->state_size; ++i) {
+            if (a[i] != c[i]) {
+                found = i;
+                break;
+            }
+        }
+        free(a);
+        free(c);
+        return found;
+    }
     memcpy(save, field, width);
     for (size_t i = 0u; i < width; ++i)
         field[i] ^= 0xffu;
@@ -428,7 +470,7 @@ static const struct row ROWS[] = {
      INT64_C(1) << 52, 0, 1, NESTURBATOR_OK},
     ROW(ppu.address_latch, 1),
     ROW(ppu.fine_x, 7),
-    ROW(ppu.io_bus_age, 160000),
+    {"ppu.io_bus_age", IO_AGE_MEMBER, 4u, 1u, 160000, 0, 0, NESTURBATOR_OK},
     ROW(ppu.vblank_suppress, 1),
     ROW(ppu.v, 0x7fff),
     ROW(ppu.t, 0x7fff),
@@ -851,6 +893,58 @@ static void case_field_sweep(struct rom *r, const struct nesturbator__state_boun
     free(b);
 }
 
+/* The saved offset of the I/O bus byte, found with the age at zero so the byte is not decayed. */
+static size_t io_bus_off(struct rom *r)
+{
+    struct nesturbator__ppu *ppu = &((struct nesturbator *)r->inst)->ppu;
+    uint32_t old = nesturbator__ppu_io_age(ppu);
+    size_t off;
+    nesturbator__ppu_io_set_age(ppu, 0u);
+    off = locate(r, offsetof(struct nesturbator, ppu.io_bus), 1u);
+    nesturbator__ppu_io_set_age(ppu, old);
+    CHECK(off != 0u);
+    return off;
+}
+
+/* The I/O bus age at its limit means the byte has decayed and is saved as zero, so a state with
+   that age and a byte that is not zero could not save back to itself: it is invalid. A decayed
+   state, and one a dot short of the limit with a byte, load and save back to the same bytes. */
+static void case_io_age(struct rom *r)
+{
+    uint8_t *b = copy_state(r);
+    uint8_t *again = (uint8_t *)malloc(r->state_size);
+    size_t age = locate(r, IO_AGE_MEMBER, 4u);
+    size_t bus = io_bus_off(r);
+    struct guard g;
+    CHECK(b != NULL && again != NULL && age != 0u && bus != 0u);
+    if (b == NULL || again == NULL || age == 0u || bus == 0u) {
+        free(b);
+        free(again);
+        return;
+    }
+    put_raw(b + age, 160000u, 4u);
+    b[bus] = 0x5au;
+    st_recrc(b, r->state_size);
+    guard_open(&g, r->inst);
+    refuse(&g, b, r->state_size, NESTURBATOR_ERR_STATE_INVALID,
+           "io_bus age at limit, byte not zero", r->path);
+    guard_close(&g);
+    b[bus] = 0u;
+    st_recrc(b, r->state_size);
+    CHECK_EQ_U64(nesturbator_load_state(r->inst, b, r->state_size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_save_state(r->inst, again, r->state_size), NESTURBATOR_OK);
+    CHECK(memcmp(again, b, r->state_size) == 0);
+    put_raw(b + age, 159999u, 4u);
+    b[bus] = 0x5au;
+    st_recrc(b, r->state_size);
+    CHECK_EQ_U64(nesturbator_load_state(r->inst, b, r->state_size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_save_state(r->inst, again, r->state_size), NESTURBATOR_OK);
+    CHECK(memcmp(again, b, r->state_size) == 0);
+    printf("row io_bus age at limit with a byte load=%d\n", (int)NESTURBATOR_ERR_STATE_INVALID);
+    free(again);
+    free(b);
+}
+
 /* Every recorded field is either a named row or a special: no field escapes the at-bound table. */
 static void case_coverage(struct rom *r, const struct nesturbator__state_bound *bd, size_t nb)
 {
@@ -955,7 +1049,14 @@ static void case_at_bound(struct rom *r, int which, const struct nesturbator__st
                    clear; the cross-field refusal itself is checked in case_unit_fields. */
                 int line_row =
                     strcmp(w->name, "ppu.scanline") == 0 || strcmp(w->name, "ppu.dot") == 0;
+                /* An age at the limit means the byte has decayed, so the saved byte must be zero:
+                   the cross-field refusal itself is checked in case_io_age. */
+                int age_row = strcmp(w->name, "ppu.io_bus_age") == 0;
+                size_t bus = age_row ? io_bus_off(r) : 0u;
+                uint8_t bus_old = bus != 0u ? b[bus] : 0u;
                 size_t skip = line_row ? special_off(r, "ppu.spr_skip") : 0u;
+                if (bus != 0u)
+                    b[bus] = 0u;
                 uint8_t skip_old = skip != 0u ? b[skip] : 0u;
                 if (skip != 0u)
                     b[skip] = 0u;
@@ -966,6 +1067,8 @@ static void case_at_bound(struct rom *r, int which, const struct nesturbator__st
                 memcpy(b + off, old, w->width);
                 if (skip != 0u)
                     b[skip] = skip_old;
+                if (bus != 0u)
+                    b[bus] = bus_old;
             }
         }
     }
@@ -1274,6 +1377,7 @@ int main(int argc, char **argv)
                 case_oam2(&roms[i]);
                 case_unit_fields(&roms[i]);
                 case_ppu_gap(&roms[i]);
+                case_io_age(&roms[i]);
             }
         }
     }

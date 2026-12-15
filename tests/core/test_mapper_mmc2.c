@@ -716,7 +716,7 @@ static void test_renderer_reads_old_then_new_chr_bank(void)
     nes->ppu.reset_flag = 0u;
     nes->ppu.scanline = 0u;
     nes->ppu.dot = 0u;
-    nes->ppu.ppu_ticks = 0u;
+    nesturbator__ppu_set_ticks(&nes->ppu, 0u);
     nes->ppu.v = 0u;
     nes->ppu.video_output = video;
     nes->ppu.video_pitch = NESTURBATOR_WIDTH;
