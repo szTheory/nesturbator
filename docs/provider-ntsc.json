@@ -8,8 +8,8 @@
   },
   "compatibility": {
     "abi": 1,
-    "behaviour_revision": 21,
-    "state_format": 9
+    "behaviour_revision": 22,
+    "state_format": 10
   },
   "region": {
     "route": "ntsc-only-base-api",
@@ -79,7 +79,7 @@
   "scenario": {
     "game": "DABG",
     "guide": "docs/nrom-gameplay.md",
-    "guide_sha256": "426c546f20ee06f852a3ee06b20f73f3c8364640244db6b7a1f8c32f66759530",
+    "guide_sha256": "3df893a25335da8d7d481014785f508bb5a68e9bf286c3eefda269d48706e4ef",
     "rom": "tests/roms/dabg.nes",
     "rom_sha256": "eca79b9d0b546e96c1bc73099e239539fb9c7773ff10a431bb3a9cd6763208ca",
     "positive_frames": 110,

@@ -452,6 +452,9 @@ static int expected_edge_empty_slots_high(unsigned n)
 static void check_empty_slots(uint8_t control, int a12_high, uint16_t lo, uint16_t hi)
 {
     struct nesturbator *nes = start(0u, control, 0x18u, 5u, 256u);
+    /* Plan 41-03: the fetch takes the tile byte from secondary OAM whatever the slot holds, so an
+       all-zero secondary OAM (as a fresh fixture has) reads as tile 0. A cleared one holds $FF. */
+    memset(nes->ppu.secondary_oam, 0xff, sizeof nes->ppu.secondary_oam);
     watch_a12(nes);
     for (unsigned n = 257u; n <= 321u; n++) {
         unsigned before = mapper_test_edge_count;

@@ -8,6 +8,7 @@
 static struct nesturbator nes;
 static uint8_t chr[8192];
 static uint16_t pixels[NESTURBATOR_WIDTH * NESTURBATOR_HEIGHT];
+#define LINE1 NESTURBATOR_WIDTH /* index of pixel 0 on line 1, where a Y = 0 sprite is drawn */
 
 static void setup(void)
 {
@@ -15,7 +16,10 @@ static void setup(void)
     memset(nes.ppu.oam, 0xff, sizeof nes.ppu.oam);
     memset(chr, 0, sizeof chr);
     memset(pixels, 0, sizeof pixels);
-    nes.ppu.scanline = 261u;
+    /* Plan 41-03: the pre-render line no longer evaluates, so a sprite cannot be drawn on line 0
+       from primary OAM and the fixture starts on line 0 instead. Sprite 0 has Y = 0 and is
+       drawn on line 1, the same number of dots after the start as the old line-0 pixels. */
+    nes.ppu.scanline = 0u;
     /* The PPU reads pattern data through the board's page map. */
     for (unsigned i = 0u; i < 8u; ++i)
         nes.map.chr_r[i] = chr + i * 1024u;
@@ -24,11 +28,12 @@ static void setup(void)
     nes.ppu.video_pitch = NESTURBATOR_WIDTH;
     nes.ppu.palette[0] = 0x0fu;
     nes.ppu.palette[0x11] = 0x2au;
-    nes.ppu.oam[0] = 0xffu;
+    nes.ppu.oam[0] = 0u;
     nes.ppu.oam[1] = 1u;
     nes.ppu.oam[2] = 0u;
     nes.ppu.oam[3] = 0u;
     chr[0] = 0x80u;  /* background tile 0, row 0, column 0 */
+    chr[1] = 0x80u;  /* row 1, column 0: line 1 shows fine Y 1 of the tile */
     chr[16] = 0x80u; /* sprite tile 1, row 0, column 0 */
 }
 
@@ -36,39 +41,39 @@ static void test_sprite_pixel_is_composed_and_hits_background(void)
 {
     setup();
     nesturbator__ppu_run_until(&nes, 341u * 8u + 64u);
-    CHECK_EQ_U64(pixels[0], 0x2au);
+    CHECK_EQ_U64(pixels[LINE1], 0x2au);
     CHECK_EQ_U64(nes.ppu.status & 0x40u, 0x40u);
 }
 
-static void test_prerender_wraps_sprite_rows_into_visible_scanline_zero(void)
+/* Plan 41-03 replaces the old test that a Y = $FF sprite wraps into row 0 of line 0. The
+   pre-render line evaluates nothing, so a hidden Y = $FF sprite in primary OAM is never drawn on
+   line 0, whatever the frame parity, and nothing is drawn on line 0 from primary OAM at all.
+   [NESdev Wiki, PPU sprite evaluation: "Sprite evaluation does not happen on the pre-render
+   scanline"; NESdev forum t=26291] A stale in-range secondary-OAM sprite does draw there; that
+   is checked in test_scanline0.c. */
+static void test_hidden_sprite_is_not_drawn_on_line_zero(void)
 {
     for (uint8_t odd = 0u; odd < 2u; odd++) {
         setup();
         chr[0] = 0u;
         nes.ppu.scanline = 261u;
         nes.ppu.odd_frame = odd;
+        memset(nes.ppu.secondary_oam, 0xff, sizeof nes.ppu.secondary_oam);
         nes.ppu.oam[0] = 0xffu;
         nes.ppu.oam[3] = 16u;
-
-        uint64_t first_row_dots = odd != 0u ? 340u + 18u : 341u + 18u;
-        nesturbator__ppu_run_until(&nes, first_row_dots * 8u);
-        CHECK_EQ_U64(pixels[16], 0x2au);
-        CHECK_EQ_U64(pixels[17], 0x0fu);
-
-        uint64_t second_row_dots = first_row_dots + 341u;
-        nesturbator__ppu_run_until(&nes, second_row_dots * 8u);
-        CHECK_EQ_U64(pixels[NESTURBATOR_WIDTH + 16u], 0x0fu);
-
+        nesturbator__ppu_run_until(&nes, (341u + 341u) * 8u);
+        for (uint32_t x = 0u; x < NESTURBATOR_WIDTH; x++)
+            CHECK_EQ_U64(pixels[x], 0x0fu);
+        /* The sprite with Y = 0 is drawn on line 1 as always. */
         setup();
         chr[0] = 0u;
         nes.ppu.scanline = 261u;
         nes.ppu.odd_frame = odd;
+        memset(nes.ppu.secondary_oam, 0xff, sizeof nes.ppu.secondary_oam);
         nes.ppu.oam[0] = 0u;
         nes.ppu.oam[3] = 16u;
-        nesturbator__ppu_run_until(&nes, first_row_dots * 8u);
-        CHECK_EQ_U64(pixels[16], 0x0fu);
-        nesturbator__ppu_run_until(&nes, second_row_dots * 8u);
-        CHECK_EQ_U64(pixels[NESTURBATOR_WIDTH + 16u], 0x2au);
+        nesturbator__ppu_run_until(&nes, (odd != 0u ? 340u + 341u + 18u : 341u + 341u + 18u) * 8u);
+        CHECK_EQ_U64(pixels[LINE1 + 16u], 0x2au);
     }
 }
 
@@ -169,9 +174,11 @@ static void test_diagonal_overflow_clears_on_prerender(void)
     CHECK_EQ_U64(nes.ppu.status & 0x20u, 0u);
     nesturbator__ppu_run_until(&nes, (341u * 262u) * 8u);
     CHECK_EQ_U64(nes.ppu.status & 0x20u, 0u);
-    CHECK_EQ_U64(nes.ppu.eval_count, 8u);
     nesturbator__ppu_run_until(&nes, (341u * 262u + 133u) * 8u);
     CHECK_EQ_U64(nes.ppu.status & 0x20u, 0x20u);
+    /* Plan 41-03: the pre-render line does not evaluate, so the sprite count is read after the
+       evaluation of line 0, not after line 261. */
+    CHECK_EQ_U64(nes.ppu.eval_count, 8u);
 }
 
 static void test_left_clipping_and_x255_hit_boundary(void)
@@ -179,17 +186,17 @@ static void test_left_clipping_and_x255_hit_boundary(void)
     setup();
     nes.ppu.mask &= 0xfbu;
     nesturbator__ppu_run_until(&nes, 341u * 8u + 8u);
-    CHECK_EQ_U64(pixels[0], 0u);
+    CHECK_EQ_U64(pixels[LINE1], 0u);
 
     setup();
     nes.ppu.oam[3] = 8u;
     nesturbator__ppu_run_until(&nes, (341u + 9u) * 8u);
-    CHECK_EQ_U64(pixels[8], 0x2au);
+    CHECK_EQ_U64(pixels[LINE1 + 8], 0x2au);
 
     setup();
     nes.ppu.oam[3] = 255u;
     nesturbator__ppu_run_until(&nes, 341u * 8u + 256u * 8u);
-    CHECK_EQ_U64(pixels[255], 0x2au);
+    CHECK_EQ_U64(pixels[LINE1 + 255], 0x2au);
     CHECK_EQ_U64(nes.ppu.status & 0x40u, 0u);
 }
 
@@ -197,7 +204,7 @@ static void test_sprite_is_limited_to_its_eight_pixel_row(void)
 {
     setup();
     nesturbator__ppu_run_until(&nes, 2u * 341u * 8u + 8u);
-    CHECK_EQ_U64(pixels[NESTURBATOR_WIDTH], 0x0fu);
+    CHECK_EQ_U64(pixels[2u * LINE1], 0x0fu);
 }
 
 static void test_priority_and_horizontal_flip_select_expected_pixels(void)
@@ -206,15 +213,16 @@ static void test_priority_and_horizontal_flip_select_expected_pixels(void)
     nes.ppu.palette[1] = 0x21u;
     nes.ppu.oam[2] = 0x20u; /* behind opaque background */
     nesturbator__ppu_run_until(&nes, 341u * 8u + 8u);
-    CHECK_EQ_U64(pixels[0], 0x21u);
+    CHECK_EQ_U64(pixels[LINE1], 0x21u);
 
     setup();
     nes.ppu.oam[2] = 0x40u;
     nesturbator__ppu_run_until(&nes, 341u * 8u + 64u);
     CHECK_EQ_U64(nes.ppu.sprite_attr[0], 0x40u);
-    CHECK_EQ_U64(nes.ppu.sprite_lo[0], 0x01u);
-    CHECK_EQ_U64(pixels[0], 0u);
-    CHECK_EQ_U64(pixels[7], 0x2au);
+    /* The flipped pattern bit sits at lane 0 bit 7 only after seven shifts; at dot 8 it has. */
+    CHECK_EQ_U64(nes.ppu.spr_lo & 0xffu, 0x80u);
+    CHECK_EQ_U64(pixels[LINE1], 0u);
+    CHECK_EQ_U64(pixels[LINE1 + 7], 0x2au);
 }
 
 static void test_8x16_selects_pattern_table_and_vertical_flip(void)
@@ -225,7 +233,7 @@ static void test_8x16_selects_pattern_table_and_vertical_flip(void)
     nes.ppu.oam[2] = 0x80u; /* row 0 selects source row 15 */
     chr[0x1000u + 32u + 16u + 7u] = 0x80u;
     nesturbator__ppu_run_until(&nes, 341u * 8u + 8u);
-    CHECK_EQ_U64(pixels[0], 0x2au);
+    CHECK_EQ_U64(pixels[LINE1], 0x2au);
 }
 
 static void test_oam_dma_copies_page_and_wraps_destination(void)
@@ -364,7 +372,7 @@ static void test_vblank_oamaddr_write_reset_before_line_0(void)
     nesturbator__ppu_run_until(&nes, (341u * 17u + 257u) * 8u); /* line 0, past dot 256 */
     CHECK_EQ_U64(nes.ppu.scanline, 0u);
     CHECK_EQ_U64(nes.ppu.eval_count, 1u);
-    CHECK_EQ_U64(nes.ppu.eval_sprite_zero[0], 1u);
+    CHECK_EQ_U64(nes.ppu.eval_sprite_zero, 1u);
     CHECK_EQ_U64(nes.ppu.secondary_oam[0], 0u);
 }
 
@@ -405,9 +413,9 @@ static void test_misaligned_oamaddr_81_copies_bytes_in_order(void)
     nes.ppu.oam[0x83] = 0u;  /* attribute */
     nes.ppu.oam[0x84] = 16u; /* X */
     nesturbator__ppu_run_until(&nes, 321u * 8u);
-    CHECK_EQ_U64(nes.ppu.sprite_lo[0], 0x80u);
+    CHECK_EQ_U64(nes.ppu.spr_lo & 0xffu, 0x80u); /* lane 0 low plane */
     CHECK_EQ_U64(nes.ppu.sprite_attr[0], 0u);
-    CHECK_EQ_U64(nes.ppu.sprite_x[0], 16u);
+    CHECK_EQ_U64(nes.ppu.spr_cnt & 0xffu, 16u); /* lane 0 X */
 }
 
 /* Reproducer. (derived: NESdev PPU sprite evaluation, the primary address wraps.) OAMADDR $FD
@@ -425,10 +433,10 @@ static void test_oamaddr_fd_ends_at_end_of_oam(void)
     nes.ppu.oam[0xff] = 0u; /* attribute */
     nesturbator__ppu_run_until(&nes, 321u * 8u);
     CHECK_EQ_U64(nes.ppu.eval_count, 1u);
-    CHECK_EQ_U64(nes.ppu.sprite_lo[0], 0x80u);
+    CHECK_EQ_U64(nes.ppu.spr_lo & 0xffu, 0x80u); /* lane 0 low plane */
     CHECK_EQ_U64(nes.ppu.sprite_attr[0], 0u);
     CHECK_EQ_U64(nes.ppu.secondary_oam[3], 0x37u);
-    CHECK_EQ_U64(nes.ppu.sprite_x[0], 0x37u);
+    CHECK_EQ_U64(nes.ppu.spr_cnt & 0xffu, 0x37u); /* lane 0 X */
 }
 
 /* Reproducer. (derived: NESdev PPU OAM, a sprite is in range only from its Y; AccuracyCoin
@@ -482,7 +490,7 @@ static void test_hit_on_dot_x254_not_x255(void)
     make_background_opaque();
     nes.ppu.oam[3] = 255u;
     nesturbator__ppu_run_until(&nes, 341u * 8u + 256u * 8u); /* pixel 255 drawn */
-    CHECK_EQ_U64(pixels[255], 0x2au);
+    CHECK_EQ_U64(pixels[LINE1 + 255], 0x2au);
     CHECK_EQ_U64(nes.ppu.status & 0x40u, 0u);
 }
 
@@ -695,7 +703,7 @@ static void test_oam_eval_model_full_oam2_offset_3_no_carry(void)
 
 int main(void)
 {
-    test_prerender_wraps_sprite_rows_into_visible_scanline_zero();
+    test_hidden_sprite_is_not_drawn_on_line_zero();
     test_sprite_pixel_is_composed_and_hits_background();
     test_ninth_in_range_sprite_sets_overflow();
     test_diagonal_overflow_compares_non_y_bytes();

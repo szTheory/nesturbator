@@ -5,8 +5,9 @@
    the first found sprite, a copy, the address walk, a fetch slot, the
    dots-321-340 $2004 read window, a frozen overflow latch and a pending $2001
    rendering-enable transition, the walk past the 64th entry and the
-   secondary-OAM clear. A field-omission control zeroes
-   the new delay field in one loaded copy and shows the continuation diverges. */
+   secondary-OAM clear, and a pending and an applied OAM corruption. Field-omission controls zero
+   the delay field, and the pending corruption byte, in one loaded copy and show the continuation
+   diverges. */
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,12 +27,33 @@ struct cutpoint {
 };
 
 static const struct cutpoint CUTPOINTS[] = {
-    {"first found", 100u, 66u, 0, 0},     {"copy", 100u, 70u, 0, 0},
-    {"miss/full walk", 100u, 130u, 0, 0}, {"fetch 258", 100u, 258u, 0, 0},
-    {"fetch 262", 100u, 262u, 0, 0},      {"read window", 100u, 324u, 0, 1},
-    {"frozen latch", 100u, 140u, 1, 0},   {"pending $2001", 100u, 200u, 0, 0},
-    {"done state", 100u, 230u, 0, 0},     {"mid clear", 100u, 32u, 0, 0},
+    {"first found", 100u, 66u, 0, 0},
+    {"copy", 100u, 70u, 0, 0},
+    {"miss/full walk", 100u, 130u, 0, 0},
+    {"fetch 258", 100u, 258u, 0, 0},
+    {"fetch 262", 100u, 262u, 0, 0},
+    {"read window", 100u, 324u, 0, 1},
+    {"frozen latch", 100u, 140u, 1, 0},
+    {"pending $2001", 100u, 200u, 0, 0},
+    {"done state", 100u, 230u, 0, 0},
+    {"mid clear", 100u, 32u, 0, 0},
     {"fetch $2004", 100u, 270u, 0, 1},
+    /* Sprite output units in flight. Eight sprites sit at X 0-7, so at line 101 dot 5 the first
+       units are drawing and part shifted, with the other lanes waiting; at line 100 dot 300
+       every unit is loaded and drawing with its counter holding X; at dot 340 all are waiting. */
+    {"units line 101 dot 5", 101u, 5u, 1, 0},
+    {"units line 101 dot 12", 101u, 12u, 1, 0},
+    {"units loaded, drawing", 100u, 300u, 1, 0},
+    {"units waiting", 100u, 340u, 1, 0},
+    /* OAM corruption. Rendering goes off with a write after dot 7 (landing on dot 10, seed 5,
+       pending byte $85) and the state is taken on dot 20 with rendering off; rendering comes back
+       after the load. The second state is taken after the copy was applied. */
+    {"corrupt pending", 100u, 20u, 0, 0},
+    {"corrupt applied", 100u, 30u, 0, 0},
+    /* The pre-render fetch loaded a stale slot (Y 5, X $40) into a waiting unit and $2001 = 0
+       landed on dot 327, before the dot-339 restart. The state is taken on line 0 dot 10 with
+       rendering off; the unit must still start at X = $40 in both copies. */
+    {"line 0 after 261 disable", 0u, 10u, 0, 0},
 };
 
 /* Two sprites are in range and the rest miss, so the primary address walk runs
@@ -106,6 +128,23 @@ static void run_cutpoint(const struct cutpoint *cut)
     /* CHR ROM is cartridge identity, not saved state: give the twin the same
        pattern data the reference renders with. */
     memcpy(b->cart.chr, a->cart.chr, 8192u);
+    if (strncmp(cut->name, "corrupt", 7u) == 0) {
+        run_to(a, 100u, 7u);
+        nesturbator__ppu_register_write(a, 0x2001u, 0x00u);
+        if (strcmp(cut->name, "corrupt applied") == 0) {
+            run_to(a, 100u, 20u);
+            nesturbator__ppu_register_write(a, 0x2001u, 0x1eu); /* lands on dot 23 */
+        }
+    }
+    if (strcmp(cut->name, "line 0 after 261 disable") == 0) {
+        run_to(a, 261u, 70u);
+        a->ppu.secondary_oam[0] = 5u;
+        a->ppu.secondary_oam[1] = 1u;
+        a->ppu.secondary_oam[2] = 0u;
+        a->ppu.secondary_oam[3] = 0x40u;
+        run_to(a, 261u, 324u);
+        nesturbator__ppu_register_write(a, 0x2001u, 0x00u); /* lands on dot 327 */
+    }
     run_to(a, cut->scanline, cut->dot);
 
     /* The cutpoint's in-flight values are the ones the state must carry. */
@@ -121,6 +160,24 @@ static void run_cutpoint(const struct cutpoint *cut)
     } else if (strcmp(cut->name, "mid clear") == 0) {
         CHECK_EQ_U64(a->ppu.eval_count, 0u);
         CHECK_EQ_U64(a->ppu.oam2_addr, 16u);
+    } else if (strcmp(cut->name, "units line 101 dot 5") == 0) {
+        /* Lanes 0-3 (X 0-3) have started, the rest wait: some drawing, some waiting. */
+        CHECK(a->ppu.spr_halted != 0u && a->ppu.spr_halted != 0x8080808080808080ull);
+    } else if (strcmp(cut->name, "units loaded, drawing") == 0) {
+        CHECK_EQ_U64(a->ppu.spr_halted, 0x8080808080808080ull);
+    } else if (strcmp(cut->name, "units waiting") == 0) {
+        CHECK_EQ_U64(a->ppu.spr_halted, 0u);
+    } else if (strcmp(cut->name, "corrupt pending") == 0) {
+        CHECK_EQ_U64(a->ppu.corrupt, 0x85u);
+        CHECK_EQ_U64(a->ppu.mask & 0x18u, 0u);
+    } else if (strcmp(cut->name, "corrupt applied") == 0) {
+        CHECK_EQ_U64(a->ppu.corrupt, 0u);
+        CHECK_EQ_U64(a->ppu.mask & 0x18u, 0x18u);
+        CHECK(memcmp(&a->ppu.oam[5u * 8u], &a->ppu.oam[0], 8u) == 0);
+    } else if (strcmp(cut->name, "line 0 after 261 disable") == 0) {
+        CHECK_EQ_U64(a->ppu.mask & 0x18u, 0u);
+        CHECK_EQ_U64(a->ppu.spr_halted, 0u);
+        CHECK_EQ_U64(a->ppu.spr_next, 0x40u);
     } else if (strcmp(cut->name, "done state") == 0) {
         CHECK_EQ_U64(a->ppu.eval_done, 1u);
     } else if (strcmp(cut->name, "pending $2001") == 0) {
@@ -156,6 +213,14 @@ static void run_cutpoint(const struct cutpoint *cut)
     CHECK_EQ_U64(b->ppu.mask_pending, a->ppu.mask_pending);
     CHECK_EQ_U64(b->ppu.mask_delay, a->ppu.mask_delay);
     CHECK_EQ_U64(b->ppu.eval_done, a->ppu.eval_done);
+    CHECK_EQ_U64(b->ppu.corrupt, a->ppu.corrupt);
+    /* The derived cache of the loaded copy is the running instance's. */
+    CHECK_EQ_U64(b->ppu.spr_next, a->ppu.spr_next);
+    /* A pending corruption lands when rendering comes back, in both copies. */
+    if (strcmp(cut->name, "corrupt pending") == 0) {
+        nesturbator__ppu_register_write(a, 0x2001u, 0x1eu);
+        nesturbator__ppu_register_write(b, 0x2001u, 0x1eu);
+    }
     if (cut->read_2004 != 0)
         window_b = nesturbator__ppu_register_read(b, 0x2004u);
     if (cut->read_2004 != 0)
@@ -189,6 +254,33 @@ static void run_cutpoint(const struct cutpoint *cut)
             if (frame == 0u)
                 CHECK(v != video_a[0]);
         }
+        CHECK_EQ_U64(nesturbator_save_state(a, final_a, size), NESTURBATOR_OK);
+        CHECK_EQ_U64(nesturbator_save_state(c, final_c, size), NESTURBATOR_OK);
+        CHECK(memcmp(final_a, final_c, size) != 0);
+        free(final_c);
+        free(final_a);
+        ppu_fixture_free(c);
+    }
+
+    /* Corruption omission control: the pending byte is live. Dropping it from one loaded copy
+       leaves OAM row 5 as it was, so the continuation's final state differs. */
+    if (strcmp(cut->name, "corrupt pending") == 0) {
+        struct nesturbator *c = ppu_fixture_load(0u, 0u);
+        uint8_t *final_a = (uint8_t *)malloc(size);
+        uint8_t *final_c = (uint8_t *)malloc(size);
+        CHECK(final_a != NULL && final_c != NULL);
+        st_poison(c);
+        memcpy(c->cart.chr, a->cart.chr, 8192u);
+        CHECK_EQ_U64(nesturbator_load_state(c, state, size), NESTURBATOR_OK);
+        CHECK_EQ_U64(c->ppu.corrupt, 0x85u);
+        c->ppu.corrupt = 0u;
+        nesturbator__ppu_register_write(c, 0x2001u, 0x1eu);
+        for (uint32_t frame = 0u; frame < CONTINUE_FRAMES; ++frame) {
+            uint32_t v = 0u, au = 0u;
+            CHECK_EQ_U64(st_frame(c, st_buttons(frame + 1u), &v, &au, NULL, NULL), NESTURBATOR_OK);
+        }
+        CHECK(memcmp(&a->ppu.oam[5u * 8u], &a->ppu.oam[0], 8u) == 0);
+        CHECK(memcmp(&c->ppu.oam[5u * 8u], &c->ppu.oam[0], 8u) != 0);
         CHECK_EQ_U64(nesturbator_save_state(a, final_a, size), NESTURBATOR_OK);
         CHECK_EQ_U64(nesturbator_save_state(c, final_c, size), NESTURBATOR_OK);
         CHECK(memcmp(final_a, final_c, size) != 0);
