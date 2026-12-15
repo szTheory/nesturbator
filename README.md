@@ -462,7 +462,9 @@ The buffer loads four dots after the CPU read ends, as specified by
 AccuracyCoin's $2007 Stress Test. A read dot supplies its fetch byte. An
 address dot keeps the previous pin byte in the ALE latch and fills the
 buffer with a memory read, as described by the ROM's ALE + Read case.
-The core increments coarse X and Y when the buffer loads. Rendering-time
+The core increments coarse X and Y when the buffer loads during rendering.
+A pending load still completes after rendering turns off. If another read
+arrives first, the pending load completes before the new read. Rendering-time
 `$2007` writes stay immediate as a deliberate limit. The PPU address bus and
 its A12 line are reported to the cartridge board on every change, with the
 tick of the dot, including `v` itself while rendering is off; on a visible

@@ -220,6 +220,47 @@ static void test_render_off_finishes_pending_load(void)
     ppu_fixture_free(nes);
 }
 
+static void test_render_off_pending_load_uses_the_physical_address(void)
+{
+    struct nesturbator *nes = start();
+    nes->ppu.v = 0x4fd8u; /* The fine-Y bit leaves physical CHR address $0FD8. */
+    nes->cart.chr[0x0fd8u] = 0x5au;
+    nes->ppu.read_buffer = 0xa5u;
+    CHECK_EQ_HEX(nesturbator__ppu_register_read(nes, 0x2007u), 0xa5u);
+    nesturbator__ppu_register_write(nes, 0x2001u, 0x00u);
+    ppu_fixture_step_to(nes, NULL, 10u, 101u);
+    CHECK_EQ_HEX(nes->ppu.mask & 0x18u, 0u);
+    CHECK_EQ_HEX(nes->ppu.read_buffer, 0x5au);
+    CHECK_EQ_HEX(nes->ppu.v, 0x4fd9u);
+    ppu_fixture_free(nes);
+}
+
+static void test_immediate_read_flushes_pending_load(void)
+{
+    struct nesturbator *nes = start();
+    nes->ppu.v = 0x2000u;
+    nes->ppu.nametable[0] = 0x5au;
+    nes->ppu.nametable[1] = 0x6bu;
+    nes->ppu.read_buffer = 0xa5u;
+    CHECK_EQ_HEX(nesturbator__ppu_register_read(nes, 0x2007u), 0xa5u);
+    nesturbator__ppu_register_write(nes, 0x2001u, 0x00u);
+    ppu_fixture_step_to(nes, NULL, 10u, 99u);
+    CHECK_EQ_HEX(nes->ppu.mask & 0x18u, 0u);
+    CHECK_EQ_U64(nes->ppu.dp_wait, 2u);
+
+    /* The pending load supplies the return byte and advances v before the
+       ordinary read fetches the next byte. Neither action stays pending. */
+    CHECK_EQ_HEX(nesturbator__ppu_register_read(nes, 0x2007u), 0x5au);
+    CHECK_EQ_HEX(nes->ppu.read_buffer, 0x6bu);
+    CHECK_EQ_HEX(nes->ppu.v, 0x2002u);
+    CHECK_EQ_U64(nes->ppu.dp_wait, 0u);
+    CHECK_EQ_U64(nes->ppu.busy, 0u);
+    ppu_fixture_step_to(nes, NULL, 10u, 101u);
+    CHECK_EQ_HEX(nes->ppu.v, 0x2002u);
+    CHECK_EQ_HEX(nes->ppu.read_buffer, 0x6bu);
+    ppu_fixture_free(nes);
+}
+
 static void test_second_read_flushes_first_and_keeps_both_increments(void)
 {
     struct nesturbator *nes = start_at(94u);
@@ -376,6 +417,8 @@ int main(void)
     test_odd_address_dot_uses_ale_latch_and_real_read();
     test_palette_return_keeps_palette_alias_and_delays_buffer();
     test_render_off_finishes_pending_load();
+    test_render_off_pending_load_uses_the_physical_address();
+    test_immediate_read_flushes_pending_load();
     test_second_read_flushes_first_and_keeps_both_increments();
     test_rendering_write_and_render_off_paths_are_immediate();
     test_reset_clears_pending_load();

@@ -1077,7 +1077,7 @@ static void data_port_load(struct nesturbator *nes, uint16_t last)
         }
     } else {
         /* If rendering stopped first, finish the pending access on the idle bus. */
-        uint16_t addr = ppu->v;
+        uint16_t addr = (uint16_t)(ppu->v & 0x3fffu);
         set_bus(nes, addr);
         ppu->read_buffer =
             nesturbator__ppu_read(nes, addr < 0x3f00u ? addr : (uint16_t)(addr - 0x1000u));
@@ -1158,42 +1158,43 @@ uint8_t nesturbator__ppu_register_read(struct nesturbator *nes, uint16_t reg)
             if ((addr & 3u) == 2u)
                 value = (uint8_t)(value & 0xe3u);
         }
-    } else if (reg == 0x2007u && rendering_active(nes)) {
+    } else if (reg == 0x2007u) {
         if (nes->ppu.dp_wait != 0u) {
             data_port_load(nes, nes->ppu.dot);
             nes->ppu.dp_wait = 0u;
+            nes->ppu.busy = (uint8_t)(nes->ppu.mask_delay != 0u);
         }
-        /* v's top bit is fine-Y state, not part of the 14-bit PPU address.
-           [NESdev Wiki, PPU scrolling and PPU rendering] */
-        uint16_t addr = (uint16_t)(nes->ppu.v & 0x3fffu);
-        if (addr >= 0x3f00u) {
-            value = palette_read(&nes->ppu, addr);
-            value = (uint8_t)((value & 0x3fu) | (nesturbator__ppu_io_bus(&nes->ppu) & 0xc0u));
-            if ((nes->ppu.mask & 1u) != 0u)
-                value &= 0xf0u;
+        if (rendering_active(nes)) {
+            /* v's top bit is fine-Y state, not part of the 14-bit PPU address.
+               [NESdev Wiki, PPU scrolling and PPU rendering] */
+            uint16_t addr = (uint16_t)(nes->ppu.v & 0x3fffu);
+            if (addr >= 0x3f00u) {
+                value = palette_read(&nes->ppu, addr);
+                value = (uint8_t)((value & 0x3fu) | (nesturbator__ppu_io_bus(&nes->ppu) & 0xc0u));
+                if ((nes->ppu.mask & 1u) != 0u)
+                    value &= 0xf0u;
+            } else {
+                value = nes->ppu.read_buffer;
+            }
+            /* The register access does not drive the external bus or increment v. */
+            nes->ppu.dp_wait = 5u;
+            nes->ppu.busy = 1u;
         } else {
-            value = nes->ppu.read_buffer;
+            uint8_t memory_value = nesturbator__ppu_read(nes, nes->ppu.v);
+            if (nes->ppu.v < 0x3f00u) {
+                value = nes->ppu.read_buffer;
+                nes->ppu.read_buffer = memory_value;
+            } else {
+                /* Palette RAM returns immediately but the external PPU bus fetch
+                   still fills the read buffer from its $2Fxx nametable mirror. [CF.01] */
+                nes->ppu.read_buffer = nesturbator__ppu_read(nes, (uint16_t)(nes->ppu.v - 0x1000u));
+                value = nesturbator__ppu_read(nes, nes->ppu.v);
+                value = (uint8_t)((value & 0x3fu) | (nesturbator__ppu_io_bus(&nes->ppu) & 0xc0u));
+                if ((nes->ppu.mask & 1u) != 0u)
+                    value &= 0xf0u;
+            }
+            advance_v_after_data_access(nes);
         }
-        /* The register access does not fetch the addressed byte, change the
-           external bus or increment v. Rendering-time writes remain immediate. */
-        nes->ppu.dp_wait = 5u;
-        nes->ppu.busy = 1u;
-    } else if (reg == 0x2007u) {
-        uint8_t memory_value = nesturbator__ppu_read(nes, nes->ppu.v);
-        if (nes->ppu.v < 0x3f00u) {
-            uint8_t old = nes->ppu.read_buffer;
-            nes->ppu.read_buffer = memory_value;
-            value = old;
-        } else {
-            /* Palette RAM returns immediately but the external PPU bus fetch
-               still fills the read buffer from its $2Fxx nametable mirror. [CF.01] */
-            nes->ppu.read_buffer = nesturbator__ppu_read(nes, (uint16_t)(nes->ppu.v - 0x1000u));
-            value = nesturbator__ppu_read(nes, nes->ppu.v);
-            value = (uint8_t)((value & 0x3fu) | (nesturbator__ppu_io_bus(&nes->ppu) & 0xc0u));
-            if ((nes->ppu.mask & 1u) != 0u)
-                value &= 0xf0u;
-        }
-        advance_v_after_data_access(nes);
     }
     nesturbator__ppu_io_set(&nes->ppu, value);
     return value;
