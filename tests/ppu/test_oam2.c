@@ -658,6 +658,7 @@ static void test_interrupted_clear_keeps_unreached_slots(void)
     CHECK_EQ_U64(nes.ppu.secondary_oam[0], 0xffu); /* the clear reached slot 0 */
     nes.ppu.spr_lo = ~0ull;
     nes.ppu.spr_hi = ~0ull;
+    nes.ppu.spr_live = 1u;
     run_dots(321u);
     /* Slot 5 loaded the row of tile 1 (only its leftmost pixel); every other slot is empty. */
     CHECK_EQ_U64(nes.ppu.spr_lo, 0x80ull << 40);

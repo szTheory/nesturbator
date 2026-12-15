@@ -22,6 +22,14 @@ static uint16_t rebuilt_next(const struct nesturbator *nes)
     return copy.spr_next;
 }
 
+/* The derived spr_live flag a loaded copy would hold: whether any shifter bit is set. */
+static uint8_t rebuilt_live(const struct nesturbator *nes)
+{
+    struct nesturbator__ppu copy = nes->ppu;
+    nesturbator__ppu_rebuild_sprite_next(&copy);
+    return copy.spr_live;
+}
+
 static void fill_patterns(struct nesturbator *nes)
 {
     for (size_t i = 0u; i < 8192u; ++i)
@@ -137,6 +145,14 @@ static void test_matrix(void)
                         ppu_fixture_step(nes, NULL);
                         if (nes->ppu.scanline == after && nes->ppu.dot >= 100u)
                             break;
+                        if (nes->ppu.spr_live != rebuilt_live(nes)) {
+                            printf("scenario line %u dot %u: spr_live %u at (%u,%u) after a "
+                                   "shifter change\n",
+                                   (unsigned)line, (unsigned)dot, (unsigned)nes->ppu.spr_live,
+                                   (unsigned)nes->ppu.scanline, (unsigned)nes->ppu.dot);
+                            CHECK(0);
+                            break;
+                        }
                         if (nes->ppu.spr_next != rebuilt_next(nes)) {
                             printf("scenario line %u dot %u odd %u rendering %u: at (%u,%u) live "
                                    "%u rebuilt %u\n",

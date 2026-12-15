@@ -225,6 +225,9 @@ struct nesturbator__ppu {
     /* Derived, not saved: X of the next waiting unit, 256 when none, or 1 while spr_skip is set.
        Rebuilt after a state load. */
     uint16_t spr_next;
+    /* Derived, not saved: 1 while spr_lo | spr_hi is not zero, so the per-dot paths test one byte.
+       Kept exact wherever the shifters change; rebuilt after a state load. */
+    uint8_t spr_live;
     /* Fetch pipeline state. NESdev "PPU rendering": the PPU puts a 14-bit address on its pins,
        an ALE latch keeps the low 8 bits for the read dot, and each background tile is fetched
        as nametable, attribute, pattern low and pattern high bytes. Two 16-bit shifters hold

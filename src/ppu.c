@@ -578,6 +578,7 @@ static uint16_t sprite_units_min_waiting(const struct nesturbator__ppu *ppu)
 
 void nesturbator__ppu_rebuild_sprite_next(struct nesturbator__ppu *ppu)
 {
+    ppu->spr_live = (ppu->spr_lo | ppu->spr_hi) != 0u;
     ppu->spr_next = ppu->spr_skip != 0u ? 1u : sprite_units_min_waiting(ppu);
 }
 
@@ -609,6 +610,7 @@ static void sprite_units_skip_start(struct nesturbator__ppu *ppu)
             ppu->spr_cnt += 1ull << shift;
         }
     }
+    ppu->spr_live = (ppu->spr_lo | ppu->spr_hi) != 0u;
     ppu->spr_next = sprite_units_min_waiting(ppu);
 }
 
@@ -639,6 +641,7 @@ static inline void sprite_units_step(struct nesturbator__ppu *ppu, unsigned dot)
         uint64_t drawing = ppu->spr_halted | (ppu->spr_halted - (ppu->spr_halted >> 7));
         ppu->spr_lo = (ppu->spr_lo & ~drawing) | ((ppu->spr_lo << 1) & drawing & ~SPR_LANE_LOW);
         ppu->spr_hi = (ppu->spr_hi & ~drawing) | ((ppu->spr_hi << 1) & drawing & ~SPR_LANE_LOW);
+        ppu->spr_live = (ppu->spr_lo | ppu->spr_hi) != 0u;
     }
     if (dot - 1u == ppu->spr_next)
         sprite_units_start(ppu, dot - 1u);
@@ -722,6 +725,7 @@ static void sprite_access(struct nesturbator *nes)
             lo = reverse_bits(lo);
         ppu->spr_lo = (ppu->spr_lo & ~(0xffull << shift)) | ((uint64_t)lo << shift);
         ppu->spr_cnt &= ~(0xffull << shift);
+        ppu->spr_live = (ppu->spr_lo | ppu->spr_hi) != 0u;
         sprite_next_after_fetch(ppu);
         break;
     }
@@ -739,6 +743,7 @@ static void sprite_access(struct nesturbator *nes)
             hi = reverse_bits(hi);
         ppu->spr_hi = (ppu->spr_hi & ~(0xffull << shift)) | ((uint64_t)hi << shift);
         ppu->spr_cnt = (ppu->spr_cnt & ~(0xffull << shift)) | ((uint64_t)x << shift);
+        ppu->spr_live = (ppu->spr_lo | ppu->spr_hi) != 0u;
         sprite_next_after_fetch(ppu);
         ppu->sprite_attr[slot] = attr;
         /* The dot-320 $2004 read returns the X byte this fetch took. */
@@ -851,6 +856,8 @@ static uint16_t compose_pixel(struct nesturbator *nes, uint32_t x)
     uint16_t bg = background_color(nes, x, &bg_opaque);
     struct nesturbator__ppu *ppu = &nes->ppu;
     if ((ppu->mask & 0x10u) == 0u || (x < 8u && (ppu->mask & 0x04u) == 0u))
+        return bg;
+    if (ppu->spr_live == 0u)
         return bg;
     uint64_t out = (ppu->spr_lo | ppu->spr_hi) & ppu->spr_halted;
     if (out == 0u)
@@ -990,7 +997,7 @@ void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
             nes->ppu.dot >= 2u && nes->ppu.dot <= 257u)
             detect_sprite_zero_hit(nes, (uint32_t)nes->ppu.dot - 2u);
         fetch_step(nes);
-        if ((nes->ppu.spr_lo | nes->ppu.spr_hi) != 0u && nes->ppu.scanline < NESTURBATOR_HEIGHT &&
+        if (nes->ppu.spr_live != 0u && nes->ppu.scanline < NESTURBATOR_HEIGHT &&
             nes->ppu.dot <= 257u)
             sprite_units_step(&nes->ppu, nes->ppu.dot);
         if (nes->ppu.dot == 341u) {
