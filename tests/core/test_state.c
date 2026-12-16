@@ -1292,7 +1292,7 @@ static void fcgmk_state_stage_masked_irq(struct nesturbator *nes)
 
 static void fcgmk_state_unmask_enter_and_ack(struct nesturbator *nes)
 {
-    nes->cpu.p &= (uint8_t)~0x04u;
+    nes->cpu.p &= 0xfbu;
     nesturbator__cpu_step(nes); /* The loop instruction accepts the captured IRQ. */
     CHECK_EQ_U64(nes->cpu.irq_accepted, 1u);
     nesturbator__cpu_step(nes); /* Seven production bus actions enter the IRQ vector. */
