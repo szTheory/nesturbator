@@ -2,6 +2,23 @@
 #include "internal.h"
 #include <string.h>
 
+/* Cache timing values used by the register and I/O latch paths. The main
+   dot loop receives the region as a constant at its two entry points. */
+void nesturbator__ppu_refresh_timing_profile(struct nesturbator *nes)
+{
+    if (nes->ppu.dot_ticks != 0u)
+        return;
+    uint8_t pal = (uint8_t)(nes->cart.region == NESTURBATOR_REGION_PAL);
+    nes->ppu.dot_ticks = pal != 0u ? 10u : 8u;
+    nes->ppu.pre_render_line = pal != 0u ? 311u : 261u;
+}
+
+static int pal_oam_refresh_active(const struct nesturbator *nes)
+{
+    return nes->cart.region == NESTURBATOR_REGION_PAL && nes->ppu.scanline >= 265u &&
+           nes->ppu.scanline <= 310u;
+}
+
 /* Drives the PPU address bus, the 14 bits on the pins, and reports bit 12 to the board. Every
    PPU address goes through here, so this is the only writer of ppu.bus_addr. Both edges are
    reported with the tick of the dot that caused them and the core applies no filter: a board
@@ -28,9 +45,14 @@ static void set_bus(struct nesturbator *nes, uint16_t addr)
 
 /* The fetch pipeline runs when background or sprites are on, on the visible lines and the
    pre-render line. Otherwise the bus shows v. [NESdev Wiki, PPU rendering and PPU scrolling] */
+static int rendering_active_on_line(const struct nesturbator__ppu *ppu, uint16_t pre_render_line)
+{
+    return (ppu->mask & 0x18u) != 0u && (ppu->scanline < 240u || ppu->scanline == pre_render_line);
+}
+
 static int rendering_active(const struct nesturbator *nes)
 {
-    return (nes->ppu.mask & 0x18u) != 0u && (nes->ppu.scanline < 240u || nes->ppu.scanline == 261u);
+    return rendering_active_on_line(&nes->ppu, nes->ppu.pre_render_line);
 }
 
 /* Coarse X increment with nametable wrap. [NESdev Wiki, PPU scrolling "Wrapping around"] */
@@ -350,11 +372,16 @@ static void corruption_apply(struct nesturbator__ppu *ppu)
     ppu->secondary_oam[seed] = ppu->secondary_oam[0];
 }
 
-static void sprite_evaluate(struct nesturbator *nes)
+static void sprite_evaluate(struct nesturbator *nes, uint16_t pre_render_line, uint8_t pal)
 {
     struct nesturbator__ppu *ppu = &nes->ppu;
     if (ppu->scanline > 239u) {
-        if (ppu->scanline == 261u && (ppu->mask & 0x18u) != 0u)
+        /* OAM refresh is in the post-render/vblank lines and runs whether or
+           not rendering is enabled. Keep it under this existing line gate. */
+        if (pal != 0u && ppu->scanline >= 265u && ppu->scanline <= 310u && ppu->dot != 0u &&
+            (ppu->dot & 1u) == 0u)
+            ppu->oam_addr++;
+        if (ppu->scanline == pre_render_line && (ppu->mask & 0x18u) != 0u)
             prerender_dot(ppu);
         return;
     }
@@ -768,13 +795,13 @@ static void sprite_access(struct nesturbator *nes)
    rendering off, or on lines 240-260, the bus shows v on every dot. Otherwise: shift, reload,
    then the dot's access. Background tiles use dots 1-256 and 321-336, sprite slots 257-320 and
    two dummy nametable accesses 337-340. [NESdev Wiki, PPU rendering] */
-static void fetch_step(struct nesturbator *nes)
+static void fetch_step(struct nesturbator *nes, uint16_t pre_render_line)
 {
     struct nesturbator__ppu *ppu = &nes->ppu;
     uint16_t dot = ppu->dot;
     if (dot > 340u)
         return;
-    if (!rendering_active(nes)) {
+    if (!rendering_active_on_line(ppu, pre_render_line)) {
         if (dot == 257u)
             sprite_units_line_end(ppu);
         set_bus(nes, ppu->v);
@@ -793,7 +820,7 @@ static void fetch_step(struct nesturbator *nes)
             sprite_units_line_end(ppu);
         }
         /* Pre-render only: the vertical copy repeats on 280-304. */
-        if (ppu->scanline == 261u && dot >= 280u && dot <= 304u)
+        if (ppu->scanline == pre_render_line && dot >= 280u && dot <= 304u)
             copy_vertical(nes);
     } else if ((dot & 1u) != 0u) {
         /* Dot 339 is the third OAM2 latch clear; it falls in this dummy-fetch
@@ -937,10 +964,13 @@ void nesturbator__ppu_write(struct nesturbator *nes, uint16_t addr, uint8_t valu
 
 static void data_port_load(struct nesturbator *nes, uint16_t last);
 
-void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
+static void run_dots(struct nesturbator *nes, uint64_t ticks, uint8_t pal)
 {
-    while (nes->ppu.ppu_ticks + 8u <= ticks) {
-        nes->ppu.ppu_ticks += 8u;
+    const uint8_t dot_ticks = pal != 0u ? 10u : 8u;
+    const uint16_t pre_render_line = pal != 0u ? 311u : 261u;
+    const uint16_t scanline_count = pal != 0u ? 312u : 262u;
+    while (nes->ppu.ppu_ticks + dot_ticks <= ticks) {
+        nes->ppu.ppu_ticks += dot_ticks;
         nes->ppu.dot++;
         /* Pending data-port and $2001 work share one per-dot test. The load
            runs after the previous fetch and before this dot's address; keeping
@@ -958,7 +988,7 @@ void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
                        counter as the previous dot left it. A pending corruption is applied
                        once, by the first change back on that lands on an active line (a write
                        that arrives in vblank applies at line 261 dot 1 instead). */
-                    if (nes->ppu.scanline < 240u || nes->ppu.scanline == 261u) {
+                    if (nes->ppu.scanline < 240u || nes->ppu.scanline == pre_render_line) {
                         uint8_t now_on = (uint8_t)(nes->ppu.mask & 0x18u);
                         if (was_on != 0u && now_on == 0u)
                             nes->ppu.corrupt = (uint8_t)(0x80u | corruption_seed(&nes->ppu));
@@ -969,7 +999,7 @@ void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
             }
             nes->ppu.busy = (uint8_t)((nes->ppu.mask_delay | nes->ppu.dp_wait) != 0u);
         }
-        /* NTSC vblank starts at scanline 241 dot 1 and ends at 261 dot 1.
+        /* Vblank starts at scanline 241 dot 1 and ends at the regional pre-render dot 1.
            The flag and PPUCTRL enable derive the active-low /NMI output; the
            CPU bus samples that line separately. [HWP.03] */
         if (nes->ppu.dot == 1u) {
@@ -977,7 +1007,7 @@ void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
                 if (nes->ppu.vblank_suppress == 0u)
                     nes->ppu.status |= 0x80u;
                 nes->ppu.vblank_suppress = 0u;
-            } else if (nes->ppu.scanline == 261u) {
+            } else if (nes->ppu.scanline == pre_render_line) {
                 nes->ppu.status &= 0x1fu;
                 /* Rendering enabled in vblank applies at once, so its pending corruption
                    lands on the first dot of the pre-render line. */
@@ -988,15 +1018,15 @@ void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
                 nes->ppu.reset_flag = 0u;
             }
         }
-        sprite_evaluate(nes);
+        sprite_evaluate(nes, pre_render_line, pal);
         /* Rendering skips pre-render dot 340 on odd NTSC frames. [HWP.03] The skip lands on
            scanline 0 dot 0 without the dot-340 read, so the bus keeps the dot-339 nametable
            address. NESdev "PPU rendering" describes the last dummy fetch replacing the idle
            tick instead; the read is hash-neutral and A12-neutral (a nametable address has
            A12 low), but with PPUCTRL bit 4 set an even frame rises at dot 0 and an odd one does
            not. */
-        if (nes->ppu.scanline == 261u && nes->ppu.dot == 340u && nes->ppu.odd_frame != 0u &&
-            (nes->ppu.mask & 0x18u) != 0u) {
+        if (nes->ppu.scanline == pre_render_line && nes->ppu.dot == 340u &&
+            nes->ppu.odd_frame != 0u && (nes->ppu.mask & 0x18u) != 0u && pal == 0u) {
             nes->ppu.scanline = 0u;
             nes->ppu.dot = 0u;
             nes->ppu.odd_frame = 0u;
@@ -1011,14 +1041,14 @@ void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
             (nes->ppu.status & 0x40u) == 0u && nes->ppu.scanline < NESTURBATOR_HEIGHT &&
             nes->ppu.dot >= 2u && nes->ppu.dot <= 257u)
             detect_sprite_zero_hit(nes, (uint32_t)nes->ppu.dot - 2u);
-        fetch_step(nes);
+        fetch_step(nes, pre_render_line);
         if (nes->ppu.spr_live != 0u && nes->ppu.scanline < NESTURBATOR_HEIGHT &&
             nes->ppu.dot <= 257u)
             sprite_units_step(&nes->ppu, nes->ppu.dot);
         if (nes->ppu.dot == 341u) {
             nes->ppu.dot = 0;
             nes->ppu.scanline++;
-            if (nes->ppu.scanline == 262u) {
+            if (nes->ppu.scanline == scanline_count) {
                 nes->ppu.scanline = 0;
                 nes->ppu.odd_frame ^= 1u;
             }
@@ -1027,7 +1057,8 @@ void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
                lines that show v, and blargg's mmc3_test_2 4-scanline_timing (tests 8 and 9) puts
                the first clock for PPUCTRL bit 4 at dot 5, not dot 0. [NESdev Wiki, PPU
                rendering; blargg mmc3_test_2] */
-            if (rendering_active(nes) && nes->ppu.scanline != 261u)
+            if (rendering_active_on_line(&nes->ppu, pre_render_line) &&
+                nes->ppu.scanline != pre_render_line)
                 set_bus(nes, bg_pattern_address(nes, 0u));
             else
                 set_bus(nes, nes->ppu.v);
@@ -1041,6 +1072,16 @@ void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
             nes->ppu.video_output[(size_t)y * nes->ppu.video_pitch + x] = compose_pixel(nes, x);
         }
     }
+}
+
+void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks)
+{
+    /* Keep separate constant timing arguments at these call sites. The dot
+       loop can then retain the NTSC constant increments and comparisons. */
+    if (nes->cart.region == NESTURBATOR_REGION_PAL)
+        run_dots(nes, ticks, 1u);
+    else
+        run_dots(nes, ticks, 0u);
 }
 
 /* A $2007 access adds 1 or 32 to v. While rendering it instead applies a coarse X and a Y
@@ -1092,12 +1133,14 @@ static void data_port_load(struct nesturbator *nes, uint16_t last)
    bus cycle; status_read_finish applies the clear only to a sampled high bit. */
 void nesturbator__ppu_status_read_begin(struct nesturbator *nes, uint8_t suppress_vblank)
 {
+    nesturbator__ppu_refresh_timing_profile(nes);
     if (suppress_vblank != 0u)
         nes->ppu.vblank_suppress = 1u;
 }
 
 uint8_t nesturbator__ppu_status_read_finish(struct nesturbator *nes, uint8_t early_vblank)
 {
+    nesturbator__ppu_refresh_timing_profile(nes);
     uint8_t value = (uint8_t)((early_vblank & 0x80u) | (nes->ppu.status & 0x60u) |
                               (nesturbator__ppu_io_bus(&nes->ppu) & 0x1fu));
     if ((early_vblank & 0x80u) != 0u)
@@ -1116,6 +1159,7 @@ uint8_t nesturbator__ppu_status_read(struct nesturbator *nes, uint8_t early_vbla
 
 uint8_t nesturbator__ppu_register_read(struct nesturbator *nes, uint16_t reg)
 {
+    nesturbator__ppu_refresh_timing_profile(nes);
     if (reg == 0x2002u)
         return nesturbator__ppu_status_read(nes, (uint8_t)(nes->ppu.status & 0x80u));
 
@@ -1234,6 +1278,7 @@ void nesturbator__ppu_reset(struct nesturbator *nes)
 
 void nesturbator__ppu_register_write(struct nesturbator *nes, uint16_t reg, uint8_t value)
 {
+    nesturbator__ppu_refresh_timing_profile(nes);
     /* PPU I/O retains its last register write independently of CPU bus traffic. [HWP.04] */
     nesturbator__ppu_io_set(&nes->ppu, value);
     /* After a reset these four registers ignore writes, without touching the w latch. [NESdev
@@ -1253,7 +1298,7 @@ void nesturbator__ppu_register_write(struct nesturbator *nes, uint16_t reg, uint
            outside the active lines, applies at once. A write that arrives
            while a transition is pending folds into the pending value so the
            rendering change is never applied early. [HWP.04] */
-        int active_line = nes->ppu.scanline < 240u || nes->ppu.scanline == 261u;
+        int active_line = nes->ppu.scanline < 240u || nes->ppu.scanline == nes->ppu.pre_render_line;
         if (active_line && ((nes->ppu.mask ^ value) & 0x18u) != 0u) {
             nes->ppu.mask_pending = value;
             nes->ppu.mask_delay = PPU_MASK_EFFECT_DELAY;
@@ -1270,13 +1315,16 @@ void nesturbator__ppu_register_write(struct nesturbator *nes, uint16_t reg, uint
     } else if (reg == 0x2003u) {
         nes->ppu.oam_addr = value;
     } else if (reg == 0x2004u) {
-        /* While rendering, a write stores nothing and bumps only the high six bits of OAMADDR.
-           OAM DMA puts arrive here too, so they follow the same rule. [NESdev Wiki, PPU
-           registers "OAMDATA"] */
-        if (rendering_active(nes))
+        /* PAL's independent 2C07 refresh window refuses writes without changing OAMADDR. During
+           rendering, the 2C02 OAMDATA rule instead bumps only the high address bits. OAM DMA
+           writes use this same register seam. [NESdev Wiki, OAM; PPU registers "OAMDATA"] */
+        if (pal_oam_refresh_active(nes)) {
+            /* Refresh owns primary OAM for this interval. */
+        } else if (rendering_active(nes)) {
             nes->ppu.oam_addr = (uint8_t)((nes->ppu.oam_addr + 4u) & 0xfcu);
-        else
+        } else {
             nes->ppu.oam[nes->ppu.oam_addr++] = value;
+        }
     } else if (reg == 0x2005u) {
         if (nes->ppu.address_latch == 0u) {
             nes->ppu.fine_x = (uint8_t)(value & 7u);

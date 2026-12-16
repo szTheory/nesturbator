@@ -55,8 +55,8 @@ void nesturbator_get_info(const nesturbator *inst, nesturbator_info *out)
     info.size = out->size;
     info.width = NESTURBATOR_WIDTH;
     info.height = NESTURBATOR_HEIGHT;
-    info.fps_num = 39375000u; /* NTSC, 714732 ticks per frame (internal.h) */
-    info.fps_den = 655171u;
+    info.fps_num = nesturbator__is_pal(inst) != 0u ? 322445u : 39375000u;
+    info.fps_den = nesturbator__is_pal(inst) != 0u ? 6448u : 655171u;
     info.sample_rate_num = 48000u;
     info.sample_rate_den = 1u;
     write_out(out, &info, (uint32_t)sizeof info);
@@ -86,6 +86,8 @@ void nesturbator__power_on_no_cartridge(struct nesturbator *nes)
     /* Start before visible line zero so the pre-render PPU work can populate
        its first background and sprite state. [HWP.03][HWP.06] */
     nes->ppu.scanline = 261u;
+    nes->ppu.dot_ticks = 8u;
+    nes->ppu.pre_render_line = 261u;
     memset(&nes->cpu, 0, sizeof nes->cpu);
     memset(&nes->mapper, 0, sizeof nes->mapper);
     memset(&nes->map, 0, sizeof nes->map);
@@ -191,8 +193,16 @@ nesturbator_status nesturbator_reset(nesturbator *inst)
     inst->bus.controller_shift[1] = 0u;
     inst->bus.oam_dma_pending = 0u;
     nesturbator__ppu_reset(inst);
+    /* The seven CPU reset cycles still advance the PAL sample clock. Route
+       those samples into the bounded synth ring; no frame buffer is emitted
+       by this reset call, and apu_end_frame drains zero staged samples. */
+    int16_t reset_pcm_sink = 0;
+    inst->apu.sample_output = &reset_pcm_sink;
+    inst->apu.sample_limit = 0u;
+    inst->apu.sample_count = 0u;
     nesturbator__apu_reset(inst);
     nesturbator__cpu_reset(inst);
+    nesturbator__apu_end_frame(inst);
     return NESTURBATOR_OK;
 }
 

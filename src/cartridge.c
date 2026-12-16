@@ -25,7 +25,24 @@ struct cartridge_layout {
     size_t chr_nv;
     int battery;
     int chr_is_ram;
+    enum nesturbator_region region;
 };
+
+static int pal_board_allowed(uint16_t mapper, uint8_t submapper)
+{
+    switch (mapper) {
+    case 0u:
+    case 1u:
+    case 4u:
+    case 7u:
+        return submapper == 0u;
+    case 2u:
+    case 3u:
+        return submapper <= 1u;
+    default:
+        return 0;
+    }
+}
 
 static int is_pow2(size_t n)
 {
@@ -152,13 +169,17 @@ static int board_profile_ok(uint16_t mapper, uint8_t submapper, size_t prg_size,
     }
 }
 
-static int validate_image(const uint8_t *image, size_t size, struct cartridge_layout *layout)
+static int validate_image(const uint8_t *image, size_t size, struct cartridge_layout *layout,
+                          int regional, enum nesturbator_region_preference preference)
 {
     size_t total;
     int nes2;
     uint16_t mapper;
     uint8_t submapper = 0u;
     struct nesturbator__mapper_ops probe;
+    const enum nesturbator_region requested = preference == NESTURBATOR_REGION_PREFERENCE_PAL
+                                                  ? NESTURBATOR_REGION_PAL
+                                                  : NESTURBATOR_REGION_NTSC;
     if (size < 16u || size > NESTURBATOR_CART_MAX_SIZE || image[0] != 'N' || image[1] != 'E' ||
         image[2] != 'S' || image[3] != 0x1au)
         return 0;
@@ -175,9 +196,25 @@ static int validate_image(const uint8_t *image, size_t size, struct cartridge_la
         size_t prg_ram, prg_nvram, chr_ram, chr_nvram;
         mapper = (uint16_t)(mapper | ((image[8] & 0x0fu) << 8));
         submapper = (uint8_t)(image[8] >> 4);
-        if (image[7] & 3u || image[13] != 0u || image[14] != 0u || image[15] != 0u ||
-            image[12] != 0u)
+        if ((image[7] & 3u) != 0u || image[13] != 0u || image[14] != 0u || image[15] != 0u ||
+            (regional ? (image[12] & 0xfcu) != 0u : image[12] != 0u))
             return 0;
+        if (regional) {
+            const uint8_t timing = image[12] & 3u;
+            if (timing == 3u)
+                return 0;
+            if (timing < 2u) {
+                const enum nesturbator_region declared =
+                    timing == 0u ? NESTURBATOR_REGION_NTSC : NESTURBATOR_REGION_PAL;
+                if (preference != NESTURBATOR_REGION_PREFERENCE_AUTO && declared != requested)
+                    return 0;
+                layout->region = declared;
+            } else {
+                layout->region = requested;
+            }
+        } else {
+            layout->region = NESTURBATOR_REGION_NTSC;
+        }
         if (!nes2_rom_size(image[4], image[9] & 0x0fu, 16384u, &layout->prg_size) ||
             !nes2_rom_size(image[5], image[9] >> 4, 8192u, &layout->chr_size) ||
             !nes2_ram_size(image[10] & 0x0fu, &prg_ram) ||
@@ -203,6 +240,7 @@ static int validate_image(const uint8_t *image, size_t size, struct cartridge_la
             return 0;
         if (image[5] == 0u)
             layout->chr_is_ram = 1;
+        layout->region = regional ? requested : NESTURBATOR_REGION_NTSC;
         /* D-07: iNES 1 gives MMC1 8 KiB of RAM, or 32 KiB above 256 KiB of PRG,
            all of it battery-backed when the battery bit is set. */
         if (mapper == 1u) {
@@ -225,6 +263,8 @@ static int validate_image(const uint8_t *image, size_t size, struct cartridge_la
         return 0;
     if (!board_profile_ok(mapper, submapper, layout->prg_size, layout->chr_size, layout->chr_is_ram,
                           layout->ram_work, layout->ram_nv, layout->chr_nv, layout->battery))
+        return 0;
+    if (layout->region == NESTURBATOR_REGION_PAL && !pal_board_allowed(mapper, submapper))
         return 0;
     if (!checked_add(16u, layout->trainer_size, &total) ||
         !checked_add(total, layout->prg_size, &total) ||
@@ -294,17 +334,22 @@ int nesturbator__mapper_load(struct nesturbator *nes)
     return 1;
 }
 
-nesturbator_status nesturbator_load_cartridge(nesturbator *inst, const void *data, size_t size)
+static nesturbator_status load_cartridge(nesturbator *inst, const void *data, size_t size,
+                                         enum nesturbator_region_preference preference,
+                                         int regional)
 {
     const uint8_t *image = (const uint8_t *)data;
     struct cartridge_layout layout;
     size_t offset, allocation_size, chr_ram_offset, ram_total;
     uint8_t *copy;
-    if (inst == NULL || data == NULL) {
+    if (inst == NULL || data == NULL ||
+        (preference != NESTURBATOR_REGION_PREFERENCE_AUTO &&
+         preference != NESTURBATOR_REGION_PREFERENCE_NTSC &&
+         preference != NESTURBATOR_REGION_PREFERENCE_PAL)) {
         return NESTURBATOR_ERR_ARGUMENT;
     }
     memset(&layout, 0, sizeof layout);
-    if (!validate_image(image, size, &layout))
+    if (!validate_image(image, size, &layout, regional, preference))
         return NESTURBATOR_ERR_CARTRIDGE;
     offset = 16u + layout.trainer_size;
     allocation_size = size;
@@ -324,6 +369,9 @@ nesturbator_status nesturbator_load_cartridge(nesturbator *inst, const void *dat
         return NESTURBATOR_ERR_NO_MEMORY;
     }
     memcpy(copy, image, size);
+    /* The caller may have passed bytes owned by the current cartridge. Read all later header and
+       trainer fields from this staged copy, because replacement frees the old allocation below. */
+    image = copy;
     if (inst->cart.bytes != NULL) {
         inst->allocator.free(inst->allocator.user, inst->cart.bytes, inst->cart.size);
     }
@@ -348,6 +396,8 @@ nesturbator_status nesturbator_load_cartridge(nesturbator *inst, const void *dat
     }
     inst->cart.chr_size = layout.chr_is_ram ? 8192u : layout.chr_size;
     inst->cart.chr_is_ram = (uint8_t)layout.chr_is_ram;
+    inst->cart.region = (uint8_t)layout.region;
+    inst->cart.m2_delta = layout.region == NESTURBATOR_REGION_PAL ? 4u : 0u;
     if (layout.chr_is_ram)
         inst->cart.chr = copy + chr_ram_offset;
     if (layout.chr_is_ram)
@@ -357,6 +407,7 @@ nesturbator_status nesturbator_load_cartridge(nesturbator *inst, const void *dat
     inst->apu.dmc.buffer_empty = 1u;
     nesturbator__synth_reset(inst);
     memset(&inst->ppu, 0, sizeof inst->ppu);
+    nesturbator__ppu_refresh_timing_profile(inst);
     /* Secondary OAM powers on holding $FF, what the clear writes and what a slot with no sprite
        reads as. The pre-render line fetches it without a clear when rendering is first enabled in
        the first vblank, and an all-zero one would draw tile 0 row 5 at X = 0 on line 0. The real
@@ -409,4 +460,22 @@ nesturbator_status nesturbator_load_cartridge(nesturbator *inst, const void *dat
        its cheat table. */
     inst->cheat_count = 0u;
     return NESTURBATOR_OK;
+}
+
+nesturbator_status nesturbator_load_cartridge(nesturbator *inst, const void *data, size_t size)
+{
+    return load_cartridge(inst, data, size, NESTURBATOR_REGION_PREFERENCE_AUTO, 0);
+}
+
+nesturbator_status nesturbator_load_cartridge_region(nesturbator *inst, const void *data,
+                                                     size_t size,
+                                                     enum nesturbator_region_preference preference)
+{
+    return load_cartridge(inst, data, size, preference, 1);
+}
+
+enum nesturbator_region nesturbator_get_region(const nesturbator *inst)
+{
+    return inst != NULL && inst->cart.bytes != NULL ? (enum nesturbator_region)inst->cart.region
+                                                    : NESTURBATOR_REGION_NTSC;
 }

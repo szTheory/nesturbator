@@ -35,7 +35,10 @@ function(provider_expect json field expected out_error)
     rates.fps_num rates.fps_den
     rates.sample_rate_num rates.sample_rate_den completed_frames
     pcm.first_frame pcm.last_frame pcm.audio_count_min pcm.audio_count_max pcm.samples
-    failure_mask integrity_checks.refused_load_status integrity_checks.continuation_frames)
+    failure_mask integrity_checks.refused_load_status integrity_checks.continuation_frames
+    integrity_checks.metadata_refusals.pal integrity_checks.metadata_refusals.multi_region
+    integrity_checks.metadata_refusals.dendy integrity_checks.metadata_refusals.reserved_timing
+    integrity_checks.metadata_refusals.legacy_reserved)
   list(FIND numeric_fields "${field}" numeric_field_index)
   if(NOT numeric_field_index LESS 0 OR
      "${field}" MATCHES "^input\\.button_bits\\.[a-z]+$" OR
@@ -384,7 +387,7 @@ function(provider_validate source_dir profile_path runtime_report out_error)
   endforeach()
 
   foreach(pair IN ITEMS
-      "region.runtime_region_query;false"
+      "region.runtime_region_query;true"
       "region.runtime_region_preference;false"
       "clock.ticks_are_cumulative;true"
       "clock.includes_soft_reset_cycles;true"
@@ -502,16 +505,6 @@ function(provider_validate source_dir profile_path runtime_report out_error)
       return()
     endif()
   endforeach()
-  file(READ "${source_dir}/src/cartridge.c" cartridge)
-  string(FIND "${cartridge}" "image[12] != 0u" nes20_timing_check)
-  string(FIND "${cartridge}" "for (size_t i = 8u; i < 16u; ++i)" ines_reserved_check)
-  string(FIND "${cartridge}" "if (image[i] != 0u)" ines_zero_check)
-  if(header MATCHES "nesturbator_(get_region|load_cartridge_region)" OR
-     nes20_timing_check LESS 0 OR ines_reserved_check LESS 0 OR ines_zero_check LESS 0)
-    set(${out_error} "region.source: ordinary-loader metadata contract differs" PARENT_SCOPE)
-    return()
-  endif()
-
   if(NOT header_flat MATCHES "fps_num;[^;]*NTSC: *([0-9]+) */ *([0-9]+)" OR
      NOT header_flat MATCHES "sample_rate_num;[^;]*samples per second: *([0-9]+) */ *([0-9]+)")
     set(${out_error} "rates.header: exact NTSC frame and sample-rate fractions are missing" PARENT_SCOPE)
@@ -690,9 +683,9 @@ function(provider_validate source_dir profile_path runtime_report out_error)
   endif()
 
   string(REGEX REPLACE "[ \t\r\n]+" " " frame_flat "${frame}")
-  string(FIND "${frame_flat}" "(uint64_t)inst->audio_rem + (uint64_t)NESTURBATOR_TICKS_PER_FRAME * NESTURBATOR_AUDIO_SAMPLES_PER_PERIOD" accumulator_index)
-  string(FIND "${frame}" "acc / NESTURBATOR_AUDIO_TICKS_PER_PERIOD" division_index)
-  string(FIND "${frame}" "acc % NESTURBATOR_AUDIO_TICKS_PER_PERIOD" remainder_index)
+  string(FIND "${frame_flat}" "(uint64_t)inst->audio_rem + (uint64_t)frame_ticks * sample_num" accumulator_index)
+  string(FIND "${frame}" "acc / sample_den" division_index)
+  string(FIND "${frame}" "acc % sample_den" remainder_index)
   string(FIND "${instance}" "audio_rem = 0" initial_phase_index)
   if(accumulator_index LESS 0 OR division_index LESS 0 OR remainder_index LESS 0 OR
      initial_phase_index LESS 0)
@@ -758,7 +751,13 @@ function(provider_validate source_dir profile_path runtime_report out_error)
     file(READ "${runtime_report}" report)
     foreach(pair IN ITEMS
         "game;DABG" "candidate_status;unpublished" "scenario;positive"
-        "route;ntsc-only-base-api" "video.width;256" "video.height;240"
+        "route;ntsc-only-base-api" "effective_region;NTSC"
+        "video.width;256" "video.height;240"
+        "integrity_checks.metadata_refusals.pal;7"
+        "integrity_checks.metadata_refusals.multi_region;7"
+        "integrity_checks.metadata_refusals.dendy;7"
+        "integrity_checks.metadata_refusals.reserved_timing;7"
+        "integrity_checks.metadata_refusals.legacy_reserved;7"
         "rates.fps_num;${fps_num}" "rates.fps_den;${fps_den}"
         "rates.sample_rate_num;${rate_num}" "rates.sample_rate_den;${rate_den}"
         "completed_frames;110" "pcm.first_frame;61" "pcm.last_frame;76"
@@ -1010,13 +1009,24 @@ function(provider_profile_selftest source_dir profile_path work)
       message(FATAL_ERROR "runtime control version source: ${macro_error}")
     endif()
   endforeach()
+  foreach(pair IN ITEMS "ABI_VERSION;runtime_abi" "BEHAVIOUR_REVISION;runtime_behaviour"
+      "STATE_FORMAT_VERSION;runtime_format")
+    list(GET pair 0 macro)
+    list(GET pair 1 variable)
+    provider_get_define("${runtime_header}" "NESTURBATOR_${macro}" ${variable} macro_error)
+    if(macro_error)
+      message(FATAL_ERROR "runtime control compatibility source: ${macro_error}")
+    endif()
+  endforeach()
+  math(EXPR wrong_behaviour "${runtime_behaviour} + 1")
+  math(EXPR wrong_format "${runtime_format} + 1")
   set(runtime_fixture [=[{
     "game":"DABG", "candidate_status":"unpublished", "scenario":"positive",
-    "route":"ntsc-only-base-api", "video":{"width":256,"height":240},
+    "route":"ntsc-only-base-api", "effective_region":"NTSC", "video":{"width":256,"height":240},
     "header_version":{"major":@version_major@,"minor":@version_minor@,"patch":@version_patch@,
-      "abi":1,"behaviour_revision":23,"state_format":11},
+      "abi":@runtime_abi@,"behaviour_revision":@runtime_behaviour@,"state_format":@runtime_format@},
     "library_version":{"major":@version_major@,"minor":@version_minor@,"patch":@version_patch@,
-      "abi":1,"behaviour_revision":23},
+      "abi":@runtime_abi@,"behaviour_revision":@runtime_behaviour@},
     "rates":{"fps_num":39375000,"fps_den":655171,"sample_rate_num":48000,"sample_rate_den":1},
     "completed_frames":110, "pcm":{"first_frame":61,"last_frame":76,
       "audio_count_min":798,"audio_count_max":799,"samples":12779},
@@ -1024,6 +1034,7 @@ function(provider_profile_selftest source_dir profile_path work)
     "predicates":{"game_state":true,"input_caused_progress":true,
       "visible_native_response":true,"non_silent_gameplay_pcm":true},
     "integrity_checks":{"refused_load_status":7,"continuation_frames":30,
+      "metadata_refusals":{"pal":7,"multi_region":7,"dendy":7,"reserved_timing":7,"legacy_reserved":7},
       "executed":true,"refusal_preserved":true,"continuation_equal":true,
       "buffer_edges_passed":true,"all_positive_checks_passed":true},
     "input_recipe":{"one_based_frames":true,"port0_a_mask":1,"a_pulse_frames":[3,57,3],
@@ -1038,8 +1049,11 @@ function(provider_profile_selftest source_dir profile_path work)
   endif()
   foreach(case IN ITEMS
       "route|\"borrowed-region-query\"|runtime.route:"
-      "header_version.behaviour_revision|24|runtime.header_version.behaviour_revision:"
-      "header_version.state_format|12|runtime.header_version.state_format:"
+      "effective_region|\"PAL\"|runtime.effective_region:"
+      "integrity_checks.metadata_refusals.pal|0|runtime.integrity_checks.metadata_refusals.pal:"
+      "integrity_checks.metadata_refusals.dendy|\"7\"|runtime.integrity_checks.metadata_refusals.dendy:"
+      "header_version.behaviour_revision|${wrong_behaviour}|runtime.header_version.behaviour_revision:"
+      "header_version.state_format|${wrong_format}|runtime.header_version.state_format:"
       "rates.fps_num|1|runtime.rates.fps_num:"
       "pcm.audio_count_max|800|runtime.pcm.audio_count_max:"
       "predicates.input_caused_progress|false|runtime.predicates.input_caused_progress:")
@@ -1057,6 +1071,14 @@ function(provider_profile_selftest source_dir profile_path work)
       message(FATAL_ERROR "runtime ${field} control reached '${invalid_error}', expected '${expected_error}'")
     endif()
   endforeach()
+
+  string(JSON missing_refusal REMOVE "${runtime_fixture}" integrity_checks metadata_refusals multi_region)
+  set(missing_path "${control_work}/runtime-missing-refusal.json")
+  file(WRITE "${missing_path}" "${missing_refusal}\n")
+  provider_validate("${source_dir}" "${profile_file}" "${missing_path}" missing_error)
+  if(NOT missing_error MATCHES "^runtime\\.integrity_checks\\.metadata_refusals\\.multi_region:")
+    message(FATAL_ERROR "missing regional refusal control reached '${missing_error}'")
+  endif()
 
   foreach(field IN ITEMS no_content refused_load jam save_ram save_states)
     string(JSON changed_claim SET "${profile}" qualification_limits "${field}" "\"changed qualification claim\"")
@@ -1146,8 +1168,8 @@ function(provider_profile_selftest source_dir profile_path work)
     "compatibility.abi|99|compatibility.abi"
     "region.nes20_timing_byte12|1|region.nes20_timing_byte12"
     "region.ines_reserved_bytes_first|9|region.ines_reserved_bytes_first"
-    "compatibility.behaviour_revision|24|compatibility.behaviour_revision"
-    "compatibility.state_format|12|compatibility.state_format"
+    "compatibility.behaviour_revision|${wrong_behaviour}|compatibility.behaviour_revision"
+    "compatibility.state_format|${wrong_format}|compatibility.state_format"
     "compatibility.abi|\"1\"|compatibility.abi"
     "provider|1|provider"
     "region.runtime_region_query|\"false\"|region.runtime_region_query")

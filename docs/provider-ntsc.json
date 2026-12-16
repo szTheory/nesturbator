@@ -8,13 +8,13 @@
   },
   "compatibility": {
     "abi": 1,
-    "behaviour_revision": 23,
-    "state_format": 11
+    "behaviour_revision": 25,
+    "state_format": 12
   },
   "region": {
     "route": "ntsc-only-base-api",
     "loader": "nesturbator_load_cartridge",
-    "runtime_region_query": false,
+    "runtime_region_query": true,
     "runtime_region_preference": false,
     "nes20_timing_byte12": 0,
     "ines_reserved_bytes_first": 8,

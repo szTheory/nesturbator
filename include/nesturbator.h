@@ -54,67 +54,55 @@ extern "C" {
 #define NESTURBATOR_ABI_VERSION 1
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
-   the same inputs. Revision 23 changes rendering-time $2007 reads. The old
-   buffer is returned immediately outside palette space. AccuracyCoin's own
-   text and key place the buffer load four dots after the CPU read ends; NESdev
-   gives no cycle count.
-   The load uses the fetch byte on a read dot. On an address dot, the ALE
-   latch keeps the prior pin byte and a memory read fills the buffer. The ROM
-   describes this result, while its author is unsure why it occurs. This
-   model increments coarse X and Y at the load. Rendering-time writes stay
-   immediate as a deliberate limit.
-   Revision 22 draws sprites with eight output units whose
-   counters keep counting while rendering is off, whose pattern bits hold while
-   rendering is off, and which re-arm at dot 339 only while rendering is on. The
-   pre-render line neither clears nor evaluates secondary OAM: its sprite fetch
-   loads whatever secondary OAM holds, range-testing it on the low eight bits of
-   the line without wrapping, so line 0 can show a stale sprite but not a hidden
-   Y=$FF one; dot 65 of every rendering line clears the sprite-zero flag, so a
-   stale flag cannot make a hit. A $2004 read on dots 65-256 of the pre-render
-   line returns the secondary-OAM byte at the counter (a model choice: no source
-   states it). On an odd frame the skipped dot 340 leaves every unit drawing at
-   dot 1 of line 0, so each unit's first pixel is drawn at x=0 and its other
-   seven pixels stay where they are (NESdev forum t=26291, Fiskbit, 9 and 12 Oct
-   2025). The AccuracyCoin ROM's own comment says those seven pixels shift left
-   by one pixel; the two sources disagree, no AccuracyCoin row tells them apart,
-   and the forum's hardware analysis is followed (residual uncertainty). Revision
-   21 keeps sprite evaluation walking primary OAM after
-   all 64 entries, reading secondary OAM and writing nothing, and tests each Y
-   against the current line. It clears secondary OAM one byte at a time on dots
-   1-64, leaves a missed Y in it, steps the ninth-sprite search's sprite index
-   and byte offset together without carry, realigns that search after the third
-   overflow read when that byte is out of range (an assumption), drops bits 2-4
-   of attribute bytes on their way into secondary OAM, and sets no sprite
-   overflow flag on a line with rendering disabled. It also returns from a $2004
-   read while rendering, on visible lines and the pre-render line, $FF on dots
-   1-64, the sprite evaluation bus byte on dots 65-256, the fetched sprite's
-   secondary-OAM byte on dots 257-320 (Y, tile, attributes, then X for five
-   dots) and the byte at the secondary-OAM address on dots 321-340 and dot 0;
-   with rendering off, and on lines 240-260, the read returns primary OAM at
-   OAMADDR with attribute bits 2-4 zero. A $2004 write while rendering, from the
-   CPU or from OAM DMA, stores nothing and sets OAMADDR to (OAMADDR + 4) & 0xfc.
-   Evaluation takes OAMADDR once, at dot 65: a later change does not move the
-   walk, and OAMADDR does not follow it (a limit of this model). The sprite
-   fetch range-tests whatever secondary OAM holds, so if rendering goes off
-   during the clear, the secondary-OAM bytes it had not reached are range-tested
-   and drawn (revision 22; source: NESdev forum t=26291, with the uncertainty
-   that no console test of a partial clear is known; revision 21 dropped them as
-   a model choice). An empty slot's dummy pattern fetch takes its row from secondary
-   OAM, where the first empty slot holds sprite 63's Y; in 8x16 mode it can read
-   tile $FE, which a board such as the MMC2 sees.
-   Secondary OAM powers on holding $FF (the real power-on contents are
-   undocumented, so this follows what the clear writes): rendering first
-   enabled during the first vblank draws nothing on line 0 and, in 8x16 mode,
-   fetches tile $FF on the first pre-render line, so an MMC3 sees the A12 rise
-   there. A soft reset leaves secondary OAM alone.
-   OAM corruption. Turning rendering off on a visible line or the pre-render
-   line leaves a pending OAM corruption: on the first rendering dot after it
-   is back on, OAM row 0 (bytes 0-7) is copied over OAM row seed and
-   secondary-OAM byte 0 over byte seed, once. The seed is the secondary-OAM
-   address counter when the delayed $2001 change lands, counting the landing
-   dot's own step (alignments 1 and 2, with the three-dot delay: a write on
-   dot 7 lands on dot 10 and corrupts row 5, and AccuracyCoin lists rows 3,
-   4 and 5 for landing dots 7, 9 and 10). In dots 1-64 it is the clear's
+   the same inputs. Revision 25 gates regular PAL DMC halts on opcode and interrupt-entry SYNC
+   reads. Revision 24 adds opt-in PAL admission and integer PAL CPU, PPU and APU timing. Deferred
+   PAL PPU address writes step complete ten-tick dots. NTSC frame and PCM behavior stays fixed.
+   Revision 23 changes rendering-time $2007 reads. The old buffer is returned immediately outside
+   palette space. AccuracyCoin's own text and key place the buffer load four dots after the CPU read
+   ends; NESdev gives no cycle count. The load uses the fetch byte on a read dot. On an address dot,
+   the ALE latch keeps the prior pin byte and a memory read fills the buffer. The ROM describes this
+   result, while its author is unsure why it occurs. This model increments coarse X and Y at the
+   load. Rendering-time writes stay immediate as a deliberate limit. Revision 22 draws sprites with
+   eight output units whose counters keep counting while rendering is off, whose pattern bits hold
+   while rendering is off, and which re-arm at dot 339 only while rendering is on. The pre-render
+   line neither clears nor evaluates secondary OAM: its sprite fetch loads whatever secondary OAM
+   holds, range-testing it on the low eight bits of the line without wrapping, so line 0 can show a
+   stale sprite but not a hidden Y=$FF one; dot 65 of every rendering line clears the sprite-zero
+   flag, so a stale flag cannot make a hit. A $2004 read on dots 65-256 of the pre-render line
+   returns the secondary-OAM byte at the counter (a model choice: no source states it). On an odd
+   frame the skipped dot 340 leaves every unit drawing at dot 1 of line 0, so each unit's first
+   pixel is drawn at x=0 and its other seven pixels stay where they are (NESdev forum t=26291,
+   Fiskbit, 9 and 12 Oct 2025). The AccuracyCoin ROM's own comment says those seven pixels shift
+   left by one pixel; the two sources disagree, no AccuracyCoin row tells them apart, and the
+   forum's hardware analysis is followed (residual uncertainty). Revision 21 keeps sprite evaluation
+   walking primary OAM after all 64 entries, reading secondary OAM and writing nothing, and tests
+   each Y against the current line. It clears secondary OAM one byte at a time on dots 1-64, leaves
+   a missed Y in it, steps the ninth-sprite search's sprite index and byte offset together without
+   carry, realigns that search after the third overflow read when that byte is out of range (an
+   assumption), drops bits 2-4 of attribute bytes on their way into secondary OAM, and sets no
+   sprite overflow flag on a line with rendering disabled. It also returns from a $2004 read while
+   rendering, on visible lines and the pre-render line, $FF on dots 1-64, the sprite evaluation bus
+   byte on dots 65-256, the fetched sprite's secondary-OAM byte on dots 257-320 (Y, tile,
+   attributes, then X for five dots) and the byte at the secondary-OAM address on dots 321-340 and
+   dot 0; with rendering off, and on lines 240-260, the read returns primary OAM at OAMADDR with
+   attribute bits 2-4 zero. A $2004 write while rendering, from the CPU or from OAM DMA, stores
+   nothing and sets OAMADDR to (OAMADDR + 4) & 0xfc. Evaluation takes OAMADDR once, at dot 65: a
+   later change does not move the walk, and OAMADDR does not follow it (a limit of this model). The
+   sprite fetch range-tests whatever secondary OAM holds, so if rendering goes off during the clear,
+   the secondary-OAM bytes it had not reached are range-tested and drawn (revision 22; source:
+   NESdev forum t=26291, with the uncertainty that no console test of a partial clear is known;
+   revision 21 dropped them as a model choice). An empty slot's dummy pattern fetch takes its row
+   from secondary OAM, where the first empty slot holds sprite 63's Y; in 8x16 mode it can read tile
+   $FE, which a board such as the MMC2 sees. Secondary OAM powers on holding $FF (the real power-on
+   contents are undocumented, so this follows what the clear writes): rendering first enabled during
+   the first vblank draws nothing on line 0 and, in 8x16 mode, fetches tile $FF on the first
+   pre-render line, so an MMC3 sees the A12 rise there. A soft reset leaves secondary OAM alone. OAM
+   corruption. Turning rendering off on a visible line or the pre-render line leaves a pending OAM
+   corruption: on the first rendering dot after it is back on, OAM row 0 (bytes 0-7) is copied over
+   OAM row seed and secondary-OAM byte 0 over byte seed, once. The seed is the secondary-OAM address
+   counter when the delayed $2001 change lands, counting the landing dot's own step (alignments 1
+   and 2, with the three-dot delay: a write on dot 7 lands on dot 10 and corrupts row 5, and
+   AccuracyCoin lists rows 3, 4 and 5 for landing dots 7, 9 and 10). In dots 1-64 it is the clear's
    address (0 on dot 1, one more on each even dot); in dots 65-256 that
    address rounded up to a multiple of 4 (a copy on the landing dot itself
    is not counted, an inference with no source); in dots 257-320 the fetch
@@ -141,30 +129,24 @@ extern "C" {
    internal-only read, the DMA source-read split (an OAM source read drives both latches while a DMC
    memory get drives only the external latch), parked-address APU register activation, the
    $4016/$4017 PUT-phase controller strobe, and the five unstable SH* stores including the RDY halt
-   recorded in halted_in_read. The supported boundary is NTSC, ABI 1, state format 11 and behaviour
-   revision 23. Revision 19 splits the CPU's external open-bus latch from a serialized internal
-   data-bus latch: a $4015 read returns the APU status on the internal bus without driving the
-   external bus, every other CPU read and every CPU write drives both latches, an OAM DMA source
-   read drives both latches so a following $4015 activation takes its open-bus bit 5 from the
-   fetched byte, and a DMC memory get drives only the external latch so the
-   internal latch keeps the parked read's value. Both OAM and DMC DMA derive
-   APU register activation
-   from the parked CPU address and the source address's low five bits, and
-   the controller shift register latches on the bit-0-high $4016 write only
-   when it lands on the APU PUT phase. These changes alter the frames of
-   programs that observe open bus around $4015-$4017 or DMA. Revision 18
-   keeps the 8 KiB PRG RAM of an iNES 1 mapper 4
-   image always enabled and writable and ignores the $A001 enable and
-   write-protect bits for iNES 1 only, while NES 2-format MMC3 keeps exact gating;
-   this changes the frames of iNES 1 mapper 4 programs that write $A001.
-   Revision 17 corrects bounded sprite evaluation: the primary
-   OAM walk re-tests the copied X byte and applies the exact full-OAM2 carry, a
-   five-bit secondary-OAM address counter counts copied bytes and fetch
-   offsets, and its overflow latch freezes fetches on OAM2[0]. It also models
-   the documented $2001 rendering-enable effect delay of three dots, and a
-   rendering-active $2004 read during dots 321-340 returns the secondary-OAM
-   byte at that address. These changes alter the frames of programs that rely
-   on misaligned OAM, frozen secondary-OAM increments or a mid-line rendering
+   recorded in halted_in_read. Revision 19 splits the CPU's external open-bus latch from a
+   serialized internal data-bus latch: a $4015 read returns the APU status on the internal bus
+   without driving the external bus, every other CPU read and every CPU write drives both latches,
+   an OAM DMA source read drives both latches so a following $4015 activation takes its open-bus bit
+   5 from the fetched byte, and a DMC memory get drives only the external latch so the internal
+   latch keeps the parked read's value. Both OAM and DMC DMA derive APU register activation from the
+   parked CPU address and the source address's low five bits, and the controller shift register
+   latches on the bit-0-high $4016 write only when it lands on the APU PUT phase. These changes
+   alter the frames of programs that observe open bus around $4015-$4017 or DMA. Revision 18 keeps
+   the 8 KiB PRG RAM of an iNES 1 mapper 4 image always enabled and writable and ignores the $A001
+   enable and write-protect bits for iNES 1 only, while NES 2-format MMC3 keeps exact gating; this
+   changes the frames of iNES 1 mapper 4 programs that write $A001. Revision 17 corrects bounded
+   sprite evaluation: the primary OAM walk re-tests the copied X byte and applies the exact
+   full-OAM2 carry, a five-bit secondary-OAM address counter counts copied bytes and fetch offsets,
+   and its overflow latch freezes fetches on OAM2[0]. It also models the documented $2001
+   rendering-enable effect delay of three dots, and a rendering-active $2004 read during dots
+   321-340 returns the secondary-OAM byte at that address. These changes alter the frames of
+   programs that rely on misaligned OAM, frozen secondary-OAM increments or a mid-line rendering
    toggle. Revision 16 re-derives the DMC reader-stop window from the
    continuous-silent-cycle output unit: a stop one CPU clock before the reload
    boundary pre-arms the ordinary four-cycle PUT reload instead of cancelling
@@ -223,7 +205,7 @@ extern "C" {
    write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
    that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
    pipeline. */
-#define NESTURBATOR_BEHAVIOUR_REVISION 23
+#define NESTURBATOR_BEHAVIOUR_REVISION 25
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with
@@ -248,7 +230,8 @@ extern "C" {
    skip pixel pending on line 0) and corrupt (the pending OAM corruption, bit 7 and a
    five-bit seed). Version 11 adds dp_wait (0 to 5 dots) and fetch_byte for
    the pending data-port buffer load, which can resume with rendering on or
-   off. Formats 1 through 10 are refused with
+   off. Version 12 adds PAL region identity and the unread PCM queue. Formats 1 through 11
+   are refused with
    NESTURBATOR_ERR_STATE_FORMAT. Completed interrupt-entry actions form internal load cutpoints;
    ordinary instruction and frame execution drains a restored entry before returning to the next
    instruction boundary. Public frame calls remain synchronous and do not expose a mid-entry stop.
@@ -257,7 +240,7 @@ extern "C" {
    saved bytes. A fix that changes only emulated output raises NESTURBATOR_BEHAVIOUR_REVISION
    instead, which a state records but a load does not enforce. Raising it is not a breaking change
    to the C interface and leaves NESTURBATOR_ABI_VERSION as it is. */
-#define NESTURBATOR_STATE_FORMAT_VERSION 11
+#define NESTURBATOR_STATE_FORMAT_VERSION 12
 
 /* Result of a call. Values are fixed and only appended. */
 enum nesturbator_status {
@@ -295,6 +278,17 @@ enum nesturbator_status {
     NESTURBATOR_ERR_STATE_INVALID = 12
 };
 typedef enum nesturbator_status nesturbator_status;
+
+/* Effective timing profile reported for a loaded cartridge. */
+enum nesturbator_region { NESTURBATOR_REGION_NTSC = 0, NESTURBATOR_REGION_PAL = 1 };
+
+/* Host preference used by the opt-in regional loader. Explicit single-region NES 2 timing
+   metadata must agree with an explicit preference. */
+enum nesturbator_region_preference {
+    NESTURBATOR_REGION_PREFERENCE_AUTO = 0,
+    NESTURBATOR_REGION_PREFERENCE_NTSC = 1,
+    NESTURBATOR_REGION_PREFERENCE_PAL = 2
+};
 
 /* An emulator instance. All emulation state lives in it; instances are
    independent of each other. */
@@ -405,21 +399,22 @@ typedef struct nesturbator_cheat {
     { (uint32_t)sizeof(nesturbator_config), NESTURBATOR_ABI_VERSION, { NULL, NULL, NULL } }
 /* clang-format on */
 
-/* Output of nesturbator_get_info. Rates are exact fractions num/den. */
+/* Output of nesturbator_get_info. Rates are exact fractions num/den. NTSC is
+   reported for an unloaded instance; a loaded PAL instance reports PAL rates. */
 typedef struct nesturbator_info {
     uint32_t size;    /* in: sizeof(nesturbator_info) */
     uint32_t width;   /* pixels per row of the video output: 256 */
     uint32_t height;  /* rows of the video output: 240 */
-    uint32_t fps_num; /* frames per second, NTSC: 39375000 / 655171 */
+    uint32_t fps_num; /* frames per second, NTSC: 39375000 / 655171, PAL: 322445 / 6448 */
     uint32_t fps_den;
-    uint32_t sample_rate_num; /* audio samples per second: 48000 / 1 */
+    uint32_t sample_rate_num; /* samples per second: 48000 / 1 in both regions */
     uint32_t sample_rate_den;
 } nesturbator_info;
 
 /* In/out of nesturbator_run_frame. The caller owns both buffers.
  *
  * Video: native pixels, one uint16_t each, rows 0-239 in physical visible
- * scanline order, with row 0 rendered after pre-render scanline 261. The
+ * scanline order. Row 0 follows pre-render scanline 261 NTSC or 311 PAL. The
  * pre-render line does not evaluate sprites; its fetch loads stale secondary OAM
  * through a range test on the low eight bits of the line, so row 0 can show a
  * stale sprite but not a hidden Y=$FF one. Row y starts at
@@ -445,8 +440,9 @@ typedef struct nesturbator_info {
  * Audio: mono signed 16-bit samples at the info sample rate. The libretro
  * adapter duplicates each sample into left and right channels, preferring its
  * batch callback and using the single-sample callback only when batch is
- * unavailable (libretro.h L7453, L7465). A frame yields
- * 798 or 799 samples; the fraction carries over to the next frame. The
+ * unavailable (libretro.h L7453, L7465). NTSC produces 798 or 799 samples
+ * per frame. PAL produces 959 or 960. The fraction carries over to the next
+ * frame. The
  * pulse, triangle, noise and DMC state advances on CPU bus cycles and
  * contributes its DAC level to PCM. A DMC halt blocked by a CPU write retries
  * on the following CPU cycle; its sample read stays on GET, followed by the
@@ -470,7 +466,7 @@ typedef struct nesturbator_frame {
     int16_t *audio;          /* in: room for audio_capacity samples; may be
                                 NULL only when audio_capacity is 0 */
     uint32_t audio_capacity; /* in: samples that fit in audio */
-    uint32_t audio_count;    /* out: samples written to audio */
+    uint32_t audio_count;    /* out: samples written: NTSC 798/799, PAL 959/960 per frame */
     uint64_t frame_number;   /* out: frames run since power-on, 1 after the first;
                                 restored by nesturbator_load_state */
     uint64_t ticks;          /* out: cumulative emulated time in half master-clock periods
@@ -478,10 +474,18 @@ typedef struct nesturbator_frame {
                                 nesturbator_load_state,
                                 including the 7 CPU cycles of
                                 each nesturbator_reset; instructions may carry residual
-                                ticks across the nominal 714732-tick boundary.
-                                PPU vblank begins at scanline 241 dot 1 and ends
-                                at scanline 261 dot 1; a status read just before
-                                the start dot suppresses that frame's NMI edge.
+                                ticks across the nominal 714732-tick NTSC or
+                                1063920-tick PAL boundary; PAL targets the
+                                absolute nominal endpoint and carries
+                                instruction/DMA overrun into later frames.
+                                CPU cycles take 24 half-master ticks on NTSC
+                                and 32 on PAL. PAL uses its frame sequencer and
+                                noise/DMC period tables; the phase-based
+                                3/4-cycle $4017 reset delay is a 2A07 assumption.
+                                PPU vblank begins at scanline 241 dot 1 and ends at
+                                pre-render dot 1 (line 261 NTSC, 311 PAL); a
+                                status read just before the start dot suppresses
+                                that frame's NMI edge.
                                 A $2000 write raises an NMI only when bit 7
                                 changes from 0 to 1 while vblank is set;
                                 rewriting it with bit 7 still set does not,
@@ -532,7 +536,8 @@ nesturbator_status nesturbator_set_rom_cheats(nesturbator *inst, const nesturbat
 /* Frees an instance through the allocator it was created with. Accepts NULL. */
 void nesturbator_destroy(nesturbator *inst);
 
-/* Copies one bounded iNES v1 or NES 2 image into the instance. Supported
+/* Copies one bounded iNES v1 or NES 2 image into the instance. This entry point retains its
+   original strict NTSC contract: NES 2 timing byte 12 must be exactly zero. Supported
    boards are mapper 0 (NROM: 16 or 32 KiB PRG), mapper 1 (MMC1, submapper 0,
    or 5 with 32 KiB PRG: PRG a power of two from 32 to 512 KiB, 512 KiB only
    with 8 KiB CHR; 8 to 128 KiB CHR ROM or 8 KiB CHR RAM; PRG RAM of 0, 8, 16
@@ -594,6 +599,19 @@ void nesturbator_destroy(nesturbator *inst);
    NESTURBATOR_ERR_CARTRIDGE with the instance unchanged. Unload releases
    cartridge state. */
 nesturbator_status nesturbator_load_cartridge(nesturbator *inst, const void *data, size_t size);
+/* Opt-in regional counterpart to nesturbator_load_cartridge. NES 2 timing 0/1 declares NTSC/PAL,
+   timing 2 allows the supplied preference, and timing 3 (Dendy) is refused. Legacy iNES has no
+   timing declaration. Auto defaults legacy and multi-region images to NTSC; explicit preferences
+   select their region for those images. PAL accepts only the bounded board allowlist documented
+   in the README, after the same board and layout validation used by the strict loader. Refusal or
+   allocation failure leaves the active cartridge unchanged. Regular PAL DMC
+   requests may halt on the opcode/SYNC fetch. Later held bus addresses and
+   PAL abort/reload edges remain uncertain. */
+nesturbator_status nesturbator_load_cartridge_region(nesturbator *inst, const void *data,
+                                                     size_t size,
+                                                     enum nesturbator_region_preference preference);
+/* Returns the active cartridge region, or NTSC for NULL and no-content instances. */
+enum nesturbator_region nesturbator_get_region(const nesturbator *inst);
 /* Releases the cartridge and returns the instance to its just-created state with no
    cartridge: the test card, counters at zero, the PPU at the pre-render line. Safe with no
    cartridge loaded and with NULL. It does not change nesturbator_save_generation. After it the
@@ -690,11 +708,12 @@ void nesturbator_get_info(const nesturbator *inst, nesturbator_info *out);
  * no-cartridge audio is zero. */
 nesturbator_status nesturbator_run_frame(nesturbator *inst, nesturbator_frame *io);
 
-/* Copies up to `count` calibrated NTSC-to-sRGB XRGB8888 entries (0x00RRGGBB),
- * indexed by native pixel value (palette entry | emphasis << 6). Display data
- * only; the native pixels remain the canonical frame-hash input. Copies
- * min(count, 512) entries; out NULL or count 0 does nothing. inst is reserved
- * for per-PPU-revision tables and may be NULL. */
+/* Copies up to 512 XRGB8888 entries (0x00RRGGBB), indexed by the native pixel
+ * value (palette entry | raw emphasis << 6). A loaded PAL cartridge selects
+ * the NESdev 2C07 wiki display model. NTSC, no cartridge and NULL select the
+ * calibrated NTSC table. Raw PPUMASK bits 5, 6 and 7 select green, red and blue
+ * emphasis in PAL. The tables convert native pixels for display and have no
+ * effect on frame hashes. NULL output or count 0 does nothing. */
 void nesturbator_get_palette(const nesturbator *inst, uint32_t *out_xrgb8888, uint32_t count);
 
 /* Soft reset: the console's Reset button. Call it between frames.
@@ -782,9 +801,9 @@ uint64_t nesturbator_save_generation(const nesturbator *inst);
  * stay synchronous: they finish any restored entry before the next instruction boundary, and do
  * not expose an exact mid-entry stop.
  *
- * nesturbator_state_size returns the exact length of a state of the loaded cartridge: 0 for a
- * NULL instance or with no cartridge, otherwise constant from a successful load until unload. It
- * does not change the instance.
+ * nesturbator_state_size returns the exact state length for the loaded cartridge and region.
+ * It returns 0 for a NULL instance or no cartridge and stays constant until replacement or unload.
+ * It does not change the instance.
  *
  * nesturbator_save_state writes exactly nesturbator_state_size bytes to buf and leaves any bytes
  * beyond them alone. It changes nothing in the instance and writes buf only when it returns
@@ -800,23 +819,23 @@ uint64_t nesturbator_save_generation(const nesturbator *inst);
  *  2. size below the 64-byte header gives NESTURBATOR_ERR_STATE_SIZE.
  *  3. A bad magic, or a format version other than NESTURBATOR_STATE_FORMAT_VERSION, gives
  *     NESTURBATOR_ERR_STATE_FORMAT.
- *  4. No cartridge loaded, or a mapper, submapper, region or ROM CRC-32 that differs from the
- *     loaded cartridge's, gives NESTURBATOR_ERR_STATE_CARTRIDGE. Identity comes before length
- *     because the length depends on the cartridge.
+ *  4. No cartridge loaded or a mismatch in mapper, submapper, resolved region or ROM CRC-32
+ *     gives NESTURBATOR_ERR_STATE_CARTRIDGE. Identity comes
+ *     before length because the length depends on the cartridge.
  *  5. size other than nesturbator_state_size, or other than the header's total size, gives
  *     NESTURBATOR_ERR_STATE_SIZE.
  *  6. A CRC-32 mismatch gives NESTURBATOR_ERR_STATE_CHECKSUM.
  *  7. A header size other than 64, a reserved header byte other than zero, or any field out of
  *     range gives NESTURBATOR_ERR_STATE_INVALID. Out of range includes a PPU position more than
- *     one dot (8 ticks) ahead of the header's ticks or a whole frame or more behind them, and a
+ *     one dot (8 NTSC ticks or 10 PAL ticks) ahead of the header's ticks or a whole frame or more
+ *     behind them, a PAL frame number ahead of the elapsed ticks, and a
  *     header ticks above 2^62 (a count near 2^64 would wrap the frame loop), so a hostile state
  *     cannot make the next frame run for longer than about one frame of emulated work. The one
- *     accepted lead is the deferred second $2006 write at a tile boundary, which leaves the PPU
- *     one address dot past the CPU.
- * A flipped byte therefore reports the first check it breaks: the magic or version gives
- * FORMAT, an identity field gives CARTRIDGE, the total size gives SIZE, and any other byte,
- * including the recorded behaviour revision, gives CHECKSUM. The behaviour revision is recorded
- * and not enforced, so a state saved before an emulation fix loads but may diverge.
+ *     accepted NTSC lead is the deferred second $2006 write at a tile boundary, which leaves the
+ * PPU one address dot past the CPU. A flipped byte therefore reports the first check it breaks: the
+ * magic or version gives FORMAT, an identity field gives CARTRIDGE, the total size gives SIZE, and
+ * any other byte, including the recorded behaviour revision, gives CHECKSUM. The behaviour revision
+ * is recorded and not enforced, so a state saved before an emulation fix loads but may diverge.
  * Test oracles that require the current behavior must explicitly bind the recorded revision,
  * content and intended absolute frame in addition to successful native loading. A displayed
  * frame (including a host's run-ahead lead) does not prove committed state or speculative audio.
@@ -956,7 +975,8 @@ uint64_t nesturbator_save_generation(const nesturbator *inst);
  * restores frame_number and ticks, so the first frame after a load reports the frame number and
  * ticks of the uninterrupted run. The video frame buffer, caller's PCM output and transient
  * staged PCM are not in a state; APU sample phase and synthesizer/filter history are saved machine
- * state, including when frame zero has emitted no PCM. Load never
+ * state, including when frame zero has emitted no PCM. PAL also saves unread PCM generated for
+ * later frames. Load never
  * returns NESTURBATOR_STOP_JAM: a state saved after a JAM opcode restores the latch and the next
  * nesturbator_run_frame returns NESTURBATOR_STOP_JAM, and a state saved before one clears it.
  *
@@ -969,7 +989,7 @@ uint64_t nesturbator_save_generation(const nesturbator *inst);
  *   16  4  behaviour revision, NESTURBATOR_BEHAVIOUR_REVISION of the saving library
  *   20  2  mapper id
  *   22  1  submapper
- *   23  1  region, 0 for NTSC
+ *   23  1  region, 0 for NTSC or 1 for PAL
  *   24  4  ROM CRC-32 (IEEE, reflected polynomial 0xEDB88320) of the 16 iNES header bytes, the
  *          PRG ROM and the CHR ROM; not CHR RAM, not the trainer
  *   28  4  state CRC-32 of every byte of the state except these four
@@ -977,9 +997,10 @@ uint64_t nesturbator_save_generation(const nesturbator *inst);
  *   40  8  ticks
  *   48 16  reserved, zero
  * The machine fields follow, then the whole PRG RAM, then the 8 KiB CHR RAM when the board has
- * it. A state carries no pointer, host path, time stamp or padding.
- * Battery RAM is part of the PRG RAM, so a load replaces it; rewinding past an in-game save
- * reverts the save RAM. */
+ * it. PAL adds a 16-bit unread sample count and 1024 signed 16-bit PCM slots after the synthesis
+ * history. Samples are in playback order with zero padding. A state carries no pointer, host path,
+ * time stamp or padding. Battery RAM is part of the PRG RAM, so a load replaces it; rewinding past
+ * an in-game save reverts the save RAM. */
 size_t nesturbator_state_size(const nesturbator *inst);
 nesturbator_status nesturbator_save_state(const nesturbator *inst, void *buf, size_t capacity);
 nesturbator_status nesturbator_load_state(nesturbator *inst, const void *buf, size_t size);

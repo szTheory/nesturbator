@@ -4,6 +4,16 @@
 #define NESTURBATOR_INTERNAL_H
 
 #include "nesturbator.h"
+
+/* Keep the two constant APU instantiations. Ordinary inline heuristics
+   otherwise retain a runtime region check inside the APU hot path. */
+#if defined(_MSC_VER)
+#define NESTURBATOR__TIMING_INLINE __forceinline
+#elif defined(__GNUC__) || defined(__clang__)
+#define NESTURBATOR__TIMING_INLINE inline __attribute__((always_inline))
+#else
+#define NESTURBATOR__TIMING_INLINE inline
+#endif
 #include "mapper.h"
 
 /* Time unit: one tick is half a master-clock period; NTSC has 24 ticks per
@@ -11,11 +21,14 @@
    is 89341 and a half dots, 714732 ticks, which is exactly the reported frame rate
    39375000/655171 (01-RESEARCH Open Question 1). */
 #define NESTURBATOR_TICKS_PER_FRAME 714732u
+#define NESTURBATOR_PAL_TICKS_PER_FRAME 1063920u
 
 /* Audio: 352 samples at 48000 Hz per 13125 CPU cycles, that is per 315000
    ticks (D-09, 01-RESEARCH Pattern 2). */
 #define NESTURBATOR_AUDIO_SAMPLES_PER_PERIOD 352u
 #define NESTURBATOR_AUDIO_TICKS_PER_PERIOD 315000u
+#define NESTURBATOR_PAL_AUDIO_SAMPLES_PER_PERIOD 640u
+#define NESTURBATOR_PAL_AUDIO_TICKS_PER_PERIOD 709379u
 #define NESTURBATOR_SYNTH_TAPS 16u
 #define NESTURBATOR_SYNTH_PHASES 32u
 #define NESTURBATOR_SYNTH_RING_CAPACITY 1024u
@@ -251,6 +264,10 @@ struct nesturbator__ppu {
        $2000, $2001, $2005 and $2006 are dropped. Load and unload zero the PPU,
        so power-on has no such window (D-17). */
     uint8_t reset_flag;
+    /* Derived timing profile, refreshed from the loaded cartridge before a PPU step. These
+       values are not serialized; PAL snapshots are fenced and NTSC retains its 8-tick path. */
+    uint8_t dot_ticks;
+    uint16_t pre_render_line;
     /* $2007 data port: dots left until a rendering-time read loads the buffer
        and the byte the last fetch read left on the pins. Both bytes are saved. */
     uint8_t dp_wait, fetch_byte;
@@ -260,16 +277,15 @@ struct nesturbator__ppu {
 
 /* The PPU I/O bus holds its last value for 160000 dots, then reads zero. The decay is modelled
    at the conservative 30 ms end of the measured 3-30 ms range, without platform time sources.
-   [HWP.04] The age is not counted per dot: the dot loop adds eight ticks per dot, so the age is the
-   tick difference since the byte was set divided by eight, evaluated when the byte is read. The
-   subtraction wraps, so a stamp moved below zero by nesturbator__ppu_io_set_age still gives the
-   age it was given. */
+   [HWP.04] NTSC dots are eight ticks; PAL dots are ten. The subtraction wraps, so a stamp moved
+   below zero by nesturbator__ppu_io_set_age still gives the age it was given. */
 #define NESTURBATOR__PPU_IO_DECAY_DOTS 160000u
 
 /* Dots since the bus byte was set, capped at the decay limit. */
 static inline uint32_t nesturbator__ppu_io_age(const struct nesturbator__ppu *p)
 {
-    uint64_t age = (p->ppu_ticks - p->io_bus_stamp) >> 3;
+    uint64_t delta = p->ppu_ticks - p->io_bus_stamp;
+    uint64_t age = p->dot_ticks == 10u ? delta / 10u : delta >> 3;
     return age < NESTURBATOR__PPU_IO_DECAY_DOTS ? (uint32_t)age : NESTURBATOR__PPU_IO_DECAY_DOTS;
 }
 
@@ -289,7 +305,8 @@ static inline void nesturbator__ppu_io_set(struct nesturbator__ppu *p, uint8_t v
 /* Gives the byte the age a loader or a test wants (at most the decay limit). */
 static inline void nesturbator__ppu_io_set_age(struct nesturbator__ppu *p, uint32_t age)
 {
-    p->io_bus_stamp = p->ppu_ticks - ((uint64_t)age << 3);
+    uint64_t ticks = p->dot_ticks == 10u ? (uint64_t)age * 10u : (uint64_t)age << 3;
+    p->io_bus_stamp = p->ppu_ticks - ticks;
 }
 
 /* Moves ppu_ticks and keeps the age of the bus byte, as a running PPU would. */
@@ -311,6 +328,8 @@ struct nesturbator__cartridge {
     size_t save_size;    /* N */
     size_t chr_size;     /* CHR-ROM size the loader validated, or 8192 for CHR-RAM */
     uint8_t chr_is_ram;
+    uint8_t m2_delta; /* additional half-master ticks per M2 interval */
+    uint8_t region;   /* enum nesturbator_region; NTSC when no cartridge is loaded */
     /* CRC-32 of the 16 header bytes, the PRG ROM and the CHR ROM (not CHR RAM, not the trainer),
        set once by nesturbator_load_cartridge. A state carries it as the ROM's identity. */
     uint32_t rom_crc32;
@@ -372,6 +391,29 @@ struct nesturbator {
     uint32_t cheat_count;
     struct nesturbator__cheat_entry cheats[NESTURBATOR_CHEAT_MAX];
 };
+
+static inline uint8_t nesturbator__is_pal(const struct nesturbator *nes)
+{
+    return (uint8_t)(nes->cart.region == NESTURBATOR_REGION_PAL);
+}
+
+static inline uint32_t nesturbator__frame_ticks(const struct nesturbator *nes)
+{
+    return nesturbator__is_pal(nes) != 0u ? NESTURBATOR_PAL_TICKS_PER_FRAME
+                                          : NESTURBATOR_TICKS_PER_FRAME;
+}
+
+static inline uint32_t nesturbator__sample_ticks_numerator(const struct nesturbator *nes)
+{
+    return nesturbator__is_pal(nes) != 0u ? NESTURBATOR_PAL_AUDIO_SAMPLES_PER_PERIOD
+                                          : NESTURBATOR_AUDIO_SAMPLES_PER_PERIOD;
+}
+
+static inline uint32_t nesturbator__sample_ticks_denominator(const struct nesturbator *nes)
+{
+    return nesturbator__is_pal(nes) != 0u ? NESTURBATOR_PAL_AUDIO_TICKS_PER_PERIOD
+                                          : NESTURBATOR_AUDIO_TICKS_PER_PERIOD;
+}
 
 /* Applies the host's read-time substitution table to a CPU read-cycle value.
    Only $8000-$FFFF is eligible. The first entry whose address matches and
@@ -475,6 +517,7 @@ static inline uint8_t nesturbator__map_cpu_read(struct nesturbator *nes, uint16_
 /* One CPU read cycle at addr: advances time by one CPU cycle and returns the
    value on the data bus (src/bus.c in the library). */
 uint8_t nesturbator__bus_read(struct nesturbator *nes, uint16_t addr);
+uint8_t nesturbator__bus_read_sync(struct nesturbator *nes, uint16_t addr);
 /* One CPU write cycle of value to addr (src/bus.c in the library). */
 void nesturbator__bus_write(struct nesturbator *nes, uint16_t addr, uint8_t value);
 /* dmc_sample_ready is 0 on the resumed read immediately after a DMC memory
@@ -505,6 +548,7 @@ uint32_t nesturbator__synth_drain(struct nesturbator *nes, int16_t *out, uint32_
 extern const int16_t nesturbator__synth_kernel[NESTURBATOR_SYNTH_PHASES][NESTURBATOR_SYNTH_TAPS];
 extern const uint16_t nesturbator__pulse_mix[31];
 extern const uint16_t nesturbator__tnd_mix[16][16][128];
+void nesturbator__ppu_refresh_timing_profile(struct nesturbator *nes);
 void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks);
 /* Rebuild the derived spr_next from the counters and halted bits after a state load. */
 void nesturbator__ppu_rebuild_sprite_next(struct nesturbator__ppu *ppu);

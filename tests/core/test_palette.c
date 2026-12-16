@@ -4,6 +4,8 @@
 
 #include "nesturbator.h"
 #include "../check.h"
+#include "../ines.h"
+#include "../../runner/sha256.h"
 
 #define SENTINEL 0xDEADBEEFu
 
@@ -22,6 +24,52 @@ static uint32_t blue(uint32_t c)
 static uint32_t luma(uint32_t c)
 {
     return 299u * red(c) + 587u * green(c) + 114u * blue(c);
+}
+
+static void check_pal_palette(nesturbator *inst, const uint32_t *ntsc)
+{
+    static uint8_t rom[16u + INES_PRG_BANK + INES_CHR_BANK];
+    struct ines_spec spec = {0};
+    spec.nes2 = 1u;
+    spec.prg_16k = 1u;
+    spec.chr_8k = 1u;
+    spec.reset_vector = 0x8000u;
+    CHECK_EQ_U64(ines_build(rom, sizeof rom, &spec), sizeof rom);
+    rom[12] = 1u;
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, rom, sizeof rom,
+                                                   NESTURBATOR_REGION_PREFERENCE_AUTO),
+                 NESTURBATOR_OK);
+    uint32_t pal[513];
+    pal[512] = SENTINEL;
+    nesturbator_get_palette(inst, pal, 513u);
+    CHECK_EQ_HEX(pal[512], SENTINEL);
+    CHECK_EQ_HEX(pal[0x016], 0x932824u);
+    CHECK_EQ_HEX(pal[0x056], 0x8e1914u);
+    CHECK_EQ_HEX(pal[0x096], 0x6f2304u);
+    CHECK_EQ_HEX(pal[0x116], 0x75172eu);
+    /* The published 2C07 RGB digest uses packed RGB bytes, independent of host byte order. */
+    uint8_t rgb[512u * 3u], digest[32];
+    char hex[65];
+    nesturbator_run_sha256 hash;
+    for (unsigned i = 0u; i < 512u; ++i) {
+        CHECK(pal[i] <= 0xffffffu);
+        rgb[i * 3u] = (uint8_t)(pal[i] >> 16);
+        rgb[i * 3u + 1u] = (uint8_t)(pal[i] >> 8);
+        rgb[i * 3u + 2u] = (uint8_t)pal[i];
+    }
+    nesturbator_run_sha256_init(&hash);
+    nesturbator_run_sha256_update(&hash, rgb, sizeof rgb);
+    nesturbator_run_sha256_final(&hash, digest);
+    nesturbator_run_sha256_hex(digest, hex);
+    CHECK(strcmp(hex, "cb052e4ef8c738c19c2304804e3851d5afd2ba8bf68ed810cabd69de0fe9e9e5") == 0);
+    CHECK_EQ_U64(nesturbator_reset(inst), NESTURBATOR_OK);
+    nesturbator_get_palette(inst, pal, 512u);
+    CHECK_EQ_HEX(pal[0x056], 0x8e1914u);
+    nesturbator_unload_cartridge(inst);
+    nesturbator_get_palette(inst, pal, 512u);
+    CHECK(memcmp(pal, ntsc, 512u * sizeof pal[0]) == 0);
+    nesturbator_get_palette(NULL, pal, 512u);
+    CHECK(memcmp(pal, ntsc, 512u * sizeof pal[0]) == 0);
 }
 
 int main(void)
@@ -99,6 +147,7 @@ int main(void)
         }
     }
 
+    check_pal_palette(inst, pal);
     nesturbator_destroy(inst);
     CHECK_DONE();
 }

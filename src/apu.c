@@ -1,5 +1,5 @@
-/* NTSC RP2A03 APU channel clocks. Hardware facts are from
-   NES-HARDWARE-CPU-APU.md section 4 (HWC.08, HWC.10, HWC.11). */
+/* Regional APU clocks. NTSC RP2A03 facts are from NES-HARDWARE-CPU-APU.md
+   section 4 (HWC.08, HWC.10, HWC.11); PAL table sources are cited below. */
 #include "internal.h"
 
 #include <string.h>
@@ -12,6 +12,11 @@ static const uint16_t noise_period[16] = {4u,   8u,   16u,  32u,  64u,  96u,   1
                                           202u, 254u, 380u, 508u, 762u, 1016u, 2034u, 4068u};
 static const uint16_t dmc_period[16] = {428u, 380u, 340u, 320u, 286u, 254u, 226u, 214u,
                                         190u, 160u, 142u, 128u, 106u, 84u,  72u,  54u};
+/* RP2A07 timer periods from the NESdev APU Noise and APU DMC tables. */
+static const uint16_t pal_noise_period[16] = {4u,   8u,   14u,  30u,  60u,  88u,  118u,  148u,
+                                              188u, 236u, 354u, 472u, 708u, 944u, 1890u, 3778u};
+static const uint16_t pal_dmc_period[16] = {398u, 354u, 316u, 298u, 276u, 236u, 210u, 198u,
+                                            176u, 148u, 132u, 118u, 98u,  78u,  66u,  50u};
 static const uint8_t triangle_sequence[32] = {15u, 14u, 13u, 12u, 11u, 10u, 9u,  8u,  7u,  6u, 5u,
                                               4u,  3u,  2u,  1u,  0u,  0u,  1u,  2u,  3u,  4u, 5u,
                                               6u,  7u,  8u,  9u,  10u, 11u, 12u, 13u, 14u, 15u};
@@ -90,8 +95,10 @@ static void update_mixed_level(struct nesturbator *nes)
     nes->apu.mixed_level_valid = 1u;
     if (level == nes->synth.mixed_level)
         return;
-    if (nes->transition_sink != NULL)
-        nes->transition_sink(nes->transition_sink_context, nes->ticks / 24u, level);
+    if (nes->transition_sink != NULL) {
+        uint64_t cycle = nesturbator__is_pal(nes) != 0u ? nes->cpu_cycle : nes->ticks / 24u;
+        nes->transition_sink(nes->transition_sink_context, cycle, level);
+    }
     nesturbator__synth_transition(nes, level);
 }
 
@@ -180,13 +187,19 @@ void nesturbator__apu_begin_frame(struct nesturbator *nes, int16_t *samples, uin
     nes->apu.sample_output = samples;
     nes->apu.sample_limit = count;
     nes->apu.sample_count = 0u;
-    nes->apu.sample_phase = nes->audio_rem;
+    if (nesturbator__is_pal(nes) == 0u)
+        nes->apu.sample_phase = nes->audio_rem;
     update_mixed_level(nes);
 }
 
 void nesturbator__apu_end_frame(struct nesturbator *nes)
 {
-    if (nes->apu.sample_output != NULL && nes->apu.sample_count != 0u) {
+    if (nes->apu.sample_output != NULL && nesturbator__is_pal(nes) != 0u) {
+        uint32_t drained =
+            nesturbator__synth_drain(nes, nes->apu.sample_output, nes->apu.sample_limit);
+        if (drained != nes->apu.sample_limit)
+            nes->synth.overflow = 1u;
+    } else if (nes->apu.sample_output != NULL && nes->apu.sample_count != 0u) {
         uint32_t drained =
             nesturbator__synth_drain(nes, nes->apu.sample_output, nes->apu.sample_count);
         if (drained < nes->apu.sample_count) {
@@ -220,7 +233,8 @@ void nesturbator__dmc_stop_window(struct nesturbator *nes)
         dmc->abort_delay = (uint8_t)clocks;
 }
 
-void nesturbator__apu_clock(struct nesturbator *nes, uint8_t dmc_sample_ready)
+static NESTURBATOR__TIMING_INLINE void clock_apu(struct nesturbator *nes, uint8_t dmc_sample_ready,
+                                                 uint8_t pal)
 {
     uint8_t level_changed = (uint8_t)(nes->apu.mixed_level_valid == 0u);
     if (nes->apu.frame_irq_clear_pending != 0u && nes->bus.apu_get_put_phase != 0u) {
@@ -253,7 +267,10 @@ void nesturbator__apu_clock(struct nesturbator *nes, uint8_t dmc_sample_ready)
     }
     struct nesturbator__noise *noise = &nes->apu.noise;
     if (noise->counter == 0u) {
-        noise->counter = noise_period[noise->reg[2] & 0x0fu];
+        uint16_t period = noise_period[noise->reg[2] & 0x0fu];
+        if (pal != 0u)
+            period = pal_noise_period[noise->reg[2] & 0x0fu];
+        noise->counter = period;
         if ((nes->apu.enabled & 8u) != 0u && noise->length != 0u)
             level_changed = 1u;
         /* RP2A03G's measured power-up LFSR is zero; its first clock shifts in
@@ -295,7 +312,9 @@ void nesturbator__apu_clock(struct nesturbator *nes, uint8_t dmc_sample_ready)
         if (output_clock != 0u) {
             uint16_t period = dmc->timer;
             if (period == 0u)
-                period = (uint16_t)(dmc_period[dmc->reg[0] & 0x0fu] / 2u);
+                period = (uint16_t)((pal != 0u ? pal_dmc_period[dmc->reg[0] & 0x0fu]
+                                               : dmc_period[dmc->reg[0] & 0x0fu]) /
+                                    2u);
             dmc->counter = period;
             if (dmc->bits == 0u) {
                 /* The output unit clocks eight-bit cycles even with no
@@ -350,6 +369,25 @@ void nesturbator__apu_clock(struct nesturbator *nes, uint8_t dmc_sample_ready)
                 length_clock(&nes->apu);
             }
         }
+    } else if (pal != 0u) {
+        /* RP2A07 quarter/half clocks and IRQ window, per the PAL schedule in
+           NESdev Wiki "APU Frame Counter". */
+        nes->apu.frame_cycle++;
+        uint32_t cycle = nes->apu.frame_cycle;
+        if (cycle == 8313u || cycle == 16627u || cycle == 24939u ||
+            (nes->apu.frame_mode == 0u && cycle == 33253u) ||
+            (nes->apu.frame_mode != 0u && cycle == 41565u)) {
+            level_changed = 1u;
+            frame_quarter_clock(&nes->apu);
+            if (cycle == 16627u || (nes->apu.frame_mode == 0u && cycle == 33253u) ||
+                (nes->apu.frame_mode != 0u && cycle == 41565u))
+                length_clock(&nes->apu);
+        }
+        if (nes->apu.frame_mode == 0u && (cycle == 33252u || cycle == 33253u || cycle == 33254u))
+            nes->apu.frame_irq = (uint8_t)(cycle != 33254u || nes->apu.frame_irq_inhibit == 0u);
+        if ((nes->apu.frame_mode == 0u && cycle >= 33254u) ||
+            (nes->apu.frame_mode != 0u && cycle >= 41566u))
+            nes->apu.frame_cycle = 0u;
     } else {
         nes->apu.frame_cycle++;
         if (nes->apu.frame_cycle == 7457u || nes->apu.frame_cycle == 14913u ||
@@ -380,14 +418,26 @@ void nesturbator__apu_clock(struct nesturbator *nes, uint8_t dmc_sample_ready)
        The transient validity flag forces the first clock after state load. */
     if (level_changed != 0u)
         update_mixed_level(nes);
-    nes->apu.sample_phase += 24u * NESTURBATOR_AUDIO_SAMPLES_PER_PERIOD;
-    if (nes->apu.sample_phase >= NESTURBATOR_AUDIO_TICKS_PER_PERIOD) {
-        nes->apu.sample_phase -= NESTURBATOR_AUDIO_TICKS_PER_PERIOD;
-        if (nes->apu.sample_output != NULL && nes->apu.sample_count < nes->apu.sample_limit) {
+    const uint32_t sample_den =
+        pal != 0u ? NESTURBATOR_PAL_AUDIO_TICKS_PER_PERIOD : NESTURBATOR_AUDIO_TICKS_PER_PERIOD;
+    nes->apu.sample_phase += pal != 0u ? 32u * NESTURBATOR_PAL_AUDIO_SAMPLES_PER_PERIOD
+                                       : 24u * NESTURBATOR_AUDIO_SAMPLES_PER_PERIOD;
+    if (nes->apu.sample_phase >= sample_den) {
+        nes->apu.sample_phase -= sample_den;
+        if (nes->apu.sample_output != NULL &&
+            (pal != 0u || nes->apu.sample_count < nes->apu.sample_limit)) {
             nesturbator__synth_sample(nes);
             nes->apu.sample_count++;
         }
     }
+}
+
+void nesturbator__apu_clock(struct nesturbator *nes, uint8_t dmc_sample_ready)
+{
+    if (nesturbator__is_pal(nes) != 0u)
+        clock_apu(nes, dmc_sample_ready, 1u);
+    else
+        clock_apu(nes, dmc_sample_ready, 0u);
 }
 
 /* Soft reset. NESdev Wiki "CPU power up state", after reset: $4015 = 0, triangle phase 0,
@@ -434,7 +484,9 @@ static void apu_write_register(struct nesturbator *nes, uint16_t addr, uint8_t v
         nes->apu.frame_pending_mode = (uint8_t)((value >> 7) & 1u);
         /* The bus has clocked the write cycle before register decode. GET
            writes take four subsequent cycles and PUT writes take three;
-           AccuracyCoin page 14 exercises both edges. */
+           AccuracyCoin page 14 exercises both NTSC edges. The same phase-based
+           3/4-cycle PAL delay is an assumption carried from the bounded 2A07
+           model, not a separately source-pinned PAL measurement. */
         nes->apu.frame_reset_delay = (uint8_t)(nes->bus.apu_get_put_phase != 0u ? 4u : 3u);
         nesturbator__irq_update(nes);
         return;
@@ -532,7 +584,9 @@ static void apu_write_register(struct nesturbator *nes, uint16_t addr, uint8_t v
         unsigned reg = (unsigned)(addr - 0x4010u);
         dmc->reg[reg] = value;
         if (reg == 0u) {
-            dmc->timer = (uint16_t)(dmc_period[value & 0x0fu] / 2u);
+            uint16_t period = nesturbator__is_pal(nes) != 0u ? pal_dmc_period[value & 0x0fu]
+                                                             : dmc_period[value & 0x0fu];
+            dmc->timer = (uint16_t)(period / 2u);
             if ((value & 0x80u) == 0u)
                 dmc->irq = 0u;
             nesturbator__irq_update(nes);

@@ -146,6 +146,40 @@ static bool scratch_state_crc(uint32_t *crc)
     return true;
 }
 
+#define NT_REGION_OPTION_KEY "nesturbator_region"
+
+static struct retro_core_option_v2_definition region_definitions[] = {
+    {.key = NT_REGION_OPTION_KEY,
+     .desc = "Region preference",
+     .info = "Applied when content loads. Conflicting NES 2.0 region metadata is refused.",
+     .values = {{.value = "Auto"}, {.value = "NTSC"}, {.value = "PAL"}},
+     .default_value = "Auto"},
+    {0}};
+static struct retro_core_options_v2 region_options = {NULL, region_definitions};
+static struct retro_variable region_variables[] = {
+    {NT_REGION_OPTION_KEY, "Region preference; Auto|NTSC|PAL"}, {NULL, NULL}};
+
+static void register_region_option(void)
+{
+    unsigned version = 0u;
+    if (env_cb(RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION, &version) && version >= 2u &&
+        env_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &region_options))
+        return;
+    (void)env_cb(RETRO_ENVIRONMENT_SET_VARIABLES, region_variables);
+}
+
+static enum nesturbator_region_preference load_region_preference(void)
+{
+    struct retro_variable variable = {NT_REGION_OPTION_KEY, NULL};
+    if (env_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &variable) && variable.value != NULL) {
+        if (strcmp(variable.value, "NTSC") == 0)
+            return NESTURBATOR_REGION_PREFERENCE_NTSC;
+        if (strcmp(variable.value, "PAL") == 0)
+            return NESTURBATOR_REGION_PREFERENCE_PAL;
+    }
+    return NESTURBATOR_REGION_PREFERENCE_AUTO;
+}
+
 /* L7511: called before retro_init. Declaring no-game support (18, L1051)
    makes the frontend call retro_load_game(NULL) (L1040-1051). The log
    interface is queried once here and stored for refused cheat codes; a
@@ -159,6 +193,7 @@ void retro_set_environment(retro_environment_t cb)
     env_cb = cb;
     if (cb != NULL) {
         (void)cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &no_game);
+        register_region_option();
         memset(&log, 0, sizeof log);
         if (cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &log)) {
             log_cb = log.log;
@@ -191,10 +226,17 @@ void retro_set_input_state(retro_input_state_t cb)
 
 /* L7580: one instance lives from here to retro_deinit. A failed create leaves
    inst NULL and retro_load_game then returns false. */
+static nesturbator *create_machine(void)
+{
+    nesturbator_config cfg = NESTURBATOR_CONFIG_INIT;
+    nesturbator *machine = NULL;
+    if (nesturbator_create(&cfg, &machine) != NESTURBATOR_OK)
+        return NULL;
+    return machine;
+}
+
 void retro_init(void)
 {
-    nesturbator_config cfg;
-
     invalidate_presentation();
     free_scratch();
     nesturbator_destroy(inst);
@@ -203,12 +245,7 @@ void retro_init(void)
        must not reappear through the next rebuild. */
     memset(cheat_slot, 0, sizeof cheat_slot);
     memset(cheat_slot_valid, 0, sizeof cheat_slot_valid);
-    memset(&cfg, 0, sizeof cfg);
-    cfg.size = (uint32_t)sizeof cfg;
-    cfg.abi = NESTURBATOR_ABI_VERSION;
-    if (nesturbator_create(&cfg, &inst) != NESTURBATOR_OK) {
-        inst = NULL;
-    }
+    inst = create_machine();
 }
 
 /* L7594: reset every global; the module may be used again. */
@@ -568,51 +605,57 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code)
     cheat_rebuild();
 }
 
-/* L7761. A NULL game starts the test card; non-NULL content is loaded through
-   the public NROM API. XRGB8888 is chosen here (L861); the
-   default 0RGB1555 is deprecated (L5620-5647). */
+/* L7761. Stage a replacement machine and its presentation buffer before
+   retiring the active game. A refused replacement keeps all adapter state. */
 bool retro_load_game(const struct retro_game_info *game)
 {
     enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
+    nesturbator *replacement;
+    uint8_t *replacement_scratch = NULL;
+    uint8_t *replacement_save = NULL;
+    size_t replacement_save_size = 0u;
+    size_t replacement_scratch_size;
 
-    if (game != NULL && (game->data == NULL || game->size == 0u)) {
+    if (game != NULL && (game->data == NULL || game->size == 0u))
         return false;
-    }
-    if (env_cb == NULL || !env_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) {
+    if (inst == NULL || env_cb == NULL)
         return false;
-    }
-    if (inst == NULL) {
+    replacement = create_machine();
+    if (replacement == NULL)
         return false;
+    if (game != NULL &&
+        nesturbator_load_cartridge_region(replacement, game->data, game->size,
+                                          load_region_preference()) != NESTURBATOR_OK)
+        goto refuse;
+
+    replacement_scratch_size = nesturbator_state_size(replacement);
+    if (replacement_scratch_size != 0u) {
+        replacement_scratch = (uint8_t *)malloc(replacement_scratch_size);
+        if (replacement_scratch == NULL)
+            goto refuse;
     }
-    /* Drop the cached span before the cartridge it points into is released. */
-    save_data = NULL;
-    save_size = 0u;
+    if (!env_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format))
+        goto refuse;
+    if (game != NULL)
+        (void)nesturbator_get_memory(replacement, NESTURBATOR_MEMORY_SAVE_RAM, &replacement_save,
+                                     &replacement_save_size);
+
     invalidate_presentation();
     free_scratch();
-    nesturbator_unload_cartridge(inst);
-    if (game != NULL &&
-        nesturbator_load_cartridge(inst, game->data, game->size) != NESTURBATOR_OK) {
-        return false;
-    }
-    /* Room for the state the presentation identity reads; the test card has none (size 0). */
-    scratch_size = nesturbator_state_size(inst);
-    if (scratch_size != 0u && (scratch = (uint8_t *)malloc(scratch_size)) == NULL) {
-        scratch_size = 0u;
-        nesturbator_unload_cartridge(inst);
-        return false;
-    }
+    nesturbator_destroy(inst);
+    inst = replacement;
+    scratch = replacement_scratch;
+    scratch_size = replacement_scratch_size;
+    save_data = replacement_save;
+    save_size = replacement_save_size;
     nesturbator_get_palette(inst, palette, 512u);
-    /* The span is fetched at each successful load and dropped at unload: the host reads and
-       writes it directly (L498-517). */
-    if (game != NULL && nesturbator_get_memory(inst, NESTURBATOR_MEMORY_SAVE_RAM, &save_data,
-                                               &save_size) != NESTURBATOR_OK) {
-        save_data = NULL;
-        save_size = 0u;
-    }
-    /* The core clears its table on a successful load; the adapter's slots
-       belong to the previous image and go with it. */
     cheat_clear_all();
     return true;
+
+refuse:
+    free(replacement_scratch);
+    nesturbator_destroy(replacement);
+    return false;
 }
 
 bool retro_load_game_special(unsigned game_type, const struct retro_game_info *info,
@@ -635,10 +678,11 @@ void retro_unload_game(void)
     cheat_clear_all();
 }
 
-/* L7812: 0 is NTSC. */
+/* L7812: report the region of the active machine. */
 unsigned retro_get_region(void)
 {
-    return RETRO_REGION_NTSC;
+    return nesturbator_get_region(inst) == NESTURBATOR_REGION_PAL ? RETRO_REGION_PAL
+                                                                  : RETRO_REGION_NTSC;
 }
 
 /* L7826, L498-517: RETRO_MEMORY_SAVE_RAM is the battery span. The host reads it to write the
