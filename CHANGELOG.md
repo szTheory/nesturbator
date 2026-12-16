@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.29](https://github.com/szTheory/nesturbator/compare/v0.1.28...v0.1.29) (2026-12-16)
+
+
+### Features
+
+* **ppu:** correct rendering-time data-port reads ([#120](https://github.com/szTheory/nesturbator/issues/120)) ([33ae720](https://github.com/szTheory/nesturbator/commit/33ae720ce4f557cf473ed4ff3962452f99d48fef))
+
 ## [0.1.28](https://github.com/szTheory/nesturbator/compare/v0.1.27...v0.1.28) (2026-12-15)
 
 
