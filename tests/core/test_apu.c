@@ -8,9 +8,29 @@
 #include "../state_test.h"
 
 #define FRAME_SAMPLES 798u
+#define FCGMK_APU_IMAGE_SIZE (16u + 262144u + 131072u)
 static uint16_t pixels[256u * 240u];
 static int16_t samples[FRAME_SAMPLES];
 static int16_t pal_samples[1024u];
+static int16_t fcgmk_pcm[16u];
+static int16_t fcgmk_frame_pcm[1024u];
+static uint8_t fcgmk_apu_image[FCGMK_APU_IMAGE_SIZE];
+
+struct apu_transition_trace {
+    uint64_t cycle[8];
+    int32_t level[8];
+    uint32_t count;
+};
+
+static void observe_apu_transition(void *context, uint64_t cycle, int32_t level)
+{
+    struct apu_transition_trace *trace = context;
+    if (trace->count < sizeof trace->cycle / sizeof trace->cycle[0]) {
+        trace->cycle[trace->count] = cycle;
+        trace->level[trace->count] = level;
+        trace->count++;
+    }
+}
 
 static void make_image(uint8_t *image, size_t size)
 {
@@ -36,6 +56,208 @@ static nesturbator *make(void)
     nesturbator *inst = NULL;
     CHECK_EQ_U64(nesturbator_create(&cfg, &inst), NESTURBATOR_OK);
     return inst;
+}
+
+static struct nesturbator *make_fcgmk_apu(uint8_t run_program)
+{
+    nesturbator_config cfg;
+    nesturbator *inst = NULL;
+    memset(fcgmk_apu_image, 0, sizeof fcgmk_apu_image);
+    memcpy(fcgmk_apu_image, "NES\032", 4u);
+    fcgmk_apu_image[4] = 0x10u;
+    fcgmk_apu_image[5] = 0x10u;
+    fcgmk_apu_image[6] = 0x50u;
+    fcgmk_apu_image[7] = 0x40u;
+
+    size_t fixed_bank = 16u + 31u * 8192u;
+    if (run_program != 0u) {
+        static const uint8_t program[] = {
+            0xa9u, 0x08u, 0x8du, 0x00u, 0xc0u, 0xa9u, 0x0cu, 0x8du, 0x00u, 0xe0u, 0xa9u,
+            0x07u, 0x8du, 0x00u, 0xc0u, 0xa9u, 0x38u, 0x8du, 0x00u, 0xe0u, 0xa9u, 0x00u,
+            0x8du, 0x00u, 0xc0u, 0xa9u, 0xffu, 0x8du, 0x00u, 0xe0u, 0xa9u, 0x01u, 0x8du,
+            0x00u, 0xc0u, 0xa9u, 0x03u, 0x8du, 0x00u, 0xe0u, 0x4cu, 0x28u, 0xe0u,
+        };
+        memset(fcgmk_apu_image + fixed_bank, 0xeau, 8192u);
+        memcpy(fcgmk_apu_image + fixed_bank, program, sizeof program);
+        fcgmk_apu_image[fixed_bank + 0x1ffau] = 0x28u;
+        fcgmk_apu_image[fixed_bank + 0x1ffbu] = 0xe0u;
+        fcgmk_apu_image[fixed_bank + 0x1ffeu] = 0x28u;
+        fcgmk_apu_image[fixed_bank + 0x1fffu] = 0xe0u;
+    }
+    fcgmk_apu_image[fixed_bank + 0x1ffcu] = 0x00u;
+    fcgmk_apu_image[fixed_bank + 0x1ffdu] = 0xe0u;
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.size = (uint32_t)sizeof cfg;
+    cfg.abi = NESTURBATOR_ABI_VERSION;
+    CHECK_EQ_U64(nesturbator_create(&cfg, &inst), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_load_cartridge_board(inst, fcgmk_apu_image, sizeof fcgmk_apu_image,
+                                                  NESTURBATOR_BOARD_FC_GMK,
+                                                  NESTURBATOR_REGION_PREFERENCE_NTSC),
+                 NESTURBATOR_OK);
+    return (struct nesturbator *)inst;
+}
+
+/* A native pulse edge, PSG divider rollover, PSG volume write and due PCM
+   sample all meet at CPU cycle 15. Their combined one-third level is captured
+   after both oscillators and the register write have taken effect. */
+static void test_fcgmk_coalesces_native_psg_and_due_sample(void)
+{
+    struct nesturbator *nes = make_fcgmk_apu(0u);
+    CHECK(nes != NULL);
+    if (nes == NULL)
+        return;
+
+    CHECK_EQ_U64(nes->cpu_cycle, 0u);
+    for (uint32_t cycle = 0u; cycle < 15u; ++cycle)
+        (void)nesturbator__bus_read(nes, 0x8000u);
+    CHECK_EQ_U64(nes->cpu_cycle, 15u);
+
+    struct nesturbator__psg_5b *psg = &nes->mapper.reg.fc_gmk.psg;
+    psg->regs[0] = 0xffu;
+    psg->regs[1] = 0x03u;
+    psg->regs[2] = 0xffu;
+    psg->regs[3] = 0x03u;
+    psg->regs[4] = 0xffu;
+    psg->regs[5] = 0x03u;
+    psg->regs[7] = 0x38u;
+    psg->regs[8] = 0u;
+    psg->regs[9] = 0u;
+    psg->regs[10] = 0u;
+    psg->tone_count[0] = 1022u;
+    psg->tone_outputs = 0u;
+    psg->select = 8u;
+
+    nes->apu.enabled = 1u;
+    nes->apu.pulse_clock_phase = 1u;
+    nes->apu.pulse[0].reg[0] = 0x1fu;
+    nes->apu.pulse[0].phase = 6u;
+    nes->apu.pulse[0].timer = 0x700u;
+    nes->apu.pulse[0].counter = 0u;
+    nes->apu.pulse[0].length = 1u;
+    nes->apu.sample_phase =
+        NESTURBATOR_AUDIO_TICKS_PER_PERIOD - 24u * NESTURBATOR_AUDIO_SAMPLES_PER_PERIOD;
+    nes->apu.sample_output = fcgmk_pcm;
+    nes->apu.sample_limit = sizeof fcgmk_pcm / sizeof fcgmk_pcm[0];
+    nes->apu.sample_count = 0u;
+    memset(fcgmk_pcm, 0, sizeof fcgmk_pcm);
+    memset(&nes->synth, 0, sizeof nes->synth);
+    struct apu_transition_trace trace = {{0u}, {0}, 0u};
+    nesturbator__apu_set_transition_sink(nes, observe_apu_transition, &trace);
+
+    nesturbator__bus_write(nes, 0xe000u, 12u);
+    CHECK_EQ_U64(nes->cpu_cycle, 16u);
+    CHECK_EQ_U64(nes->apu.pulse[0].phase, 7u);
+    CHECK_EQ_U64(psg->tone_count[0], 0u);
+    CHECK_EQ_U64(psg->tone_outputs & 1u, 1u);
+    CHECK_EQ_U64(psg->regs[8], 12u);
+    CHECK_EQ_U64(nesturbator__apu_mixed_level(nes), 4895u);
+    CHECK_EQ_U64(nesturbator__mapper_fc_gmk_audio_level(nes), 4216u);
+    CHECK_EQ_U64(nes->synth.mixed_level, 3037u);
+    CHECK_EQ_U64(nes->apu.sample_count, 1u);
+    CHECK_EQ_U64(nes->apu.sample_phase, 0u);
+    CHECK_EQ_U64(trace.count, 1u);
+    CHECK_EQ_U64(trace.cycle[0], 15u);
+    CHECK_EQ_U64(trace.level[0], 3037u);
+
+    for (uint32_t guard = 0u; nes->apu.sample_count < 9u && guard < 400u; ++guard)
+        (void)nesturbator__bus_read(nes, 0x8000u);
+    CHECK_EQ_U64(nes->apu.sample_count, 9u);
+    CHECK_EQ_U64(trace.count, 1u);
+    nesturbator__apu_end_frame(nes);
+    static const int16_t expected[9] = {0, 1, -2, 5, -9, 19, -42, 193, 2282};
+    for (uint32_t sample = 0u; sample < 9u; ++sample)
+        CHECK_EQ_U64((uint16_t)fcgmk_pcm[sample], (uint16_t)expected[sample]);
+    nesturbator_destroy((nesturbator *)nes);
+}
+
+/* Three maximum PSG channels plus a saturated native mix are still scaled
+   below full scale before the shared synth filters see the transition. */
+static void test_fcgmk_combined_level_preserves_filter_headroom(void)
+{
+    struct nesturbator *nes = make_fcgmk_apu(0u);
+    CHECK(nes != NULL);
+    if (nes == NULL)
+        return;
+
+    nes->apu.enabled = 0x0fu;
+    nes->apu.pulse_clock_phase = 1u;
+    for (unsigned channel = 0u; channel < 2u; ++channel) {
+        nes->apu.pulse[channel].reg[0] = 0xdfu;
+        nes->apu.pulse[channel].phase = 0u;
+        nes->apu.pulse[channel].timer = 0x700u;
+        nes->apu.pulse[channel].counter = 1000u;
+        nes->apu.pulse[channel].length = 1u;
+    }
+    nes->apu.triangle.timer = 2u;
+    nes->apu.triangle.counter = 1000u;
+    nes->apu.triangle.length = 1u;
+    nes->apu.triangle.linear = 1u;
+    nes->apu.noise.reg[0] = 0x1fu;
+    nes->apu.noise.counter = 1000u;
+    nes->apu.noise.lfsr = 0u;
+    nes->apu.noise.length = 1u;
+    nes->apu.dmc.output = 127u;
+    CHECK_EQ_U64(nesturbator__apu_mixed_level(nes), 32767u);
+
+    struct nesturbator__psg_5b *psg = &nes->mapper.reg.fc_gmk.psg;
+    psg->regs[7] = 0u;
+    psg->regs[8] = 0x0fu;
+    psg->regs[9] = 0x0fu;
+    psg->regs[10] = 0x0fu;
+    psg->tone_outputs = 7u;
+    psg->noise_lfsr = 1u;
+    psg->select = 8u;
+    CHECK_EQ_U64(nesturbator__mapper_fc_gmk_audio_level(nes), 35647u);
+
+    nes->apu.sample_phase =
+        NESTURBATOR_AUDIO_TICKS_PER_PERIOD - 24u * NESTURBATOR_AUDIO_SAMPLES_PER_PERIOD;
+    nes->apu.sample_output = fcgmk_pcm;
+    nes->apu.sample_limit = sizeof fcgmk_pcm / sizeof fcgmk_pcm[0];
+    nes->apu.sample_count = 0u;
+    memset(fcgmk_pcm, 0, sizeof fcgmk_pcm);
+    memset(&nes->synth, 0, sizeof nes->synth);
+    struct apu_transition_trace trace = {{0u}, {0}, 0u};
+    nesturbator__apu_set_transition_sink(nes, observe_apu_transition, &trace);
+    nesturbator__bus_write(nes, 0xe000u, 0x0fu);
+    CHECK_EQ_U64(nes->synth.mixed_level, 22805u);
+    CHECK_EQ_U64(trace.count, 1u);
+    CHECK_EQ_U64(trace.level[0], 22805u);
+    for (uint32_t guard = 0u; nes->apu.sample_count < 16u && guard < 700u; ++guard)
+        (void)nesturbator__bus_read(nes, 0x8000u);
+    CHECK_EQ_U64(nes->apu.sample_count, 16u);
+    nesturbator__apu_end_frame(nes);
+    unsigned nonzero = 0u;
+    for (uint32_t sample = 0u; sample < 16u; ++sample) {
+        CHECK(fcgmk_pcm[sample] != INT16_MAX);
+        CHECK(fcgmk_pcm[sample] != INT16_MIN);
+        nonzero += fcgmk_pcm[sample] != 0;
+    }
+    CHECK(nonzero != 0u);
+    nesturbator_destroy((nesturbator *)nes);
+}
+
+static void test_fcgmk_public_frame_emits_pcm(void)
+{
+    nesturbator *inst = (nesturbator *)make_fcgmk_apu(1u);
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return;
+
+    nesturbator_frame io;
+    memset(&io, 0, sizeof io);
+    io.size = (uint32_t)sizeof io;
+    io.video = pixels;
+    io.video_pitch = 256u;
+    io.audio = fcgmk_frame_pcm;
+    io.audio_capacity = sizeof fcgmk_frame_pcm / sizeof fcgmk_frame_pcm[0];
+    CHECK_EQ_U64(nesturbator_run_frame(inst, &io), NESTURBATOR_OK);
+    CHECK(io.audio_count != 0u);
+    unsigned nonzero = 0u;
+    for (uint32_t sample = 0u; sample < io.audio_count; ++sample)
+        nonzero += fcgmk_frame_pcm[sample] != 0;
+    CHECK(nonzero != 0u);
+    nesturbator_destroy(inst);
 }
 
 static void test_public_pulse_pcm(void)
@@ -1443,6 +1665,9 @@ static void test_pal_bus_edges_and_oam_refresh(void)
 int main(void)
 {
     test_public_pulse_pcm();
+    test_fcgmk_coalesces_native_psg_and_due_sample();
+    test_fcgmk_combined_level_preserves_filter_headroom();
+    test_fcgmk_public_frame_emits_pcm();
     test_pal_public_pcm_cycle_continuity();
     test_pal_state_continuation();
     test_mixer_tracks_all_clock_events();

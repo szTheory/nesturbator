@@ -65,14 +65,14 @@ static uint8_t is_ppu_status_address(uint16_t addr)
 /* Time for one CPU cycle, bringing the PPU up to just before close. Only a
    status read needs the earlier M2-rise catch-up. Return its composed status
    byte; callers apply bus side effects and capture before a tied PPU
-   transition. A non-NULL ppu_2006_write is a $2006 write's own cycle: the PPU
+   transition. A write completes FC-GMK audio after its bus effects.
+   A non-NULL ppu_2006_write is a $2006 write's own cycle: the PPU
    catches up to M2's rise and the register side effect applies there, after
    the address dot and before the read dot (BUS-03). The tile-boundary
    alignment passes NULL here; bus_write applies that side effect after the
    next address dot instead. */
-static inline uint8_t cycle(struct nesturbator *nes, uint8_t status_read,
-                            uint8_t defer_nmi_close_sample, uint8_t dmc_sample_ready,
-                            const uint8_t *ppu_2006_write)
+static inline uint8_t cycle(struct nesturbator *nes, uint8_t status_read, uint8_t write_cycle,
+                            uint8_t dmc_sample_ready, const uint8_t *ppu_2006_write)
 {
     uint8_t vblank = 0u;
     uint8_t status_value = 0u;
@@ -158,11 +158,12 @@ static inline uint8_t cycle(struct nesturbator *nes, uint8_t status_read,
        an otherwise unobservable intermediate timestamp on every cycle. */
     nes->ticks += 15u + m2_delta;
     ppu_catch_up_before_close(nes);
-    if (defer_nmi_close_sample == 0u) {
-        /* An internal cycle has no bus side effect, so capture before the PPU
-           applies a transition at this same integer timestamp. */
-        sample_interrupt_lines(nes);
-        ppu_catch_up(nes);
+    if ((nes->map.watch & NESTURBATOR_WATCH_CPU_CLOCK) != 0u) {
+        nes->map.ops.cpu_clock(nes, nes->cpu_cycle);
+        /* Reads cannot change the mixed level at close. Commit now, even when
+           a held read enters another cycle without sampling interrupt lines. */
+        if (write_cycle == 0u && nes->mapper.board == NESTURBATOR_BOARD_FC_GMK)
+            nesturbator__apu_finish_fc_gmk_clock(nes, nes->cpu_cycle);
     }
     if (status_read != 0u)
         status_value = nesturbator__ppu_status_read_finish(nes, vblank);
@@ -282,18 +283,18 @@ static uint8_t dmc_dma(struct nesturbator *nes, uint16_t parked_read, uint8_t *s
     (void)bus_read_cpu(nes, parked_read, *sample);
     sample_interrupt_lines(nes);
     ppu_catch_up(nes);
-    *sample = cycle(nes, status_read, 1u, 1u, NULL); /* DMC dummy read cycle. [HWC.01, HWC.09] */
+    *sample = cycle(nes, status_read, 0u, 1u, NULL); /* DMC dummy read cycle. [HWC.01, HWC.09] */
     (void)bus_read_cpu(nes, parked_read, *sample);
     sample_interrupt_lines(nes);
     ppu_catch_up(nes);
     if (nes->bus.apu_get_put_phase != 0u) {
         *sample =
-            cycle(nes, status_read, 1u, 1u, NULL); /* Alignment read on PUT. [HWC.01, HWC.09] */
+            cycle(nes, status_read, 0u, 1u, NULL); /* Alignment read on PUT. [HWC.01, HWC.09] */
         (void)bus_read_cpu(nes, parked_read, *sample);
         sample_interrupt_lines(nes);
         ppu_catch_up(nes);
     }
-    (void)cycle(nes, 0u, 1u, 1u, NULL); /* DMC memory get. [HWC.01, HWC.09] */
+    (void)cycle(nes, 0u, 0u, 1u, NULL); /* DMC memory get. [HWC.01, HWC.09] */
     uint8_t fetched =
         nesturbator__cheat_read(nes, dmc->address, nesturbator__map_cpu_read(nes, dmc->address));
     dmc->sample_buffer = fetched;
@@ -345,16 +346,16 @@ static uint8_t bus_read_cycle(struct nesturbator *nes, uint16_t addr, uint8_t dm
        an OAM cycle expires it without a retry or a sample fetch. */
     aborted = (uint8_t)(nes->apu.dmc.abort_delay == 1u);
     if (status_read != 0u)
-        sample = cycle(nes, 1u, 1u, dmc_sample_ready, NULL);
+        sample = cycle(nes, 1u, 0u, dmc_sample_ready, NULL);
     else
-        sample = cycle(nes, 0u, 1u, dmc_sample_ready, NULL);
+        sample = cycle(nes, 0u, 0u, dmc_sample_ready, NULL);
     if (aborted != 0u) {
         /* One halted read: repeat the parked CPU access, then resume it. No
            sample fetch and no wrong-phase alignment. [HWC.01 rev 23450,
            Bugs; HWC.19] */
         nes->cpu.halted_in_read = 1u;
         (void)bus_read_cpu(nes, addr, sample);
-        sample = cycle(nes, status_read, 1u, 1u, NULL);
+        sample = cycle(nes, status_read, 0u, 1u, NULL);
     }
     /* Reported 2A07 traces support a regular DMC halt only while SYNC is
        asserted. Later held no-op bus addresses and PAL abort behavior
@@ -367,7 +368,7 @@ static uint8_t bus_read_cycle(struct nesturbator *nes, uint16_t addr, uint8_t dm
            fresh byte is not yet output-visible on this immediate cycle
            (inferred early-G Loop3 ordering, HWC.19). [HWC.01] */
         nes->cpu.halted_in_read = 1u;
-        sample = cycle(nes, status_read, 1u, 0u, NULL);
+        sample = cycle(nes, status_read, 0u, 0u, NULL);
     }
     uint8_t value = bus_read_cpu(nes, addr, sample);
     sample_interrupt_lines(nes);
@@ -384,7 +385,7 @@ static uint8_t oam_bus_read(struct nesturbator *nes, uint16_t addr, uint8_t *dmc
                             uint8_t source_read)
 {
     uint8_t status_read = is_ppu_status_address(addr);
-    uint8_t sample = cycle(nes, status_read, 1u, *dmc_sample_ready, NULL);
+    uint8_t sample = cycle(nes, status_read, 0u, *dmc_sample_ready, NULL);
     *dmc_sample_ready = 1u;
     uint8_t value = source_read != 0u ? bus_read_dma_source(nes, addr, sample)
                                       : bus_read_cpu(nes, addr, sample);
@@ -397,7 +398,7 @@ static uint8_t oam_bus_read(struct nesturbator *nes, uint16_t addr, uint8_t *dmc
    and writes it to $2004. [HWC.01] */
 static void oam_bus_put(struct nesturbator *nes, uint8_t value, uint8_t *dmc_sample_ready)
 {
-    (void)cycle(nes, 0u, 1u, *dmc_sample_ready, NULL);
+    (void)cycle(nes, 0u, 0u, *dmc_sample_ready, NULL);
     *dmc_sample_ready = 1u;
     nes->bus.open_bus = value;
     nesturbator__ppu_register_write(nes, 0x2004u, value);
@@ -409,7 +410,7 @@ static void oam_bus_put(struct nesturbator *nes, uint8_t value, uint8_t *dmc_sam
 static void oam_dmc_get(struct nesturbator *nes, uint8_t *dmc_sample_ready)
 {
     struct nesturbator__dmc *dmc = &nes->apu.dmc;
-    (void)cycle(nes, 0u, 1u, *dmc_sample_ready, NULL);
+    (void)cycle(nes, 0u, 0u, *dmc_sample_ready, NULL);
     /* A fetched byte is not visible to the immediately following output edge,
        so the next OAM cycle's APU clock gets sample_ready 0. */
     *dmc_sample_ready = 0u;
@@ -621,6 +622,8 @@ void nesturbator__bus_write(struct nesturbator *nes, uint16_t addr, uint8_t valu
             nes->map.ops.cpu_write(nes, addr, v, nes->cpu_cycle - 1u);
         }
     }
+    if (nes->mapper.board == NESTURBATOR_BOARD_FC_GMK)
+        nesturbator__apu_finish_fc_gmk_clock(nes, nes->cpu_cycle - 1u);
     /* The close-edge detector sample shares the CPU write's M2-fall
        timestamp. Apply the register side effect first under the global model
        policy documented above. */

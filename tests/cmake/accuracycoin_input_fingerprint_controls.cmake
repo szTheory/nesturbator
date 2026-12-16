@@ -64,9 +64,9 @@ foreach(row IN LISTS fingerprint_rows)
     set(expected_count "${CMAKE_MATCH_1}")
   endif()
 endforeach()
-# The current path pin includes the PAL lookup header used by palette.c.
+# The live path pin includes the PAL lookup header and the FC-GMK mapper module.
 if(NOT expected_hash STREQUAL "78822adfa35ac2b0e2f562cfb0067ae08db7e76c3e6e4027fa63d7bcca400de2" OR
-   NOT expected_count STREQUAL "56" OR NOT current_count EQUAL 59)
+   NOT expected_count STREQUAL "56" OR NOT current_count EQUAL 60)
   message(FATAL_ERROR
     "historical baseline identity is not pinned: ${expected_hash}/${expected_count}, current path count ${current_count}")
 endif()
@@ -143,6 +143,9 @@ configure_file("${SOURCE_DIR}/src/mapper_mmc2.c" "${binding_fixture}/src/mapper_
 file(APPEND "${binding_fixture}/src/palette_pal.h" "\n/* post-run palette mutation */\n")
 freshness_expect("post-run PAL table mutation" "${fresh}" FALSE)
 configure_file("${SOURCE_DIR}/src/palette_pal.h" "${binding_fixture}/src/palette_pal.h" COPYONLY)
+file(APPEND "${binding_fixture}/src/mapper_fc_gmk.c" "\n/* post-run mapper mutation */\n")
+freshness_expect("post-run FC-GMK mapper mutation" "${fresh}" FALSE)
+configure_file("${SOURCE_DIR}/src/mapper_fc_gmk.c" "${binding_fixture}/src/mapper_fc_gmk.c" COPYONLY)
 file(APPEND "${WORK}/report.tsv" "changed\n")
 freshness_expect("altered report" "${fresh}" FALSE)
 message(STATUS

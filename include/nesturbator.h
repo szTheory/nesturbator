@@ -54,7 +54,8 @@ extern "C" {
 #define NESTURBATOR_ABI_VERSION 1
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
-   the same inputs. Revision 25 gates regular PAL DMC halts on opcode and interrupt-entry SYNC
+   the same inputs. Revision 26 adds explicit FC-GMK banking, cycle-counted IRQ and expansion
+   audio. Revision 25 gates regular PAL DMC halts on opcode and interrupt-entry SYNC
    reads. Revision 24 adds opt-in PAL admission and integer PAL CPU, PPU and APU timing. Deferred
    PAL PPU address writes step complete ten-tick dots. NTSC frame and PCM behavior stays fixed.
    Revision 23 changes rendering-time $2007 reads. The old buffer is returned immediately outside
@@ -205,7 +206,7 @@ extern "C" {
    write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
    that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
    pipeline. */
-#define NESTURBATOR_BEHAVIOUR_REVISION 25
+#define NESTURBATOR_BEHAVIOUR_REVISION 26
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with
@@ -230,7 +231,8 @@ extern "C" {
    skip pixel pending on line 0) and corrupt (the pending OAM corruption, bit 7 and a
    five-bit seed). Version 11 adds dp_wait (0 to 5 dots) and fetch_byte for
    the pending data-port buffer load, which can resume with rendering on or
-   off. Version 12 adds PAL region identity and the unread PCM queue. Formats 1 through 11
+   off. Version 12 adds PAL region identity and the unread PCM queue. Version 13 adds the
+   explicit board identity and the FC-GMK bank, IRQ and PSG state. Formats 1 through 12
    are refused with
    NESTURBATOR_ERR_STATE_FORMAT. Completed interrupt-entry actions form internal load cutpoints;
    ordinary instruction and frame execution drains a restored entry before returning to the next
@@ -240,7 +242,7 @@ extern "C" {
    saved bytes. A fix that changes only emulated output raises NESTURBATOR_BEHAVIOUR_REVISION
    instead, which a state records but a load does not enforce. Raising it is not a breaking change
    to the C interface and leaves NESTURBATOR_ABI_VERSION as it is. */
-#define NESTURBATOR_STATE_FORMAT_VERSION 12
+#define NESTURBATOR_STATE_FORMAT_VERSION 13
 
 /* Result of a call. Values are fixed and only appended. */
 enum nesturbator_status {
@@ -265,8 +267,8 @@ enum nesturbator_status {
     /* Not a state this library reads: the magic is wrong or the format version is not
        NESTURBATOR_STATE_FORMAT_VERSION. */
     NESTURBATOR_ERR_STATE_FORMAT = 8,
-    /* No cartridge is loaded, or the state's mapper, submapper, region or ROM CRC-32 differs from
-       the loaded cartridge's: the state belongs to another game or board. */
+    /* No cartridge is loaded, or its mapper, submapper, board, region or ROM CRC-32
+       differs from the state's. */
     NESTURBATOR_ERR_STATE_CARTRIDGE = 9,
     /* The length is wrong: shorter than the 64-byte header, unequal to nesturbator_state_size, or
        unequal to the total size in the header. Truncation at any length gives this status. */
@@ -289,6 +291,9 @@ enum nesturbator_region_preference {
     NESTURBATOR_REGION_PREFERENCE_NTSC = 1,
     NESTURBATOR_REGION_PREFERENCE_PAL = 2
 };
+
+/* Per-load board selection. DEFAULT uses the regional loader's allowlist. */
+enum nesturbator_board { NESTURBATOR_BOARD_DEFAULT = 0, NESTURBATOR_BOARD_FC_GMK = 1 };
 
 /* An emulator instance. All emulation state lives in it; instances are
    independent of each other. */
@@ -610,6 +615,22 @@ nesturbator_status nesturbator_load_cartridge(nesturbator *inst, const void *dat
 nesturbator_status nesturbator_load_cartridge_region(nesturbator *inst, const void *data,
                                                      size_t size,
                                                      enum nesturbator_region_preference preference);
+/* Supported NTSC FC-GMK requires explicit selection, mapper 69, clean iNES 1
+   or NES 2 submapper 0, exactly 256 KiB PRG ROM and 128 KiB CHR ROM,
+   and no trainer, battery, cartridge RAM or four-screen storage. NES 2 requires
+   linear size fields and NTSC timing or dual-region timing with explicit
+   NTSC preference. Selection applies only to this call. The other loaders
+   continue to refuse mapper 69. Refusal leaves the active cartridge unchanged.
+   Unknown board or region preferences give NESTURBATOR_ERR_ARGUMENT.
+   Its mapper IRQ counts completed CPU clocks. Command $0D acknowledges the
+   mapper independently of the APU and takes priority over a same-close wrap
+   in the emulator's model. The three 5B channels mix with native sound at
+   a fixed one-third combined gain to approximate analog output. Soft reset
+   retains the mapper and audio state and clocks its generators. Native
+   snapshots preserve the FC-GMK IRQ, bank and PSG continuation. */
+nesturbator_status nesturbator_load_cartridge_board(nesturbator *inst, const void *data,
+                                                    size_t size, enum nesturbator_board board,
+                                                    enum nesturbator_region_preference preference);
 /* Returns the active cartridge region, or NTSC for NULL and no-content instances. */
 enum nesturbator_region nesturbator_get_region(const nesturbator *inst);
 /* Releases the cartridge and returns the instance to its just-created state with no
@@ -819,7 +840,7 @@ uint64_t nesturbator_save_generation(const nesturbator *inst);
  *  2. size below the 64-byte header gives NESTURBATOR_ERR_STATE_SIZE.
  *  3. A bad magic, or a format version other than NESTURBATOR_STATE_FORMAT_VERSION, gives
  *     NESTURBATOR_ERR_STATE_FORMAT.
- *  4. No cartridge loaded or a mismatch in mapper, submapper, resolved region or ROM CRC-32
+ *  4. No cartridge loaded or a mismatch in mapper, submapper, board, resolved region or ROM CRC-32
  *     gives NESTURBATOR_ERR_STATE_CARTRIDGE. Identity comes
  *     before length because the length depends on the cartridge.
  *  5. size other than nesturbator_state_size, or other than the header's total size, gives
@@ -995,7 +1016,8 @@ uint64_t nesturbator_save_generation(const nesturbator *inst);
  *   28  4  state CRC-32 of every byte of the state except these four
  *   32  8  frame_number
  *   40  8  ticks
- *   48 16  reserved, zero
+ *   48  1  board selection, 0 for default boards and 1 for FC-GMK
+ *   49 15  reserved, zero
  * The machine fields follow, then the whole PRG RAM, then the 8 KiB CHR RAM when the board has
  * it. PAL adds a 16-bit unread sample count and 1024 signed 16-bit PCM slots after the synthesis
  * history. Samples are in playback order with zero padding. A state carries no pointer, host path,

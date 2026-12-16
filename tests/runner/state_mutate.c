@@ -5,7 +5,7 @@
  * truncate  drop the last byte
  * flip      XOR 0xFF into the last byte (a body byte, so the CRC no longer matches)
  * version   format version + 1 (offset 8), CRC recomputed
- * invalid   reserved byte at offset 48 set to 1, CRC recomputed
+ * invalid   reserved byte at offset 49 set to 1, CRC recomputed
  *
  * CMake cannot compute a CRC-32, so this tool recomputes the state CRC (header
  * offset 28, over every byte except those four) the way the library does. */
@@ -54,7 +54,7 @@ int main(int argc, char **argv)
         buf[8]++;
         recompute_crc(buf, n);
     } else if (strcmp(argv[3], "invalid") == 0) {
-        buf[48] = 1u;
+        buf[49] = 1u;
         recompute_crc(buf, n);
     } else {
         fprintf(stderr, "runner.state_mutate: unknown mode %s\n", argv[3]);

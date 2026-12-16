@@ -71,3 +71,8 @@ if(failed)
 endif()
 list(LENGTH help_opts n)
 message(STATUS "${n} runner options agree between --help and the README")
+
+if(NOT help_text MATCHES "--board fc-gmk" OR
+   NOT section MATCHES "- `--board fc-gmk` explicitly selects")
+  message(FATAL_ERROR "--help and the README must document explicit FC-GMK selection")
+endif()

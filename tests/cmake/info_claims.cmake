@@ -292,7 +292,21 @@ function(nesturbator_info__support_text text source out_error)
     return()
   endif()
   nesturbator_info__support_text_mmc2("${text}" "${source}" error)
-  set(${out_error} "${error}" PARENT_SCOPE)
+  if(error)
+    set(${out_error} "${error}" PARENT_SCOPE)
+    return()
+  endif()
+  string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${text}")
+  string(CONCAT fc_gmk_clause
+    "Supported NTSC FC-GMK requires explicit selection, mapper 69, clean iNES 1 "
+    "or NES 2 submapper 0, exactly 256 KiB PRG ROM and 128 KiB CHR ROM, "
+    "and no trainer, battery, cartridge RAM or four-screen storage.")
+  string(FIND "${normalized}" "${fc_gmk_clause}" fc_gmk)
+  if(fc_gmk EQUAL -1)
+    set(${out_error} "${source}: missing or incorrect FC-GMK support clause" PARENT_SCOPE)
+    return()
+  endif()
+  set(${out_error} "" PARENT_SCOPE)
 endfunction()
 
 function(nesturbator_info_support_check info_path readme_path header_path out_error)
@@ -411,7 +425,7 @@ if(SUPPORT_PROBE)
   if(error)
     message(FATAL_ERROR "info support: ${error}")
   endif()
-  message(STATUS "info support: localized MMC2 and MMC3 support clauses present")
+  message(STATUS "info support: localized MMC2, MMC3 and FC-GMK support clauses present")
   return()
 endif()
 
@@ -426,7 +440,7 @@ if(NOT SELFTEST)
     message(FATAL_ERROR "info_claims: ${error}")
   endif()
   nesturbator_info_level("${INFO}" level error)
-  message(STATUS "info_claims: ok, MMC2/MMC3 profile and savestate level ${level}")
+  message(STATUS "info_claims: ok, MMC2/MMC3/FC-GMK profiles and savestate level ${level}")
   return()
 endif()
 
@@ -620,7 +634,11 @@ set(harmless_readme "${valid_readme}\nSurrounding product prose may change.\n")
 set(harmless_header "${valid_header}\nSurrounding product prose may change.\n")
 expect_support_ok(harmless_surrounding_prose "${harmless_info}" "${harmless_readme}"
   "${harmless_header}")
-message(STATUS "info_claims self-test: MMC2 and MMC3 support controls passed")
+string(REPLACE "FC-GMK requires explicit selection" "FC-GMK is detected automatically"
+  fc_gmk_mutation "${valid_info}")
+expect_support_error(fc_gmk_auto "${fc_gmk_mutation}" "${valid_readme}" "${valid_header}"
+  "missing or incorrect FC-GMK support clause")
+message(STATUS "info_claims self-test: MMC2, MMC3 and FC-GMK support controls passed")
 
 # The configure-time guard in a scratch project: all the tests registered configures, and with
 # one of the claim's tests omitted it fails and names the level and the test.

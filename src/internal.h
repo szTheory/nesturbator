@@ -530,6 +530,7 @@ void nesturbator__apu_clock(struct nesturbator *nes, uint8_t dmc_sample_ready);
    and the board's IRQ ORed. Every source calls it when it changes (NESdev "IRQ"). */
 void nesturbator__irq_update(struct nesturbator *nes);
 void nesturbator__apu_write(struct nesturbator *nes, uint16_t addr, uint8_t value);
+void nesturbator__apu_finish_fc_gmk_clock(struct nesturbator *nes, uint64_t cpu_cycle);
 void nesturbator__apu_set_transition_sink(struct nesturbator *nes,
                                           nesturbator__transition_sink sink, void *context);
 uint8_t nesturbator__apu_channel_level(const struct nesturbator *nes, unsigned channel);

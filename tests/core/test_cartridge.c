@@ -781,7 +781,7 @@ static void test_board_switch_matches_profiles(void)
     unsigned boarded = 0u;
     for (unsigned id = 0u; id <= 4095u; ++id) {
         struct nesturbator__mapper_ops ops;
-        int has = nesturbator__mapper_ops_for((uint16_t)id, &ops);
+        int has = nesturbator__mapper_ops_for((uint16_t)id, NESTURBATOR_BOARD_DEFAULT, &ops);
         int want = id == 0u || id == 1u || id == 2u || id == 3u || id == 4u || id == 7u || id == 9u;
         CHECK_EQ_U64(has, want);
         if (has) {
@@ -791,6 +791,12 @@ static void test_board_switch_matches_profiles(void)
         }
     }
     CHECK_EQ_U64(boarded, 7u);
+    struct nesturbator__mapper_ops ops;
+    memset(&ops, 0, sizeof ops);
+    CHECK(nesturbator__mapper_ops_for(69u, NESTURBATOR_BOARD_FC_GMK, &ops) == 1);
+    CHECK(ops.init != NULL && ops.rebuild != NULL && ops.state != NULL);
+    CHECK(nesturbator__mapper_ops_for(0u, NESTURBATOR_BOARD_FC_GMK, &ops) == 0);
+    CHECK(nesturbator__mapper_ops_for(69u, NESTURBATOR_BOARD_DEFAULT, &ops) == 0);
 }
 /* D-08, D-09, C3: unload returns the instance to the state create gave it. */
 #define UF_W 256u
@@ -1154,6 +1160,173 @@ static void test_unload_equals_fresh(void)
     nesturbator_destroy(c);
     free(rom);
 }
+
+/* Phase 50: canonical generated FC-GMK headers and extent only. No game image
+   bytes are used by this admission fixture. */
+#define FCGMK_IMAGE_SIZE (16u + 262144u + 131072u)
+static uint8_t fcgmk_image[FCGMK_IMAGE_SIZE + 1u];
+
+static void make_fcgmk_image(int nes2)
+{
+    memset(fcgmk_image, 0, sizeof fcgmk_image);
+    memcpy(fcgmk_image, "NES\032", 4u);
+    fcgmk_image[4] = 0x10u; /* 256 KiB PRG */
+    fcgmk_image[5] = 0x10u; /* 128 KiB CHR */
+    fcgmk_image[6] = 0x50u; /* mapper 69, no trainer/RAM/battery/four-screen */
+    fcgmk_image[7] = (uint8_t)(0x40u | (nes2 ? 0x08u : 0u));
+}
+
+static void fcgmk_expect_refusal(nesturbator *inst, const uint8_t *image, size_t size,
+                                 counts *allocator_counts, enum nesturbator_board board,
+                                 enum nesturbator_region_preference preference,
+                                 nesturbator_status expected)
+{
+    struct nesturbator before;
+    const unsigned allocations = allocator_counts->allocs;
+    memcpy(&before, inst, sizeof before);
+    CHECK_EQ_U64(nesturbator_load_cartridge_board(inst, image, size, board, preference), expected);
+    /* An invalid board/region is a bad argument, while an unsupported image is
+       rejected by validation. Neither path may allocate or replace the cart. */
+    CHECK(inst->cart.bytes == before.cart.bytes);
+    CHECK(inst->cart.prg == before.cart.prg);
+    CHECK(inst->cpu.pc == before.cpu.pc);
+    CHECK_EQ_U64(nesturbator_get_region(inst), NESTURBATOR_REGION_NTSC);
+    CHECK(memcmp(&before, inst, sizeof before) == 0);
+    CHECK_EQ_U64(allocator_counts->allocs, allocations);
+}
+
+static void test_fcgmk_explicit_admission(void)
+{
+    nesturbator_config cfg;
+    nesturbator *inst = NULL;
+    struct nesturbator *machine;
+    counts c = {0u, 0u, 0};
+    uint8_t baseline[16u + 16384u + 8192u];
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.size = (uint32_t)sizeof cfg;
+    cfg.abi = NESTURBATOR_ABI_VERSION;
+    cfg.allocator.alloc = count_alloc;
+    cfg.allocator.free = count_free;
+    cfg.allocator.user = &c;
+    CHECK_EQ_U64(nesturbator_create(&cfg, &inst), NESTURBATOR_OK);
+    machine = (struct nesturbator *)inst;
+    make_image(baseline, sizeof baseline, 0, 0);
+    CHECK_EQ_U64(nesturbator_load_cartridge(inst, baseline, sizeof baseline), NESTURBATOR_OK);
+
+    make_fcgmk_image(0);
+    unsigned allocations = c.allocs;
+    CHECK_EQ_U64(nesturbator_load_cartridge(inst, fcgmk_image, FCGMK_IMAGE_SIZE),
+                 NESTURBATOR_ERR_CARTRIDGE);
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, fcgmk_image, FCGMK_IMAGE_SIZE,
+                                                   NESTURBATOR_REGION_PREFERENCE_NTSC),
+                 NESTURBATOR_ERR_CARTRIDGE);
+    CHECK_EQ_U64(c.allocs, allocations);
+    CHECK_EQ_U64(nesturbator_get_region(inst), NESTURBATOR_REGION_NTSC);
+
+    fcgmk_expect_refusal(inst, fcgmk_image, FCGMK_IMAGE_SIZE, &c, NESTURBATOR_BOARD_DEFAULT,
+                         NESTURBATOR_REGION_PREFERENCE_NTSC, NESTURBATOR_ERR_CARTRIDGE);
+    fcgmk_expect_refusal(inst, fcgmk_image, FCGMK_IMAGE_SIZE, &c, (enum nesturbator_board)2,
+                         NESTURBATOR_REGION_PREFERENCE_NTSC, NESTURBATOR_ERR_ARGUMENT);
+    fcgmk_expect_refusal(inst, fcgmk_image, FCGMK_IMAGE_SIZE, &c, NESTURBATOR_BOARD_FC_GMK,
+                         (enum nesturbator_region_preference)3, NESTURBATOR_ERR_ARGUMENT);
+
+    /* iNES legacy and NES 2.0 NTSC are both accepted only by explicit board
+       selection. The dual-region NES 2.0 form requires explicit NTSC. */
+    CHECK_EQ_U64(nesturbator_load_cartridge_board(inst, fcgmk_image, FCGMK_IMAGE_SIZE,
+                                                  NESTURBATOR_BOARD_FC_GMK,
+                                                  NESTURBATOR_REGION_PREFERENCE_AUTO),
+                 NESTURBATOR_OK);
+    CHECK_EQ_U64(machine->mapper.id, 69u);
+    CHECK_EQ_U64(machine->cart.chr_size, 131072u);
+    CHECK_EQ_U64(machine->cart.prg_ram_size, 0u);
+    CHECK_EQ_U64(machine->cart.region, NESTURBATOR_REGION_NTSC);
+    make_fcgmk_image(1);
+    fcgmk_image[12] = 0u;
+    CHECK_EQ_U64(nesturbator_load_cartridge_board(inst, fcgmk_image, FCGMK_IMAGE_SIZE,
+                                                  NESTURBATOR_BOARD_FC_GMK,
+                                                  NESTURBATOR_REGION_PREFERENCE_AUTO),
+                 NESTURBATOR_OK);
+    fcgmk_image[12] = 2u;
+    fcgmk_expect_refusal(inst, fcgmk_image, FCGMK_IMAGE_SIZE, &c, NESTURBATOR_BOARD_FC_GMK,
+                         NESTURBATOR_REGION_PREFERENCE_AUTO, NESTURBATOR_ERR_CARTRIDGE);
+    CHECK_EQ_U64(nesturbator_load_cartridge_board(inst, fcgmk_image, FCGMK_IMAGE_SIZE,
+                                                  NESTURBATOR_BOARD_FC_GMK,
+                                                  NESTURBATOR_REGION_PREFERENCE_NTSC),
+                 NESTURBATOR_OK);
+    fcgmk_expect_refusal(inst, fcgmk_image, FCGMK_IMAGE_SIZE, &c, NESTURBATOR_BOARD_FC_GMK,
+                         NESTURBATOR_REGION_PREFERENCE_PAL, NESTURBATOR_ERR_CARTRIDGE);
+
+    /* Every failure below leaves the currently loaded, selected profile
+       byte-for-byte unchanged and does not consume an allocator call. */
+    const size_t accepted_size = FCGMK_IMAGE_SIZE;
+    make_fcgmk_image(1);
+    const struct {
+        size_t offset;
+        uint8_t value;
+    } bad_fields[] = {
+        {7u, 0x49u},  /* alternate console */
+        {8u, 0x10u},  /* submapper 1 */
+        {8u, 0x01u},  /* mapper high bits */
+        {9u, 0x0fu},  /* exponent sizing */
+        {10u, 0x07u}, /* PRG RAM */
+        {10u, 0x70u}, /* PRG NVRAM */
+        {11u, 0x07u}, /* CHR RAM */
+        {12u, 1u},    /* PAL */
+        {12u, 3u},    /* Dendy */
+        {12u, 0x80u}, /* reserved timing bits */
+        {13u, 1u},    /* console-specific data */
+        {14u, 1u},    /* misc ROMs */
+        {15u, 1u}     /* expansion device */
+    };
+    for (size_t i = 0u; i < sizeof bad_fields / sizeof bad_fields[0]; ++i) {
+        make_fcgmk_image(1);
+        fcgmk_image[bad_fields[i].offset] = bad_fields[i].value;
+        allocations = c.allocs;
+        fcgmk_expect_refusal(inst, fcgmk_image, accepted_size, &c, NESTURBATOR_BOARD_FC_GMK,
+                             NESTURBATOR_REGION_PREFERENCE_NTSC, NESTURBATOR_ERR_CARTRIDGE);
+        CHECK_EQ_U64(c.allocs, allocations);
+    }
+    make_fcgmk_image(0);
+    fcgmk_image[6] |= 0x04u; /* trainer */
+    allocations = c.allocs;
+    fcgmk_expect_refusal(inst, fcgmk_image, accepted_size, &c, NESTURBATOR_BOARD_FC_GMK,
+                         NESTURBATOR_REGION_PREFERENCE_NTSC, NESTURBATOR_ERR_CARTRIDGE);
+    CHECK_EQ_U64(c.allocs, allocations);
+    make_fcgmk_image(0);
+    fcgmk_image[6] |= 0x02u; /* battery/NVRAM */
+    fcgmk_expect_refusal(inst, fcgmk_image, accepted_size, &c, NESTURBATOR_BOARD_FC_GMK,
+                         NESTURBATOR_REGION_PREFERENCE_NTSC, NESTURBATOR_ERR_CARTRIDGE);
+    make_fcgmk_image(0);
+    fcgmk_image[6] |= 0x08u; /* four-screen */
+    fcgmk_expect_refusal(inst, fcgmk_image, accepted_size, &c, NESTURBATOR_BOARD_FC_GMK,
+                         NESTURBATOR_REGION_PREFERENCE_NTSC, NESTURBATOR_ERR_CARTRIDGE);
+    make_fcgmk_image(0);
+    fcgmk_image[4] = 0x0fu; /* wrong PRG geometry */
+    fcgmk_expect_refusal(inst, fcgmk_image, accepted_size, &c, NESTURBATOR_BOARD_FC_GMK,
+                         NESTURBATOR_REGION_PREFERENCE_NTSC, NESTURBATOR_ERR_CARTRIDGE);
+    make_fcgmk_image(0);
+    fcgmk_expect_refusal(inst, fcgmk_image, accepted_size - 1u, &c, NESTURBATOR_BOARD_FC_GMK,
+                         NESTURBATOR_REGION_PREFERENCE_NTSC, NESTURBATOR_ERR_CARTRIDGE);
+    make_fcgmk_image(0);
+    fcgmk_expect_refusal(inst, fcgmk_image, accepted_size + 1u, &c, NESTURBATOR_BOARD_FC_GMK,
+                         NESTURBATOR_REGION_PREFERENCE_NTSC, NESTURBATOR_ERR_CARTRIDGE);
+
+    c.fail_alloc = 1;
+    allocations = c.allocs;
+    make_fcgmk_image(0);
+    struct nesturbator before;
+    memcpy(&before, machine, sizeof before);
+    CHECK_EQ_U64(nesturbator_load_cartridge_board(inst, fcgmk_image, FCGMK_IMAGE_SIZE,
+                                                  NESTURBATOR_BOARD_FC_GMK,
+                                                  NESTURBATOR_REGION_PREFERENCE_NTSC),
+                 NESTURBATOR_ERR_NO_MEMORY);
+    CHECK_EQ_U64(c.allocs, allocations + 1u);
+    CHECK(memcmp(&before, machine, sizeof before) == 0);
+
+    nesturbator_destroy(inst);
+}
+
 int main(void)
 {
     test_formats_and_lifetime();
@@ -1172,5 +1345,6 @@ int main(void)
     test_region_metadata_and_preferences();
     test_regional_failure_keeps_battery_span();
     test_unload_equals_fresh();
+    test_fcgmk_explicit_admission();
     CHECK_DONE();
 }

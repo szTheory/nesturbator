@@ -1,14 +1,14 @@
 /* STATE-04 (D-03, D-04, D-16): a hostile or damaged state is refused with the right status and
    changes nothing. For each ROM a state is made after 20 frames, then:
      1. cross-ROM matrix and no-cartridge: ERR_STATE_CARTRIDGE
-     2. format_version 0 through 10 and 12: FORMAT; header_size 63 and 65: CHECKSUM, then INVALID
+     2. format_version 0 through 12: FORMAT; header_size 63 and 65: CHECKSUM, then INVALID
    with the CRC recomputed
      3. truncation to every length below S, S + 1 bytes, NULL arguments, S itself loads
      4. flip every header byte and body byte: the D-04 class per offset (RAM bytes with a stride
         under --short)
      5. two faults at once report the first failing D-04 step
      6. field sweep with the CRC recomputed: every bounded field just past each bound and at the
-        type's limits gives INVALID; reserved bytes 48-63 and status bits 0-4 as well
+        type's limits gives INVALID; reserved bytes 49-63 and status bits 0-4 as well
      7. at-bound table: every bounded field at its bound loads (or is refused for the named
         cross-field reason) and the next frame returns the named status
      8. the ppu_ticks catch-up bound on both sides, and the 2^62 ceiling on ticks
@@ -32,7 +32,8 @@
 #define H_HEADER_SIZE 10u
 #define H_ROM_CRC 24u
 #define H_TICKS 40u
-#define H_RESERVED 48u
+#define H_BOARD 48u
+#define H_RESERVED 49u
 #define HEADER 64u
 #define MAX_BOUNDS 512u
 
@@ -197,6 +198,13 @@ static void case_header(struct rom *r)
     put_raw(b + H_HEADER_SIZE, 64u, 2u);
     st_recrc(b, r->state_size);
     CHECK(memcmp(b, r->state, r->state_size) == 0);
+    CHECK_EQ_HEX(b[H_BOARD], r->inst->mapper.board);
+    b[H_BOARD] = r->inst->mapper.board == NESTURBATOR_BOARD_FC_GMK ? NESTURBATOR_BOARD_DEFAULT
+                                                                   : NESTURBATOR_BOARD_FC_GMK;
+    st_recrc(b, r->state_size);
+    refuse(&g, b, r->state_size, NESTURBATOR_ERR_STATE_CARTRIDGE, "wrong board identity", r->path);
+    b[H_BOARD] = r->inst->mapper.board;
+    st_recrc(b, r->state_size);
     for (size_t i = H_RESERVED; i < HEADER; ++i) {
         b[i] = 1u;
         st_recrc(b, r->state_size);
@@ -228,6 +236,8 @@ static void case_truncation(struct rom *r)
 
 static nesturbator_status flip_class(size_t off)
 {
+    if (off == H_BOARD)
+        return NESTURBATOR_ERR_STATE_CARTRIDGE;
     if (off < 10u)
         return NESTURBATOR_ERR_STATE_FORMAT;
     if (off < 12u)
@@ -407,6 +417,15 @@ struct row {
      (b_),                                                                                         \
      0,                                                                                            \
      NESTURBATOR_OK}
+#define BARR(b_, m, n_, hi_)                                                                       \
+    {#m,                                                                                           \
+     offsetof(struct nesturbator, m[0]),                                                           \
+     sizeof(((struct nesturbator *)0)->m[0]),                                                      \
+     (n_),                                                                                         \
+     (hi_),                                                                                        \
+     (b_),                                                                                         \
+     0,                                                                                            \
+     NESTURBATOR_OK}
 /* clang-format on */
 #define PULSE(i)                                                                                   \
     ROW(apu.pulse[i].timer, 0x7ff), ROW(apu.pulse[i].counter, 0x7ff), ROW(apu.pulse[i].phase, 7),  \
@@ -502,6 +521,34 @@ static const struct row ROWS[] = {
     BROW(4, mapper.reg.mmc3.reload, 1),
     BROW(4, mapper.reg.mmc3.irq_enable, 1),
     BROW(4, mapper.reg.mmc3.a12, 1),
+    BROW(69, mapper.reg.fc_gmk.command, 15),
+    BROW(69, mapper.reg.fc_gmk.prg_low, 0x5f),
+    BARR(69, mapper.reg.fc_gmk.prg, 3u, 31),
+    BARR(69, mapper.reg.fc_gmk.chr, 8u, 127),
+    BROW(69, mapper.reg.fc_gmk.mirror, 3),
+    BROW(69, mapper.reg.fc_gmk.irq_counter, UINT16_MAX),
+    BROW(69, mapper.reg.fc_gmk.irq_control, 0x81),
+    BROW(69, mapper.reg.fc_gmk.psg.regs[0], 0xff),
+    BROW(69, mapper.reg.fc_gmk.psg.regs[1], 0x0f),
+    BROW(69, mapper.reg.fc_gmk.psg.regs[2], 0xff),
+    BROW(69, mapper.reg.fc_gmk.psg.regs[3], 0x0f),
+    BROW(69, mapper.reg.fc_gmk.psg.regs[4], 0xff),
+    BROW(69, mapper.reg.fc_gmk.psg.regs[5], 0x0f),
+    BROW(69, mapper.reg.fc_gmk.psg.regs[6], 0x1f),
+    BROW(69, mapper.reg.fc_gmk.psg.regs[7], 0x3f),
+    BROW(69, mapper.reg.fc_gmk.psg.regs[8], 0x1f),
+    BROW(69, mapper.reg.fc_gmk.psg.regs[9], 0x1f),
+    BROW(69, mapper.reg.fc_gmk.psg.regs[10], 0x1f),
+    BROW(69, mapper.reg.fc_gmk.psg.regs[13], 0x0f),
+    BARR(69, mapper.reg.fc_gmk.psg.tone_count, 3u, 4094),
+    BROW(69, mapper.reg.fc_gmk.psg.tone_outputs, 7),
+    BROW(69, mapper.reg.fc_gmk.psg.noise_count, 30),
+    BROW(69, mapper.reg.fc_gmk.psg.noise_lfsr, 0x1ffff),
+    BROW(69, mapper.reg.fc_gmk.psg.envelope_subcycle, 15),
+    BROW(69, mapper.reg.fc_gmk.psg.envelope_count, 65534),
+    BROW(69, mapper.reg.fc_gmk.psg.envelope_level, 31),
+    BROW(69, mapper.reg.fc_gmk.psg.envelope_up, 1),
+    BROW(69, mapper.reg.fc_gmk.psg.envelope_hold, 1),
 };
 #define NROWS (sizeof ROWS / sizeof ROWS[0])
 
@@ -1328,6 +1375,168 @@ static void case_ppu_gap(struct rom *r)
     free(b);
 }
 
+static uint8_t generated_fcgmk_image[16u + 262144u + 131072u];
+
+static size_t fcgmk_state_field(struct rom *r, size_t member, size_t width)
+{
+    size_t off = locate(r, member, width);
+    CHECK(off != 0u);
+    return off;
+}
+
+static void reject_fcgmk_value(struct rom *r, struct guard *g, uint8_t *bad, size_t off,
+                               size_t width, uint64_t value, const char *what)
+{
+    memcpy(bad, r->state, r->state_size);
+    put_raw(bad + off, value, (unsigned)width);
+    st_recrc(bad, r->state_size);
+    refuse(g, bad, r->state_size, NESTURBATOR_ERR_STATE_INVALID, what, r->path);
+}
+
+static void case_fcgmk_state_fields(void)
+{
+    nesturbator *inst = st_make_instance();
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return;
+
+    memset(generated_fcgmk_image, 0, sizeof generated_fcgmk_image);
+    memcpy(generated_fcgmk_image, "NES\032", 4u);
+    generated_fcgmk_image[4] = 0x10u;
+    generated_fcgmk_image[5] = 0x10u;
+    generated_fcgmk_image[6] = 0x50u;
+    generated_fcgmk_image[7] = 0x40u;
+    generated_fcgmk_image[16u + 31u * 8192u + 0x1ffcu] = 0u;
+    generated_fcgmk_image[16u + 31u * 8192u + 0x1ffdu] = 0x80u;
+    CHECK_EQ_U64(nesturbator_load_cartridge_board(
+                     inst, generated_fcgmk_image, sizeof generated_fcgmk_image,
+                     NESTURBATOR_BOARD_FC_GMK, NESTURBATOR_REGION_PREFERENCE_NTSC),
+                 NESTURBATOR_OK);
+
+    struct nesturbator *nes = (struct nesturbator *)inst;
+    struct nesturbator__psg_5b *psg = &nes->mapper.reg.fc_gmk.psg;
+    nes->mapper.reg.fc_gmk.command = 11u;
+    nes->mapper.reg.fc_gmk.prg_low = 0x45u;
+    nes->mapper.reg.fc_gmk.prg[0] = 5u;
+    nes->mapper.reg.fc_gmk.prg[1] = 6u;
+    nes->mapper.reg.fc_gmk.prg[2] = 7u;
+    for (unsigned i = 0u; i < 8u; ++i)
+        nes->mapper.reg.fc_gmk.chr[i] = (uint8_t)(i + 1u);
+    nes->mapper.reg.fc_gmk.mirror = 2u;
+    nes->mapper.reg.fc_gmk.irq_counter = 0x1234u;
+    nes->mapper.reg.fc_gmk.irq_control = 0x81u;
+    psg->select = 0xf1u; /* Raw high bits are valid and preserve write inhibit. */
+    static const uint8_t psg_regs[14] = {0x34u, 0x02u, 0x56u, 0x01u, 0x78u, 0x03u, 0x1au,
+                                         0x3bu, 0x1cu, 0x1du, 0x1eu, 0x23u, 0x45u, 0x0eu};
+    memcpy(psg->regs, psg_regs, sizeof psg_regs);
+    psg->tone_count[0] = 0x345u;
+    psg->tone_count[1] = 0x567u;
+    psg->tone_count[2] = 0x789u;
+    psg->tone_outputs = 5u;
+    psg->noise_count = 17u;
+    psg->noise_lfsr = 0x12345u;
+    psg->envelope_subcycle = 6u;
+    psg->envelope_count = 0x1234u;
+    psg->envelope_level = 27u;
+    psg->envelope_up = 1u;
+    psg->envelope_hold = 1u;
+    CHECK_EQ_U64(nesturbator__mapper_load(nes), 1u);
+
+    struct rom generated;
+    memset(&generated, 0, sizeof generated);
+    generated.path = "generated FC-GMK fixture";
+    generated.inst = inst;
+    generated.state_size = nesturbator_state_size(inst);
+    CHECK(generated.state_size > HEADER);
+    if (generated.state_size <= HEADER) {
+        nesturbator_destroy(inst);
+        return;
+    }
+    generated.state = (uint8_t *)malloc(generated.state_size);
+    CHECK(generated.state != NULL);
+    if (generated.state == NULL) {
+        nesturbator_destroy(inst);
+        return;
+    }
+    CHECK_EQ_U64(nesturbator_save_state(inst, generated.state, generated.state_size),
+                 NESTURBATOR_OK);
+    CHECK_EQ_HEX(generated.state[H_BOARD], NESTURBATOR_BOARD_FC_GMK);
+
+    /* All state-load refusals use the same instance guard and valid generated
+       baseline, so the first status and byte-for-byte no-mutation claim are
+       checked for every FC-GMK-specific control. */
+    case_header(&generated);
+    struct nesturbator__state_bound bounds[MAX_BOUNDS];
+    size_t bound_count = nesturbator__state_bounds(inst, bounds, MAX_BOUNDS);
+    CHECK(bound_count > 0u && bound_count <= MAX_BOUNDS);
+    case_field_sweep(&generated, bounds, bound_count);
+    case_coverage(&generated, bounds, bound_count);
+    case_flip(&generated);
+
+    uint8_t *bad = copy_state(&generated);
+    uint8_t *roundtrip = (uint8_t *)malloc(generated.state_size);
+    CHECK(bad != NULL && roundtrip != NULL);
+    if (bad != NULL && roundtrip != NULL) {
+        /* A high-nibble select is canonical serialized state, not a bad mask. */
+        psg->select = 1u;
+        CHECK_EQ_U64(nesturbator_load_state(inst, generated.state, generated.state_size),
+                     NESTURBATOR_OK);
+        CHECK_EQ_HEX(psg->select, 0xf1u);
+        CHECK_EQ_U64(nesturbator_save_state(inst, roundtrip, generated.state_size), NESTURBATOR_OK);
+        CHECK(memcmp(roundtrip, generated.state, generated.state_size) == 0);
+
+        struct guard g;
+        guard_open(&g, inst);
+        size_t off = fcgmk_state_field(&generated,
+                                       offsetof(struct nesturbator, mapper.reg.fc_gmk.prg_low), 1u);
+        reject_fcgmk_value(&generated, &g, bad, off, 1u, 0x20u, "FC-GMK PRG control reserved bit");
+        off = fcgmk_state_field(&generated,
+                                offsetof(struct nesturbator, mapper.reg.fc_gmk.irq_control), 1u);
+        reject_fcgmk_value(&generated, &g, bad, off, 1u, 0x02u, "FC-GMK IRQ control reserved bit");
+
+        static const uint8_t masked_regs[] = {1u, 3u, 5u, 6u, 7u, 8u, 9u, 10u, 13u};
+        static const uint8_t masked_values[] = {0x10u, 0x10u, 0x10u, 0x20u, 0x40u,
+                                                0x20u, 0x20u, 0x20u, 0x10u};
+        for (unsigned i = 0u; i < sizeof masked_regs; ++i) {
+            const uint8_t reg = masked_regs[i];
+            off = fcgmk_state_field(
+                &generated, offsetof(struct nesturbator, mapper.reg.fc_gmk.psg.regs[0]) + reg, 1u);
+            char what[72];
+            snprintf(what, sizeof what, "FC-GMK PSG reg[%u] reserved bits", reg);
+            reject_fcgmk_value(&generated, &g, bad, off, 1u, masked_values[i], what);
+        }
+
+        off = fcgmk_state_field(&generated,
+                                offsetof(struct nesturbator, mapper.reg.fc_gmk.psg.noise_lfsr), 4u);
+        reject_fcgmk_value(&generated, &g, bad, off, 4u, 0u, "FC-GMK PSG zero LFSR forbidden");
+        reject_fcgmk_value(&generated, &g, bad, off, 4u, 0x20000u,
+                           "FC-GMK PSG LFSR exceeds 17 bits");
+        off = fcgmk_state_field(
+            &generated, offsetof(struct nesturbator, mapper.reg.fc_gmk.psg.tone_count[0]), 2u);
+        reject_fcgmk_value(&generated, &g, bad, off, 2u, 4095u, "FC-GMK tone divider range");
+        off = fcgmk_state_field(
+            &generated, offsetof(struct nesturbator, mapper.reg.fc_gmk.psg.noise_count), 1u);
+        reject_fcgmk_value(&generated, &g, bad, off, 1u, 31u, "FC-GMK noise divider range");
+        off = fcgmk_state_field(
+            &generated, offsetof(struct nesturbator, mapper.reg.fc_gmk.psg.envelope_subcycle), 1u);
+        reject_fcgmk_value(&generated, &g, bad, off, 1u, 16u, "FC-GMK envelope subcycle range");
+        off = fcgmk_state_field(
+            &generated, offsetof(struct nesturbator, mapper.reg.fc_gmk.psg.envelope_count), 2u);
+        reject_fcgmk_value(&generated, &g, bad, off, 2u, 65535u, "FC-GMK envelope divider range");
+        off = fcgmk_state_field(
+            &generated, offsetof(struct nesturbator, mapper.reg.fc_gmk.psg.envelope_up), 1u);
+        reject_fcgmk_value(&generated, &g, bad, off, 1u, 2u, "FC-GMK envelope direction flag");
+        off = fcgmk_state_field(
+            &generated, offsetof(struct nesturbator, mapper.reg.fc_gmk.psg.envelope_hold), 1u);
+        reject_fcgmk_value(&generated, &g, bad, off, 1u, 2u, "FC-GMK envelope hold flag");
+        guard_close(&g);
+    }
+    free(roundtrip);
+    free(bad);
+    free(generated.state);
+    nesturbator_destroy(inst);
+}
+
 /* ---- Driver ---- */
 
 int main(int argc, char **argv)
@@ -1382,6 +1591,7 @@ int main(int argc, char **argv)
             }
         }
     }
+    case_fcgmk_state_fields();
     for (size_t i = 0u; i < n; ++i)
         rom_close(&roms[i]);
     free(roms);
