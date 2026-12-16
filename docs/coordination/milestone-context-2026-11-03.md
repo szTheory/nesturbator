@@ -220,3 +220,42 @@ current LibFuturo plan identifies no concrete Nesturbator interface gap.
 [v0.1.30](https://github.com/szTheory/nesturbator/releases/tag/v0.1.30) publishes bounded PAL support and the separately qualified NTSC provider route. It uses ABI 1, behavior revision 25, and native snapshot format 12. Format 11 or earlier snapshots receive the format error. Battery-backed game RAM remains a separate interface. The signed provider receipt binds NTSC package assets and the checked source.
 
 LibFuturo's current experimental NES route still pins v0.1.20. Its installed-consumer evidence covers that package. Any new version pin, PAL profile or player acceptance remains a downstream decision and test obligation. No standalone migration milestone is committed.
+
+## v19 milestone opening
+
+The current LibFuturo checkout is qualifying SMS/Game Gear and Genesis in its
+macOS player. Its experimental NES route still pins receipt-bound Nesturbator
+v0.1.20, and its installed-consumer evidence applies to that exact NTSC
+package. Its PAL profile work qualifies Muhtari. LibFuturo owns any Nesturbator
+pin refresh, PAL profile selection, relocated consumer proof and player or
+persistence acceptance.
+
+Nesturbator v19 investigates one NTSC scene using immutable v0.1.30. The current
+LibFuturo roadmap, package pin and consumer evidence identify no Nesturbator
+provider gap that warrants a migration milestone. The provider checks remain
+part of relevant emulator and release work.
+
+## v19 closeout
+
+The local comparison used v0.1.30 on one NTSC scene. The released runner,
+adapter and isolated frontend core screenshots agreed. Nestopia differed on
+one top-edge row, and the earlier display report was not attributed.
+
+The current LibFuturo macOS roadmap has advanced the Cogmaster and Genewhip
+proofs into player acceptance. Its experimental NES package contract and
+installed-consumer evidence remain pinned to v0.1.20. The v0.1.30 provider
+receipt remains available for any downstream requalification. LibFuturo
+owns the pin, PAL profile and installed-player decision. The scene
+investigation identified no new provider requirement.
+
+## v20 milestone opening
+
+The current LibFuturo macOS roadmap is qualifying the Sega player. Its
+experimental NES route still uses receipt-bound Nesturbator v0.1.20, with
+relocated consumer and installed-player evidence for generated NROM on that
+pin. The v0.1.30 release supplies bounded PAL and signed NTSC provider evidence.
+LibFuturo owns any newer package pin, PAL profile, installed-consumer,
+gameplay or persistence qualification.
+
+Nesturbator v20 will refresh public guidance for the existing v0.1.30 release.
+The current downstream contract raises no new provider requirement.
