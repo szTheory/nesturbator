@@ -282,7 +282,7 @@ typedef enum nesturbator_status nesturbator_status;
 /* Effective timing profile reported for a loaded cartridge. */
 enum nesturbator_region { NESTURBATOR_REGION_NTSC = 0, NESTURBATOR_REGION_PAL = 1 };
 
-/* Host preference used by the opt-in regional loader. Explicit single-region NES 2.0 timing
+/* Host preference used by the opt-in regional loader. Explicit single-region NES 2 timing
    metadata must agree with an explicit preference. */
 enum nesturbator_region_preference {
     NESTURBATOR_REGION_PREFERENCE_AUTO = 0,
@@ -537,7 +537,7 @@ nesturbator_status nesturbator_set_rom_cheats(nesturbator *inst, const nesturbat
 void nesturbator_destroy(nesturbator *inst);
 
 /* Copies one bounded iNES v1 or NES 2 image into the instance. This entry point retains its
-   original strict NTSC contract: NES 2.0 timing byte 12 must be exactly zero. Supported
+   original strict NTSC contract: NES 2 timing byte 12 must be exactly zero. Supported
    boards are mapper 0 (NROM: 16 or 32 KiB PRG), mapper 1 (MMC1, submapper 0,
    or 5 with 32 KiB PRG: PRG a power of two from 32 to 512 KiB, 512 KiB only
    with 8 KiB CHR; 8 to 128 KiB CHR ROM or 8 KiB CHR RAM; PRG RAM of 0, 8, 16
@@ -599,7 +599,7 @@ void nesturbator_destroy(nesturbator *inst);
    NESTURBATOR_ERR_CARTRIDGE with the instance unchanged. Unload releases
    cartridge state. */
 nesturbator_status nesturbator_load_cartridge(nesturbator *inst, const void *data, size_t size);
-/* Opt-in regional counterpart to nesturbator_load_cartridge. NES 2.0 timing 0/1 declares NTSC/PAL,
+/* Opt-in regional counterpart to nesturbator_load_cartridge. NES 2 timing 0/1 declares NTSC/PAL,
    timing 2 allows the supplied preference, and timing 3 (Dendy) is refused. Legacy iNES has no
    timing declaration. Auto defaults legacy and multi-region images to NTSC; explicit preferences
    select their region for those images. PAL accepts only the bounded board allowlist documented
