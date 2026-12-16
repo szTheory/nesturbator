@@ -1157,9 +1157,9 @@ static void check_fcgmk_prg_chr_and_nametable_maps(void)
         nesturbator__bus_write(nes, (bank & 1u) != 0u ? 0xa000u : 0xbfffu, (uint8_t)(0x85u + bank));
     }
     for (uint16_t bank = 0u; bank < 8u; ++bank) {
-        CHECK_EQ_HEX(nesturbator__ppu_read(nes, bank * 1024u),
+        CHECK_EQ_HEX(nesturbator__ppu_read(nes, (uint16_t)(bank * 1024u)),
                      (uint8_t)(((5u + bank) << 1) & 0xffu));
-        CHECK_EQ_HEX(nesturbator__ppu_read(nes, bank * 1024u + 1023u),
+        CHECK_EQ_HEX(nesturbator__ppu_read(nes, (uint16_t)(bank * 1024u + 1023u)),
                      (uint8_t)((((5u + bank) << 1) | 1u) & 0xffu));
     }
     nesturbator__ppu_write(nes, 0x0000u, 0xccu);
