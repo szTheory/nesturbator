@@ -56,14 +56,14 @@ static inline unsigned dataport_model_load_offset(enum dataport_wrong_model wron
 static inline uint16_t dataport_model_increment(uint16_t v)
 {
     if ((v & 0x001fu) == 31u)
-        v = (uint16_t)((v & (uint16_t)~0x001fu) ^ 0x0400u);
+        v = (uint16_t)((v & ~0x001fu) ^ 0x0400u);
     else
         v = (uint16_t)(v + 1u);
 
     if ((v & 0x7000u) != 0x7000u) {
         v = (uint16_t)(v + 0x1000u);
     } else {
-        v = (uint16_t)(v & (uint16_t)~0x7000u);
+        v = (uint16_t)(v & ~0x7000u);
         uint16_t y = (uint16_t)((v & 0x03e0u) >> 5);
         if (y == 29u) {
             y = 0u;
@@ -73,7 +73,7 @@ static inline uint16_t dataport_model_increment(uint16_t v)
         } else {
             y = (uint16_t)(y + 1u);
         }
-        v = (uint16_t)((v & (uint16_t)~0x03e0u) | (uint16_t)(y << 5));
+        v = (uint16_t)((v & ~0x03e0u) | (uint16_t)(y << 5));
     }
     return v;
 }
