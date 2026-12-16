@@ -32,8 +32,8 @@ the source tag or component archive. The profile's `candidate-only`/`pending`
 fields record its prepublication qualification and remain unchanged in the
 package. The separate receipt is the publisher binding.
 
-The qualified compatibility values are ABI 1, behavior revision 22 and native
-state format 10. Those are separate fields. A state-format version does not
+The qualified compatibility values are ABI 1, behavior revision 23 and native
+state format 11. Those are separate fields. A state-format version does not
 identify the library's semantic version or its ABI.
 
 ## Route admission and lifecycle

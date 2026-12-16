@@ -70,7 +70,7 @@ _Static_assert(offsetof(struct nesturbator__ppu, video_output) ==
                "ppu fields changed: update ppu_io");
 _Static_assert(offsetof(struct nesturbator__ppu, reset_flag) -
                        offsetof(struct nesturbator__ppu, ppu_ticks) ==
-                   13u,
+                   21u,
                "ppu fields changed: update ppu_io");
 _Static_assert(sizeof(struct nesturbator__profile) == 2u, "profile fields changed: update core_io");
 _Static_assert(offsetof(struct nesturbator, audio_rem) ==
@@ -348,6 +348,8 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
     uint8_t eval_count, eval_copy_remaining, spr_skip, corrupt;
     uint16_t scanline, dot;
     uint64_t ppu_ticks, spr_halted;
+    uint32_t io_age, io_age_value = nesturbator__ppu_io_age(p);
+    uint8_t io_bus, io_bus_value = nesturbator__ppu_io_bus(p);
     nesturbator__sio_u8(io, &p->control, 255u);
     mask = nesturbator__sio_u8(io, &p->mask, 255u);
     /* Only bits 7 to 5 are ever set. */
@@ -359,8 +361,20 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
     /* S: 7 - fine_x and 15 - fine_x are shift counts. */
     nesturbator__sio_u8(io, &p->fine_x, 7u);
     nesturbator__sio_u8(io, &p->read_buffer, 255u);
-    nesturbator__sio_u8(io, &p->io_bus, 255u);
-    nesturbator__sio_u32(io, &p->io_bus_age, 160000u);
+    /* The saved pair is the byte with its decay applied and the age capped at the decay limit; the
+       stamp the core keeps instead is derived (nesturbator__ppu_io_age). A save changes nothing,
+       so the pair goes through locals, and a load holds the age in the stamp until ppu_ticks is
+       known (nesturbator__ppu_rebuild_io_stamp). A byte that has decayed is always saved as zero,
+       so a state with the age at the limit and a byte that is not zero would not save back to
+       itself: it is invalid. */
+    io_bus = nesturbator__sio_u8(io, &io_bus_value, 255u);
+    nesturbator__sio_cross(io);
+    io_age = nesturbator__sio_u32(io, &io_age_value, NESTURBATOR__PPU_IO_DECAY_DOTS);
+    nesturbator__sio_check(io, io_age < NESTURBATOR__PPU_IO_DECAY_DOTS || io_bus == 0u);
+    if (io->mode == NESTURBATOR__SIO_APPLY) {
+        p->io_bus = io_bus;
+        p->io_bus_stamp = io_age;
+    }
     nesturbator__sio_u8(io, &p->vblank_suppress, 1u);
     /* 15 bits; the core masks v with 0x7fff on every increment. */
     nesturbator__sio_u16(io, &p->v, 0x7fffu);
@@ -454,6 +468,8 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
     dot = nesturbator__sio_u16(io, &p->dot, 340u);
     nesturbator__sio_u8(io, &p->odd_frame, 1u);
     nesturbator__sio_u8(io, &p->reset_flag, 1u);
+    nesturbator__sio_u8(io, &p->dp_wait, 5u);
+    nesturbator__sio_u8(io, &p->fetch_byte, UINT8_MAX);
     /* A skip pixel is pending only before the first visible dots of line 0. */
     nesturbator__sio_check(io, spr_skip == 0u || (scanline == 0u && dot <= 257u));
     /* spr_next is derived from the saved counters and halted bits, not serialized. */
@@ -626,6 +642,8 @@ nesturbator_status nesturbator_load_state(nesturbator *inst, const void *buf, si
     io.r = b + STATE_HEADER_SIZE;
     body_io(&io, inst);
     nesturbator__ppu_rebuild_sprite_next(&inst->ppu);
+    inst->ppu.busy = (uint8_t)((inst->ppu.mask_delay | inst->ppu.dp_wait) != 0u);
+    nesturbator__ppu_rebuild_io_stamp(&inst->ppu);
     /* The $2001 effect-delay fields are serialized: a resumed instance reads
        the saved pending mask and countdown instead of rebuilding them from the
        applied mask. [HWP.04] */

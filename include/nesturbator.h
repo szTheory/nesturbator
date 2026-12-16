@@ -54,7 +54,16 @@ extern "C" {
 #define NESTURBATOR_ABI_VERSION 1
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
-   the same inputs. Revision 22 draws sprites with eight output units whose
+   the same inputs. Revision 23 changes rendering-time $2007 reads. The old
+   buffer is returned immediately outside palette space. AccuracyCoin's own
+   text and key place the buffer load four dots after the CPU read ends; NESdev
+   gives no cycle count.
+   The load uses the fetch byte on a read dot. On an address dot, the ALE
+   latch keeps the prior pin byte and a memory read fills the buffer. The ROM
+   describes this result, while its author is unsure why it occurs. This
+   model increments coarse X and Y at the load. Rendering-time writes stay
+   immediate as a deliberate limit.
+   Revision 22 draws sprites with eight output units whose
    counters keep counting while rendering is off, whose pattern bits hold while
    rendering is off, and which re-arm at dot 339 only while rendering is on. The
    pre-render line neither clears nor evaluates secondary OAM: its sprite fetch
@@ -123,7 +132,7 @@ extern "C" {
    the notes above and is an inference. The owned tests compare the core with a
    model written from the same notes, so they catch a slip in the code and
    cannot tell a wrong inference from a right one.
-   Save states made by earlier releases (state format 9 and older) do not load.
+   Save states made by earlier releases (state format 10 and older) do not load.
    Revision 20 drops the reg & (H + 1) AND from the
    five unstable SH* stores when DMC DMA or the one-shot aborted halt stalls the dummy read, storing
    the register value while the page-cross high byte stays reg & (H + 1); the halt is recorded in
@@ -132,8 +141,8 @@ extern "C" {
    internal-only read, the DMA source-read split (an OAM source read drives both latches while a DMC
    memory get drives only the external latch), parked-address APU register activation, the
    $4016/$4017 PUT-phase controller strobe, and the five unstable SH* stores including the RDY halt
-   recorded in halted_in_read. The supported boundary is NTSC, ABI 1, state format 10 and behaviour
-   revision 22. Revision 19 splits the CPU's external open-bus latch from a serialized internal
+   recorded in halted_in_read. The supported boundary is NTSC, ABI 1, state format 11 and behaviour
+   revision 23. Revision 19 splits the CPU's external open-bus latch from a serialized internal
    data-bus latch: a $4015 read returns the APU status on the internal bus without driving the
    external bus, every other CPU read and every CPU write drives both latches, an OAM DMA source
    read drives both latches so a following $4015 activation takes its open-bus bit 5 from the
@@ -214,7 +223,7 @@ extern "C" {
    write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
    that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
    pipeline. */
-#define NESTURBATOR_BEHAVIOUR_REVISION 22
+#define NESTURBATOR_BEHAVIOUR_REVISION 23
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with
@@ -237,7 +246,9 @@ extern "C" {
    Version 10 replaces the per-slot sprite arrays with eight packed sprite output units (pattern
    bits, start counter and halted flag per unit) and adds two fields: spr_skip (the dot-340
    skip pixel pending on line 0) and corrupt (the pending OAM corruption, bit 7 and a
-   five-bit seed). Formats 1 through 9 are refused with
+   five-bit seed). Version 11 adds dp_wait (0 to 5 dots) and fetch_byte for
+   the pending data-port buffer load, which can resume with rendering on or
+   off. Formats 1 through 10 are refused with
    NESTURBATOR_ERR_STATE_FORMAT. Completed interrupt-entry actions form internal load cutpoints;
    ordinary instruction and frame execution drains a restored entry before returning to the next
    instruction boundary. Public frame calls remain synchronous and do not expose a mid-entry stop.
@@ -246,7 +257,7 @@ extern "C" {
    saved bytes. A fix that changes only emulated output raises NESTURBATOR_BEHAVIOUR_REVISION
    instead, which a state records but a load does not enforce. Raising it is not a breaking change
    to the C interface and leaves NESTURBATOR_ABI_VERSION as it is. */
-#define NESTURBATOR_STATE_FORMAT_VERSION 10
+#define NESTURBATOR_STATE_FORMAT_VERSION 11
 
 /* Result of a call. Values are fixed and only appended. */
 enum nesturbator_status {

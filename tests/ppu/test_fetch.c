@@ -340,15 +340,20 @@ static void test_2006_adjacency(void)
     ppu_fixture_free(nes);
 }
 
-/* PPU scrolling "$2007 reads and writes": while rendering, an access increments coarse X and Y
-   together and ignores PPUCTRL bit 2. */
+/* PPU scrolling "$2007 reads and writes": while rendering, a read increments coarse X and Y
+   together at its delayed buffer load and ignores PPUCTRL bit 2. The four-dot delay comes from
+   AccuracyCoin TEST_2007_Stress's state-machine table and COMMON MISTAKES text, not NESdev. */
 static void test_2007_while_rendering(void)
 {
     struct nesturbator *nes = start(0u, 0x04u, 0x18u, 10u, 0u);
-    ppu_fixture_step_to(nes, NULL, 10u, 100u);
+    ppu_fixture_step_to(nes, NULL, 10u, 98u);
     nes->ppu.v = 0x2085u;
     (void)nesturbator__ppu_register_read(nes, 0x2007u);
-    CHECK_EQ_HEX(nes->ppu.v, 0x3086u); /* coarse X 5 -> 6, fine Y 2 -> 3 */
+    CHECK_EQ_HEX(nes->ppu.v, 0x2085u); /* the register access no longer increments v at once */
+    ppu_fixture_step_to(nes, NULL, 10u, 102u);
+    CHECK_EQ_HEX(nes->ppu.v, 0x2085u); /* the fetch on D+4 has completed; load is next */
+    ppu_fixture_step(nes, NULL);
+    CHECK_EQ_HEX(nes->ppu.v, 0x3086u); /* load increments coarse X 5 -> 6 and fine Y 2 -> 3 */
     ppu_fixture_free(nes);
 }
 
@@ -536,7 +541,7 @@ static void test_hybrid_2f19_read(void)
     struct nesturbator *nes = start(0u, 0u, 0x18u, 0u, 0u);
     nesturbator__ppu_write(nes, 0x2f19u, 0xa5u); /* new v: $2F00 | ALE $19 */
     nesturbator__ppu_write(nes, 0x2419u, 0x5au); /* old v: $2000 | ($2419 & $0FFF) */
-    nes->ppu.ppu_ticks = 0u;
+    nesturbator__ppu_set_ticks(&nes->ppu, 0u);
     nes->ticks = 0u;
     nes->ppu.dot = 0u;
     nes->ppu.v = 0x2419u;
@@ -550,7 +555,7 @@ static void test_hybrid_2f19_read(void)
 
     /* The read dot observed before dot 3: step the write's own phases by hand. */
     nes = start(0u, 0u, 0x18u, 0u, 0u);
-    nes->ppu.ppu_ticks = 0u;
+    nesturbator__ppu_set_ticks(&nes->ppu, 0u);
     nes->ticks = 0u;
     nes->ppu.dot = 0u;
     nes->ppu.v = 0x2419u;
@@ -574,7 +579,7 @@ static void test_hybrid_2f19_read(void)
     /* Wrong-model control: the shipped order applies the side effect after dots 1 and 2, so the
        read dot reports the old v. The case must reject it. */
     nes = start(0u, 0u, 0x18u, 0u, 0u);
-    nes->ppu.ppu_ticks = 0u;
+    nesturbator__ppu_set_ticks(&nes->ppu, 0u);
     nes->ticks = 0u;
     nes->ppu.dot = 0u;
     nes->ppu.v = 0x2419u;
@@ -608,7 +613,7 @@ static void test_hybrid_2f19_read_dot_at_m2_rise(void)
     nesturbator__ppu_write(nes, 0x2c19u, 0x5au); /* old v: $2000 | ($2C19 & $0FFF) */
     /* After dot 201 the PPU is at tick 1608; the CPU cycle starts one tick
        before, so its +9 M2-rise catch-up processes dot 202 (the read dot). */
-    nes->ppu.ppu_ticks = 201u * 8u;
+    nesturbator__ppu_set_ticks(&nes->ppu, 201u * 8u);
     nes->ticks = 201u * 8u - 1u;
     nes->ppu.v = 0x2c19u;
     nes->ppu.ale_latch = 0x19u;
@@ -640,7 +645,7 @@ static void test_hybrid_2f19_campaign_alignment(void)
     nesturbator__ppu_write(nes, 0x2c19u, 0x24u); /* address dot 185 with old v $4C19 */
     nesturbator__ppu_write(nes, 0x2c18u, 0x24u); /* old-v read before the coarse-X increment */
     /* The real CPU/PPU phase has ppu_ticks == ticks when a bus cycle starts. */
-    nes->ppu.ppu_ticks = 181u * 8u;
+    nesturbator__ppu_set_ticks(&nes->ppu, 181u * 8u);
     nes->ticks = 181u * 8u;
     nes->ppu.v = 0x4c18u;
     nes->ppu.t = 0x2f00u;
@@ -662,7 +667,7 @@ static void test_deferred_2006_state_roundtrip(void)
 {
     struct nesturbator *nes = start(0u, 0u, 0x18u, 0u, 181u);
     nes->ppu.mask_pending = nes->ppu.mask; /* no $2001 transition pending */
-    nes->ppu.ppu_ticks = 181u * 8u;
+    nesturbator__ppu_set_ticks(&nes->ppu, 181u * 8u);
     nes->ticks = 181u * 8u;
     nes->ppu.v = 0x4c18u;
     nes->ppu.t = 0x2f00u;

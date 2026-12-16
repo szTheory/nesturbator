@@ -1488,7 +1488,7 @@ static void check_ppu_frame_edges(unsigned char *image, size_t image_size)
     CHECK_EQ_U64(probe->cpu.pc, 0x8050u);
     CHECK_EQ_U64(probe->cpu.nmi_pending, 0u);
 
-    probe->ppu.ppu_ticks = 0u;
+    nesturbator__ppu_set_ticks(&probe->ppu, 0u);
     probe->ppu.scanline = 241u;
     probe->ppu.dot = 0u;
     probe->ppu.status = 0u;
@@ -1509,7 +1509,7 @@ static void check_ppu_frame_edges(unsigned char *image, size_t image_size)
     CHECK_EQ_U64(probe->cpu.pc, 0x8050u);
     CHECK_EQ_U64(probe->cpu.nmi_pending, 0u);
 
-    probe->ppu.ppu_ticks = 0u;
+    nesturbator__ppu_set_ticks(&probe->ppu, 0u);
     probe->ppu.scanline = 261u;
     probe->ppu.dot = 339u;
     probe->ppu.mask = 0x08u;
@@ -1519,7 +1519,7 @@ static void check_ppu_frame_edges(unsigned char *image, size_t image_size)
     CHECK_EQ_U64(probe->ppu.dot, 0u);
     CHECK_EQ_U64(probe->ppu.odd_frame, 0u);
 
-    probe->ppu.ppu_ticks = 0u;
+    nesturbator__ppu_set_ticks(&probe->ppu, 0u);
     probe->ppu.scanline = 261u;
     probe->ppu.dot = 339u;
     probe->ppu.odd_frame = 0u;
