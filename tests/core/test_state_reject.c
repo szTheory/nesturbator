@@ -301,7 +301,6 @@ static size_t locate(struct rom *r, size_t member_off, size_t width)
 {
     uint8_t *a = (uint8_t *)malloc(r->state_size);
     uint8_t *c = (uint8_t *)malloc(r->state_size);
-    uint8_t *field = (uint8_t *)r->inst + member_off;
     uint8_t save[8];
     size_t found = 0u;
     if (member_off == IO_AGE_MEMBER) {
@@ -344,6 +343,7 @@ static size_t locate(struct rom *r, size_t member_off, size_t width)
         free(c);
         return found;
     }
+    uint8_t *field = (uint8_t *)r->inst + member_off;
     memcpy(save, field, width);
     for (size_t i = 0u; i < width; ++i)
         field[i] ^= 0xffu;
