@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.30](https://github.com/szTheory/nesturbator/compare/v0.1.29...v0.1.30) (2026-12-16)
+
+
+### Features
+
+* **pal:** support bounded PAL emulation ([#124](https://github.com/szTheory/nesturbator/issues/124)) ([acc1e8a](https://github.com/szTheory/nesturbator/commit/acc1e8a240bdf677eed0de5cfffed4045679c7d0))
+
 ## [0.1.29](https://github.com/szTheory/nesturbator/compare/v0.1.28...v0.1.29) (2026-12-16)
 
 
