@@ -487,7 +487,7 @@ uint8_t nesturbator__cpu_entry_action(struct nesturbator *nes)
     case 1u: /* IRQ/NMI C1: first discarded read. */
         if (cpu->entry_origin == NESTURBATOR_ENTRY_BRK)
             return 0u;
-        (void)nesturbator__bus_read(nes, cpu->pc);
+        (void)nesturbator__bus_read_sync(nes, cpu->pc);
         break;
     case 2u: /* BRK padding read, or IRQ/NMI C2 discarded read. */
         if (cpu->entry_origin == NESTURBATOR_ENTRY_BRK)
@@ -649,7 +649,8 @@ void nesturbator__cpu_step(struct nesturbator *nes)
         return;
     }
 
-    opcode = fetch(nes);
+    opcode = nesturbator__bus_read_sync(nes, nes->cpu.pc);
+    nes->cpu.pc = (uint16_t)(nes->cpu.pc + 1u);
     switch (opcode) {
     /* Loads. */
     case 0xA9: /* LDA immediate */

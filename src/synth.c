@@ -2694,7 +2694,7 @@ static int16_t pcm_sample(int64_t value_q30)
     return (int16_t)value;
 }
 
-static int32_t interpolate_coefficient(unsigned phase, unsigned tap, uint32_t phase_fraction)
+static int32_t interpolate_coefficient_ntsc(unsigned phase, unsigned tap, uint32_t phase_fraction)
 {
     int32_t a = nesturbator__synth_kernel[phase][tap];
     int32_t b;
@@ -2713,6 +2713,24 @@ static int32_t interpolate_coefficient(unsigned phase, unsigned tap, uint32_t ph
     return (int32_t)((int64_t)a + delta);
 }
 
+static int32_t interpolate_coefficient_pal(unsigned phase, unsigned tap, uint32_t phase_fraction)
+{
+    int32_t a = nesturbator__synth_kernel[phase][tap];
+    int32_t b;
+    if (phase + 1u < NESTURBATOR_SYNTH_PHASES) {
+        b = nesturbator__synth_kernel[phase + 1u][tap];
+    } else {
+        b = tap == 0u ? 0 : nesturbator__synth_kernel[0][tap - 1u];
+    }
+    int64_t numerator = (int64_t)(b - a) * phase_fraction;
+    int64_t delta = numerator >= 0
+                        ? (numerator + (NESTURBATOR_PAL_AUDIO_TICKS_PER_PERIOD / 2u)) /
+                              NESTURBATOR_PAL_AUDIO_TICKS_PER_PERIOD
+                        : -((-numerator + (NESTURBATOR_PAL_AUDIO_TICKS_PER_PERIOD / 2u)) /
+                            NESTURBATOR_PAL_AUDIO_TICKS_PER_PERIOD);
+    return (int32_t)((int64_t)a + delta);
+}
+
 void nesturbator__synth_reset(struct nesturbator *nes)
 {
     nes->apu.mixed_level_valid = 0u;
@@ -2726,17 +2744,31 @@ void nesturbator__synth_transition(struct nesturbator *nes, int32_t level)
     if (delta == 0)
         return;
 
+    const uint8_t pal = nesturbator__is_pal(nes);
     uint32_t phase_numerator = nes->apu.sample_phase * NESTURBATOR_SYNTH_PHASES;
-    unsigned phase = (unsigned)(phase_numerator / NESTURBATOR_AUDIO_TICKS_PER_PERIOD);
-    uint32_t phase_fraction = phase_numerator % NESTURBATOR_AUDIO_TICKS_PER_PERIOD;
+    unsigned phase;
+    uint32_t phase_fraction;
     int32_t coefficients[NESTURBATOR_SYNTH_TAPS];
     int32_t sum = 0;
-    for (unsigned tap = 0u; tap < NESTURBATOR_SYNTH_TAPS; tap++) {
-        coefficients[tap] = interpolate_coefficient(phase, tap, phase_fraction);
-        sum += coefficients[tap];
+    unsigned correction_tap;
+    if (pal != 0u) {
+        phase = (unsigned)(phase_numerator / NESTURBATOR_PAL_AUDIO_TICKS_PER_PERIOD);
+        phase_fraction = (uint32_t)(phase_numerator % NESTURBATOR_PAL_AUDIO_TICKS_PER_PERIOD);
+        for (unsigned tap = 0u; tap < NESTURBATOR_SYNTH_TAPS; tap++) {
+            coefficients[tap] = interpolate_coefficient_pal(phase, tap, phase_fraction);
+            sum += coefficients[tap];
+        }
+        correction_tap =
+            nes->apu.sample_phase < NESTURBATOR_PAL_AUDIO_TICKS_PER_PERIOD / 2u ? 7u : 8u;
+    } else {
+        phase = (unsigned)(phase_numerator / NESTURBATOR_AUDIO_TICKS_PER_PERIOD);
+        phase_fraction = (uint32_t)(phase_numerator % NESTURBATOR_AUDIO_TICKS_PER_PERIOD);
+        for (unsigned tap = 0u; tap < NESTURBATOR_SYNTH_TAPS; tap++) {
+            coefficients[tap] = interpolate_coefficient_ntsc(phase, tap, phase_fraction);
+            sum += coefficients[tap];
+        }
+        correction_tap = nes->apu.sample_phase < NESTURBATOR_AUDIO_TICKS_PER_PERIOD / 2u ? 7u : 8u;
     }
-    unsigned correction_tap =
-        nes->apu.sample_phase < NESTURBATOR_AUDIO_TICKS_PER_PERIOD / 2u ? 7u : 8u;
     coefficients[correction_tap] += 32768 - sum;
     for (unsigned tap = 0u; tap < NESTURBATOR_SYNTH_TAPS; tap++) {
         unsigned slot = (unsigned)(synth->impulse_head + tap) & (NESTURBATOR_SYNTH_TAPS - 1u);

@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "../../src/internal.h"
 #include "nesturbator.h"
 #include "../check.h"
 #include "../ines.h"
@@ -17,6 +18,7 @@
 static uint16_t video[WIDE * H];
 static uint16_t video2[W * H];
 static int16_t audio[AUDIO_CAP];
+static uint16_t pal_video[H * 260u];
 
 static nesturbator *make(void)
 {
@@ -39,6 +41,31 @@ static void frame_io(nesturbator_frame *io, uint16_t *v, uint32_t pitch, int16_t
     io->video_pitch = pitch;
     io->audio = a;
     io->audio_capacity = cap;
+}
+
+static uint64_t expected_pal_samples(uint64_t frames)
+{
+    /* Independent reduction of 48000 * 6448 / 322445 samples per frame. */
+    return frames * UINT64_C(48000) * UINT64_C(6448) / UINT64_C(322445);
+}
+
+static uint64_t expected_ntsc_samples(uint64_t frames)
+{
+    return frames * UINT64_C(714732) * UINT64_C(352) / UINT64_C(315000);
+}
+
+static uint64_t loop_frame_tick_increment(uint32_t frame_ticks, uint32_t cycle_ticks)
+{
+    const uint64_t loop_ticks = (uint64_t)cycle_ticks * 3u;
+    return ((uint64_t)frame_ticks + loop_ticks - 1u) / loop_ticks * loop_ticks;
+}
+
+static uint64_t next_pal_frame_ticks(uint64_t frame_number, uint64_t current_ticks)
+{
+    const uint64_t target = frame_number * UINT64_C(1063920);
+    const uint64_t loop_ticks = 96u; /* JMP $8000 is three PAL CPU cycles. */
+    CHECK(target >= current_ticks);
+    return current_ticks + ((target - current_ticks + loop_ticks - 1u) / loop_ticks) * loop_ticks;
 }
 
 /* A valid guest loop may repeat its PC and pixels while frame time advances. */
@@ -296,6 +323,237 @@ static void test_big_frame(void)
     nesturbator_destroy(inst);
 }
 
+/* A generated CHR-RAM NROM gives the PAL raster independent row markers.
+   The two guard pixels on each side remain owned by the test. */
+static nesturbator *make_pal_row_fixture(uint8_t rendering)
+{
+    static const uint8_t loop[] = {0x4cu, 0x00u, 0x80u};
+    uint8_t image[16u + INES_PRG_BANK];
+    struct ines_spec spec;
+    memset(&spec, 0, sizeof spec);
+    spec.prg_16k = 1u;
+    spec.nes2 = 1u;
+    spec.prg_code = loop;
+    spec.prg_code_len = sizeof loop;
+    spec.nmi_vector = 0x8000u;
+    spec.reset_vector = 0x8000u;
+    spec.irq_vector = 0x8000u;
+    size_t image_size = ines_build(image, sizeof image, &spec);
+    CHECK_EQ_U64(image_size, sizeof image);
+    image[12] = 1u; /* NES 2.0 PAL timing. */
+
+    nesturbator *inst = make();
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return NULL;
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, image, image_size,
+                                                   NESTURBATOR_REGION_PREFERENCE_AUTO),
+                 NESTURBATOR_OK);
+    struct nesturbator *nes = (struct nesturbator *)inst;
+    CHECK_EQ_U64(nesturbator_get_region(inst), NESTURBATOR_REGION_PAL);
+    memset(pal_video, 0xbe, sizeof pal_video);
+    memset(nes->cart.chr, 0, 8192u);
+    nes->cart.chr[0] = 0xffu; /* physical row 0: colour 1 */
+    nes->cart.chr[9] = 0xffu; /* physical row 1: colour 2 */
+    nes->cart.chr[6] = 0xffu; /* physical row 238: colour 3 */
+    nes->cart.chr[14] = 0xffu;
+    nes->ppu.scanline = 311u;
+    nes->ppu.dot = 0u;
+    nes->ppu.ppu_ticks = 0u;
+    nes->ppu.v = 0u;
+    nes->ppu.t = 0u;
+    nes->ppu.mask = rendering != 0u ? 0x0au : 0u;
+    nes->ppu.palette[0] = 0x0fu;
+    nes->ppu.palette[1] = 0x11u;
+    nes->ppu.palette[2] = 0x22u;
+    nes->ppu.palette[3] = 0x33u;
+    nes->ppu.video_output = pal_video + 2u;
+    nes->ppu.video_pitch = 260u;
+    return inst;
+}
+
+static void check_pal_video_canaries(void)
+{
+    unsigned corrupt = 0u;
+    for (size_t row = 0u; row < H; row++) {
+        corrupt += pal_video[row * 260u] != 0xbebeu;
+        corrupt += pal_video[row * 260u + 1u] != 0xbebeu;
+        corrupt += pal_video[row * 260u + 258u] != 0xbebeu;
+        corrupt += pal_video[row * 260u + 259u] != 0xbebeu;
+    }
+    CHECK_EQ_U64(corrupt, 0u);
+}
+
+static void test_pal_raster_and_physical_rows(void)
+{
+    const uint64_t row_239_end = (UINT64_C(240) * 341u + 257u) * 10u;
+    for (uint8_t rendering = 0u; rendering <= 1u; rendering++) {
+        nesturbator *inst = make_pal_row_fixture(rendering);
+        CHECK(inst != NULL);
+        if (inst == NULL)
+            continue;
+        struct nesturbator *nes = (struct nesturbator *)inst;
+        nesturbator__ppu_run_until(nes, row_239_end);
+        const uint16_t expected[4] = {rendering != 0u ? 0x11u : 0x0fu,
+                                      rendering != 0u ? 0x22u : 0x0fu,
+                                      rendering != 0u ? 0x33u : 0x0fu, 0x0fu};
+        const uint16_t rows[4] = {0u, 1u, 238u, 239u};
+        for (unsigned i = 0u; i < 4u; i++) {
+            CHECK_EQ_HEX(pal_video[(size_t)rows[i] * 260u + 2u + 128u], expected[i]);
+        }
+        check_pal_video_canaries();
+        nes->ppu.video_output = NULL;
+
+        /* Start at the origin and compare complete raster endpoints against
+           312 x 341 dots. PAL never takes the NTSC odd-frame shortening. */
+        nes->ppu.scanline = 0u;
+        nes->ppu.dot = 0u;
+        nes->ppu.ppu_ticks = 0u;
+        nes->ppu.odd_frame = 0u;
+        uint64_t pal_frame_ticks = UINT64_C(312) * 341u * 10u;
+        nesturbator__ppu_run_until(nes, pal_frame_ticks);
+        CHECK_EQ_U64(nes->ppu.ppu_ticks, pal_frame_ticks);
+        CHECK_EQ_U64(nes->ppu.scanline, 0u);
+        CHECK_EQ_U64(nes->ppu.dot, 0u);
+        CHECK_EQ_U64(nes->ppu.odd_frame, 1u);
+        nesturbator__ppu_run_until(nes, 2u * pal_frame_ticks);
+        CHECK_EQ_U64(nes->ppu.ppu_ticks, 2u * pal_frame_ticks);
+        CHECK_EQ_U64(nes->ppu.scanline, 0u);
+        CHECK_EQ_U64(nes->ppu.dot, 0u);
+        CHECK_EQ_U64(nes->ppu.odd_frame, 0u);
+        nesturbator_destroy(inst);
+    }
+}
+
+static void test_pal_frame_rates_and_nominal_cadence(void)
+{
+    uint8_t image[16u + INES_PRG_BANK + INES_CHR_BANK];
+    static const uint8_t loop[] = {0x4cu, 0x00u, 0x80u};
+    struct ines_spec spec;
+    memset(&spec, 0, sizeof spec);
+    spec.prg_16k = 1u;
+    spec.chr_8k = 1u;
+    spec.nes2 = 1u;
+    spec.prg_code = loop;
+    spec.prg_code_len = sizeof loop;
+    spec.nmi_vector = 0x8000u;
+    spec.reset_vector = 0x8000u;
+    spec.irq_vector = 0x8000u;
+    size_t image_size = ines_build(image, sizeof image, &spec);
+    CHECK_EQ_U64(image_size, sizeof image);
+    image[12] = 1u;
+
+    nesturbator *pal = make();
+    nesturbator *ntsc = make();
+    CHECK(pal != NULL);
+    CHECK(ntsc != NULL);
+    if (pal == NULL || ntsc == NULL) {
+        nesturbator_destroy(pal);
+        nesturbator_destroy(ntsc);
+        return;
+    }
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(pal, image, image_size,
+                                                   NESTURBATOR_REGION_PREFERENCE_AUTO),
+                 NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_get_region(pal), NESTURBATOR_REGION_PAL);
+    nesturbator_info info;
+    memset(&info, 0, sizeof info);
+    info.size = (uint32_t)sizeof info;
+    nesturbator_get_info(pal, &info);
+    CHECK_EQ_U64(info.fps_num, 322445u);
+    CHECK_EQ_U64(info.fps_den, 6448u);
+    CHECK_EQ_U64(info.sample_rate_num, 48000u);
+    CHECK_EQ_U64(info.sample_rate_den, 1u);
+
+    image[12] = 0u;
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(ntsc, image, image_size,
+                                                   NESTURBATOR_REGION_PREFERENCE_NTSC),
+                 NESTURBATOR_OK);
+    nesturbator_get_info(ntsc, &info);
+    CHECK_EQ_U64(info.fps_num, 39375000u);
+    CHECK_EQ_U64(info.fps_den, 655171u);
+    CHECK_EQ_U64(info.sample_rate_num, 48000u);
+    CHECK_EQ_U64(info.sample_rate_den, 1u);
+    uint64_t pal_ticks = 0u;
+    uint64_t ntsc_ticks = 0u;
+    uint64_t pal_samples = 0u;
+    uint64_t ntsc_samples = 0u;
+    unsigned pal_count_errors = 0u;
+    for (size_t i = 0u; i < WIDE * H; ++i)
+        video[i] = POISON;
+    for (size_t i = 0u; i < AUDIO_CAP; ++i)
+        audio[i] = (int16_t)POISON;
+    nesturbator_frame io;
+    frame_io(&io, video, WIDE, audio, 958u);
+    CHECK_EQ_U64(nesturbator_run_frame(pal, &io), NESTURBATOR_ERR_BUFFER_TOO_SMALL);
+    CHECK_EQ_U64(io.audio_count, 0u);
+    CHECK_EQ_U64(io.frame_number, 0u);
+    CHECK_EQ_U64(io.ticks, 0u);
+    CHECK_EQ_HEX(video[0], POISON);
+    CHECK_EQ_HEX((uint16_t)audio[0], POISON);
+
+    for (uint64_t frame = 0u; frame < 8u; ++frame) {
+        frame_io(&io, video2, W, audio, AUDIO_CAP);
+        CHECK_EQ_U64(nesturbator_run_frame(pal, &io), NESTURBATOR_OK);
+        CHECK_EQ_U64(io.audio_count,
+                     expected_pal_samples(frame + 1u) - expected_pal_samples(frame));
+        pal_count_errors += io.audio_count != 959u && io.audio_count != 960u;
+        pal_samples += io.audio_count;
+        pal_ticks = next_pal_frame_ticks(frame + 1u, pal_ticks);
+        CHECK_EQ_U64(io.ticks, pal_ticks);
+        CHECK_EQ_U64(io.frame_number, frame + 1u);
+
+        frame_io(&io, video, W, audio, AUDIO_CAP);
+        CHECK_EQ_U64(nesturbator_run_frame(ntsc, &io), NESTURBATOR_OK);
+        CHECK_EQ_U64(io.audio_count,
+                     expected_ntsc_samples(frame + 1u) - expected_ntsc_samples(frame));
+        ntsc_samples += io.audio_count;
+        ntsc_ticks += loop_frame_tick_increment(714732u, 24u);
+        CHECK_EQ_U64(io.ticks, ntsc_ticks);
+        CHECK_EQ_U64(io.frame_number, frame + 1u);
+    }
+    CHECK_EQ_U64(pal_samples, 7678u);
+    CHECK_EQ_U64(pal_samples, expected_pal_samples(8u));
+    CHECK_EQ_U64(pal_count_errors, 0u);
+    CHECK_EQ_U64(ntsc_samples, expected_ntsc_samples(8u));
+
+    CHECK_EQ_U64(nesturbator_reset(pal), NESTURBATOR_OK);
+    uint64_t ticks_after_reset = pal_ticks + 7u * 32u;
+    frame_io(&io, video2, W, audio, AUDIO_CAP);
+    CHECK_EQ_U64(nesturbator_run_frame(pal, &io), NESTURBATOR_OK);
+    CHECK_EQ_U64(io.audio_count, expected_pal_samples(9u) - expected_pal_samples(8u));
+    CHECK_EQ_U64(io.frame_number, 9u);
+    pal_ticks = next_pal_frame_ticks(9u, ticks_after_reset);
+    CHECK_EQ_U64(io.ticks, pal_ticks);
+
+    const uint8_t invalid_image[4] = {0u, 0u, 0u, 0u};
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(pal, invalid_image, sizeof invalid_image,
+                                                   NESTURBATOR_REGION_PREFERENCE_PAL),
+                 NESTURBATOR_ERR_CARTRIDGE);
+    CHECK_EQ_U64(nesturbator_get_region(pal), NESTURBATOR_REGION_PAL);
+    uint64_t previous_ticks = pal_ticks;
+    frame_io(&io, video2, W, audio, AUDIO_CAP);
+    CHECK_EQ_U64(nesturbator_run_frame(pal, &io), NESTURBATOR_OK);
+    CHECK_EQ_U64(io.audio_count, expected_pal_samples(10u) - expected_pal_samples(9u));
+    CHECK_EQ_U64(io.frame_number, 10u);
+    pal_ticks = next_pal_frame_ticks(10u, previous_ticks);
+    CHECK_EQ_U64(io.ticks, pal_ticks);
+
+    /* A successful reload establishes a new regional frame/sample epoch. */
+    image[12] = 1u;
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(pal, image, image_size,
+                                                   NESTURBATOR_REGION_PREFERENCE_AUTO),
+                 NESTURBATOR_OK);
+    frame_io(&io, video2, W, audio, AUDIO_CAP);
+    CHECK_EQ_U64(nesturbator_run_frame(pal, &io), NESTURBATOR_OK);
+    CHECK_EQ_U64(io.audio_count, expected_pal_samples(1u));
+    CHECK_EQ_U64(io.frame_number, 1u);
+    CHECK_EQ_U64(io.ticks, next_pal_frame_ticks(1u, 0u));
+
+    nesturbator_destroy(pal);
+    nesturbator_destroy(ntsc);
+}
+
 int main(void)
 {
     test_refusals();
@@ -305,5 +563,7 @@ int main(void)
     test_boundaries();
     test_two_instances();
     test_big_frame();
+    test_pal_raster_and_physical_rows();
+    test_pal_frame_rates_and_nominal_cadence();
     CHECK_DONE();
 }

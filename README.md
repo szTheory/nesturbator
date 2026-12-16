@@ -12,8 +12,15 @@ latch and the separate internal data-bus latch, the `$4015` internal-only read, 
 source-read split, parked-address APU register activation, the `$4016`/`$4017` PUT-phase
 controller strobe, and the five unstable `SH*` stores including the RDY halt recorded in
 the serialized `halted_in_read` field. Game Genie 6- and 8-letter codes are accepted
-through the libretro cheat callbacks. The supported boundary is NTSC, ABI 1, state format
-11 and behaviour revision 23.
+through the libretro cheat callbacks. The published v17 boundary remains NTSC, ABI 1, state
+format 11 and behaviour revision 23. The working source adds opt-in PAL admission, region
+reporting, PAL CPU/PPU clocks, exact 48 kHz PCM, PAL APU frame-counter sequencing and PAL
+noise/DMC rate tables. Deferred PAL PPU address writes advance in ten-tick
+dots. Regular PAL DMC requests use the source-derived opcode/SYNC halt
+model. Later held bus addresses and PAL abort and reload edge details
+remain uncertain. This working source uses ABI 1, behaviour revision
+25 and state format 12 for NTSC and PAL. Runner and libretro color conversion
+select the named NESdev 2C07 display model for loaded PAL games.
 
 v17 adds these PPU behaviours:
 
@@ -1243,7 +1250,9 @@ The public functions are:
   `nesturbator-run` calls it for `--version`.
 - `nesturbator_get_info` writes the video and audio format.
 - `nesturbator_get_palette` writes the palette as XRGB8888.
-- `nesturbator_load_cartridge` loads an iNES image;
+- `nesturbator_load_cartridge` loads an iNES image through the strict NTSC route;
+  `nesturbator_load_cartridge_region` accepts a per-load `Auto`, `NTSC` or `PAL`
+  preference and `nesturbator_get_region` reports the effective loaded region;
   `nesturbator_unload_cartridge` removes it and restores the state of a new
   instance. The libretro adapter calls the unload.
 - `nesturbator_set_input` sets the next frame's controller state and
@@ -1255,6 +1264,65 @@ The public functions are:
 - `nesturbator_state_size`, `nesturbator_save_state` and
   `nesturbator_load_state` save and restore the whole machine (Save states,
   below).
+
+### Regional cartridge admission
+
+The original `nesturbator_load_cartridge` keeps its NTSC contract: a NES 2.0
+image must have timing byte 12 exactly zero, and the existing iNES reserved-byte
+checks still apply. The opt-in `nesturbator_load_cartridge_region` uses NES 2.0
+timing values 0 (NTSC), 1 (PAL), 2 (multi-region) and 3 (Dendy). Bits 2-7 of
+byte 12 must be zero. Explicit NTSC or PAL metadata accepts `Auto` or a matching
+preference; a mismatch and Dendy are refused. Multi-region and legacy iNES
+images use the supplied preference, with `Auto` selecting NTSC. The active
+region stays fixed through soft reset; unload and no-content queries report
+NTSC.
+
+PAL admission is limited to the following mapper/submapper pairs. Every image
+must also pass the existing board's full PRG/CHR geometry, RAM, battery, trainer,
+header and payload-size checks; the regional route does not relax them.
+
+| PAL pair | Joint board/layout boundary |
+| --- | --- |
+| 0/0 | NROM: 16 or 32 KiB PRG; 8 KiB CHR ROM or declared 8 KiB CHR RAM |
+| 1/0 | MMC1: existing 32-512 KiB PRG, 8-128 KiB CHR ROM or 8 KiB CHR RAM, and bounded PRG RAM profiles |
+| 2/0, 2/1 | UxROM: 16 KiB PRG banks through 4 MiB; 8 KiB CHR ROM or declared CHR RAM |
+| 3/0, 3/1 | CNROM: 16 or 32 KiB PRG and 8, 16 or 32 KiB CHR ROM |
+| 4/0 | MMC3: 16-512 KiB power-of-two PRG, 8-256 KiB CHR ROM or 8 KiB CHR RAM, and its existing 0/8 KiB PRG RAM profiles |
+| 7/0 | AxROM: 32-256 KiB PRG in 32 KiB banks and declared 8 KiB CHR RAM |
+
+Applicable legacy iNES forms use submapper zero and the same board geometry.
+Mapper 2/2, mapper 3/2, MMC3/4, MMC1/5, AxROM/2 and MMC2/0 remain available
+through their current NTSC admission where already supported, but are not in the
+PAL allowlist. A valid NROM metadata pair does not bypass its 16/32 KiB PRG or
+8 KiB CHR requirement.
+
+Invalid preferences and null required inputs return `NESTURBATOR_ERR_ARGUMENT`.
+Malformed metadata, preference conflicts, Dendy, unsupported board pairs and
+invalid layouts return `NESTURBATOR_ERR_CARTRIDGE`. Allocation failure returns
+`NESTURBATOR_ERR_NO_MEMORY`. Every rejected or unallocatable replacement leaves
+the active cartridge, cheats, RAM/save span, clocks and output untouched. The
+region query returns NTSC for NULL or an unloaded instance. States require
+the same resolved region and preserve any unread PAL PCM. PAL uses 32 half-master ticks per CPU cycle, with M2 edges
+at +13 and +32, and 10 ticks per PPU dot. Its raster is 312 lines of 341 dots,
+with pre-render line 311, vblank from line 241 dot 1 to line 311 dot 1, no odd
+frame shortening, and the 2C07 OAM refresh window on lines 265–310. PAL reports
+the exact frame rate 322445/6448 and 48 kHz audio. Public frames target absolute
+nominal endpoints at 1,063,920 ticks per frame and carry instruction or DMA
+overshoot forward. PCM uses 640/709379 samples per tick, so each frame returns
+959 or 960 samples and eight frames return 7,678; generated samples stay in the
+bounded ring across frame endpoints and the seven CPU cycles of Reset. PAL APU
+four-step quarter-frame edges are at CPU cycles 8313, 16627, 24939 and 33253,
+with half-frame edges at 16627 and 33253; its frame IRQ window is 33252–33254
+and the sequence wraps at 33254. Five-step mode clocks its final quarter/half
+edge at 41565, wraps at 41566, and raises no frame IRQ. PAL noise periods are
+`4, 8, 14, 30, 60, 88, 118, 148, 188, 236, 354, 472, 708, 944, 1890, 3778`
+CPU cycles; PAL DMC rates are `398, 354, 316, 298, 276, 236, 210, 198, 176,
+148, 132, 118, 98, 78, 66, 50` CPU cycles. These tables and the frame schedule
+follow the [NESdev APU Noise](https://www.nesdev.org/wiki/APU_Noise),
+[APU DMC](https://www.nesdev.org/wiki/APU_DMC), and
+[APU Frame Counter](https://www.nesdev.org/wiki/APU_Frame_Counter) references.
+The current phase-based 3/4-cycle `$4017` reset delay is retained for PAL as an
+explicit 2A07 assumption.
 
 Soft reset: `nesturbator_reset()` is the console's Reset button. Call it
 between frames. It keeps CPU RAM and cartridge RAM (PRG RAM and CHR RAM), so
@@ -1324,14 +1392,14 @@ all, such as Low G Man, need a NES 2.0 header with V = N = 0.
 ### Save states
 
 A state is an exact snapshot of the whole machine at a frame boundary. It is
-valid for the same format version, ROM and board, and it is byte-identical on
+valid for the same format version, ROM, board and resolved region, and it is byte-identical on
 every platform. The library does no file I/O and never allocates for a state;
 the host owns the buffer and decides where states live.
 
-The current state format is 11 and the behavior revision is 23. Format 11 adds
-the pending `$2007` countdown and the last fetch byte so the buffer load resumes
-at the same dot after loading a state. The library refuses formats 1 through 10
-and provides no converter. Format 10 replaces
+The current state format is 12 and the behavior revision is 25. Format 12
+records PAL region identity and preserves queued PCM in playback order. The library
+refuses formats 1 through 11 and provides no converter. Format 11 added the pending
+`$2007` countdown and last fetch byte. Format 10 replaced
 the per-slot sprite arrays with eight packed sprite output units and adds the two
 fields `spr_skip` (the dot-340 skip pixel pending on line 0) and `corrupt` (the pending
 OAM corruption: bit 7 and a five-bit seed). Format 9 adds
@@ -1478,7 +1546,7 @@ Every call returns one of these. An error changes no state.
 | 6 | `NESTURBATOR_STOP_JAM` | The cartridge executed a JAM opcode; the instance is latched. |
 | 7 | `NESTURBATOR_ERR_CARTRIDGE` | Cartridge bytes are malformed or outside a supported board. |
 | 8 | `NESTURBATOR_ERR_STATE_FORMAT` | The magic is wrong or the format version is not the library's. |
-| 9 | `NESTURBATOR_ERR_STATE_CARTRIDGE` | No cartridge is loaded, or the state belongs to another game or board. |
+| 9 | `NESTURBATOR_ERR_STATE_CARTRIDGE` | No cartridge is loaded, or the state belongs to another game, board or region. |
 | 10 | `NESTURBATOR_ERR_STATE_SIZE` | The length is wrong, including any truncation. |
 | 11 | `NESTURBATOR_ERR_STATE_CHECKSUM` | The state's CRC-32 does not match: the bytes were damaged. |
 | 12 | `NESTURBATOR_ERR_STATE_INVALID` | The CRC-32 matches but a field is out of range or a reserved byte is set. |
@@ -1563,8 +1631,17 @@ the 2.4 transfer curve and 525-line BT.601 primaries, converts linear RGB to
 sRGB/D65, clips out-of-gamut channels and rounds to 8 bits. The BT.601
 chromaticities and transfer curve are from the [ICC BT.601 registry](https://registry.color.org/rgb-registry/bt601);
 the sRGB primaries and transfer curve follow the [W3C sRGB specification](https://www.w3.org/Graphics/Color/srgb).
-`nesturbator_get_palette` returns this display table; it never affects native
-frame hashes. Do not edit the table by hand; change palgen and regenerate:
+`nesturbator_get_palette` selects this table for NTSC and when no game is
+loaded. A loaded PAL game uses the published **NESdev 2C07 wiki palette
+model**. Its pally v0.24.1 recipe uses phase-7 colorburst, line-alternating V
+and delay-line comb decoding. The raw PPUMASK emphasis bits 5, 6 and 7 select
+green, red and blue in PAL. Both display tables use the same native pixel
+indices. Native frame hashes stay independent of display conversion. The
+PAL values represent the named software model. [Published 2C07 model](https://www.nesdev.org/wiki/File%3A2C07_wiki.pal),
+[PAL decoding](https://www.nesdev.org/wiki/PAL_video),
+[emphasis mapping](https://www.nesdev.org/wiki/Colour_emphasis).
+
+Regenerate the modeled NTSC table with the offline tool:
 
 ```sh
 build/ci/tools/palgen/palgen src/palette_ntsc.c
@@ -1590,7 +1667,8 @@ Any other refusal (a supported mapper with a refused size, or a file shorter tha
 mappers.
 
 ```sh
-nesturbator-run --frames N [--rom FILE] [--hash-frame N]... [--hash-audio] [--dump-frame N:FILE]...
+nesturbator-run --frames N [--rom FILE] [--region auto|ntsc|pal] [--info]
+                [--hash-frame N]... [--hash-audio] [--dump-frame N:FILE]...
                 [--save-dir DIR [--save-interval N]]
                 [--state-at-frame N:FILE]... [--hash-state N]... [--load-state FILE]
                 [--raise-after N[:SIG[:K]]]
@@ -1671,6 +1749,15 @@ nesturbator-run --version
   `nesturbator-run --version --bogus` prints the version, while
   `nesturbator-run --bogus --version` is a usage error with exit 2. It prints
   no ABI or behaviour revision.
+- `--region auto|ntsc|pal` sets the preference when a ROM loads. Auto honors
+  single-region NES 2.0 metadata and defaults legacy iNES and multi-region
+  images to NTSC. Conflicting preferences and Dendy are refused. The libretro
+  **Region preference** core option follows the same rules and applies on the
+  next content load.
+- `--info` prints the resolved region and exact frame and PCM rates once
+  on stdout before frame, state or hash output, for example
+  `info region=pal fps=322445/6448 sample_rate=48000/1`. It works with frame,
+  movie and benchmark runs. AccuracyCoin modes reject it.
 - `--rom FILE` loads a bounded iNES 1.0 or NES 2.0 image. Accepted
   geometry is 8 KiB CHR ROM or declared 8 KiB CHR RAM with 16 or 32 KiB PRG
   for mapper 0 (NROM), or PRG in 16 KiB banks up to 4 MiB for mapper 2
@@ -2470,8 +2557,8 @@ The current source binding preserves the historical AccuracyCoin identity
 d4802809ff41 as explicitly dirty and checks its pinned historical input map
 separately from current checker bytes. The reconstructed map does not
 independently authenticate that dirty tree, and neither identity proves
-hardware behavior. The current profile is ABI 1, behavior revision 23, state
-format 11 and ordinary-loader NTSC only. Local acceptance, the actual
+hardware behavior. The ordinary-loader route remains NTSC, with ABI 1, behavior revision 25 and
+state format 12. Local acceptance, the actual
 AccuracyCoin campaign and package publication remain pending; no release is
 claimed by this maintenance change.
 

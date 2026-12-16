@@ -1,6 +1,7 @@
 #ifndef NESTURBATOR_TEST_PROCESS_H
 #define NESTURBATOR_TEST_PROCESS_H
 
+#include <limits.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,7 +19,7 @@
 #endif
 
 /* Run a child without a command shell; capture stdout and stderr when asked. */
-static int test_process_run(const char *const arguments[], const char *output_path)
+static int test_process_status(const char *const arguments[], const char *output_path)
 {
 #ifdef _WIN32
     STARTUPINFOA startup;
@@ -106,7 +107,7 @@ static int test_process_run(const char *const arguments[], const char *output_pa
     CloseHandle(process.hProcess);
     if (output != INVALID_HANDLE_VALUE)
         CloseHandle(output);
-    return wait_result == WAIT_OBJECT_0 && exit_code == 0u ? 0 : 1;
+    return wait_result == WAIT_OBJECT_0 && exit_code <= (DWORD)INT_MAX ? (int)exit_code : 1;
 #else
     pid_t child;
     pid_t waited;
@@ -130,8 +131,14 @@ static int test_process_run(const char *const arguments[], const char *output_pa
     } while (waited < 0 && errno == EINTR);
     if (waited < 0)
         return -1;
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 1;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
 #endif
+}
+
+static inline int test_process_run(const char *const arguments[], const char *output_path)
+{
+    int result = test_process_status(arguments, output_path);
+    return result > 0 ? 1 : result;
 }
 
 #endif

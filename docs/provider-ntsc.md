@@ -32,8 +32,8 @@ the source tag or component archive. The profile's `candidate-only`/`pending`
 fields record its prepublication qualification and remain unchanged in the
 package. The separate receipt is the publisher binding.
 
-The qualified compatibility values are ABI 1, behavior revision 23 and native
-state format 11. Those are separate fields. A state-format version does not
+The qualified compatibility values are ABI 1, behavior revision 25 and native
+state format 12. Those are separate fields. A state-format version does not
 identify the library's semantic version or its ABI.
 
 ## Route admission and lifecycle
@@ -47,13 +47,16 @@ differ from the one used at compile time. Destroy the instance through the
 matching API. Memory is allocated at create and cartridge load, not while
 frames run.
 
-For this route, call `nesturbator_load_cartridge()` and query
-`nesturbator_get_info()` on that instance. This source has no region preference
-or runtime region-query API. Its loader requires NES 2.0 timing byte 12 to be
-zero, or legacy iNES bytes 8 through 15 to be zero, alongside its other
-mapper/layout checks. The qualified content is the manifest-pinned NTSC DABG
-NROM-256 image with 32 KiB PRG ROM and CHR RAM. These accepted metadata shapes
-do not establish another regional route or qualify other content.
+For this route, call `nesturbator_load_cartridge()`, query the effective NTSC
+region with `nesturbator_get_region()`, and get its cadence from
+`nesturbator_get_info()`. The base loader takes no host preference. It
+requires NES 2.0 timing byte 12 to be zero, or legacy iNES bytes 8 through 15
+to be zero, alongside its other mapper and layout checks. Installed gameplay
+checks exercise the base loader with valid NTSC metadata and verify refusal
+of PAL, multi-region, Dendy and reserved timing metadata while an active
+game continues. The qualified content is the manifest-pinned NTSC DABG
+NROM-256 image with 32 KiB PRG ROM and CHR RAM. The regional loader has a
+separate admission contract.
 
 A successful load establishes the cartridge. Reset is a soft console reset;
 unload removes the cartridge. A malformed or unsupported replacement returns

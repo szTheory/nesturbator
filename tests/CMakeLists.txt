@@ -920,6 +920,7 @@ nesturbator_core_test(core.api core/test_api.c)
 nesturbator_core_test(core.frame core/test_frame.c)
 set_tests_properties(core.frame PROPERTIES TIMEOUT 30)
 nesturbator_core_test(core.apu core/test_apu.c)
+target_include_directories(core.apu PRIVATE ${PROJECT_SOURCE_DIR}/src)
 # CHEAT-01, CHEAT-02: read-time ROM substitution through the public API.
 nesturbator_core_test(core.cheats core/test_cheats.c)
 target_include_directories(core.cheats PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -955,6 +956,7 @@ target_include_directories(interrupt_entry_production_bus PRIVATE
   ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include)
 target_compile_definitions(interrupt_entry_production_bus PRIVATE
   nesturbator__bus_read=nesturbator__bus_read_production
+  nesturbator__bus_read_sync=nesturbator__bus_read_sync_production
   nesturbator__bus_write=nesturbator__bus_write_production)
 add_executable(core.interrupt_entry
   core/test_interrupt_entry.c
@@ -1371,6 +1373,7 @@ add_test(NAME fuzz.registration
 # D-14: nesturbator_get_palette's copy rules, calibrated sRGB samples and
 # palette invariants.
 nesturbator_core_test(core.palette core/test_palette.c)
+target_sources(core.palette PRIVATE ${PROJECT_SOURCE_DIR}/runner/sha256.c)
 add_executable(accuracy.scoreboard
   accuracy/test_scoreboard.c
   ../runner/accuracycoin.c

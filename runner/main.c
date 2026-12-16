@@ -80,7 +80,8 @@ static void print_usage(FILE *out)
 {
     fprintf(
         out,
-        "usage: nesturbator-run (--frames N | --movie FILE | --bench N) [--rom FILE] [--hash-frame "
+        "usage: nesturbator-run (--frames N | --movie FILE | --bench N) [--rom FILE] [--region "
+        "auto|ntsc|pal] [--info] [--hash-frame "
         "N]... "
         "[--hash-audio] [--dump-frame N:FILE]... [--save-dir DIR [--save-interval N]]\n"
         "                      [--state-at-frame N:FILE]... [--hash-state N]... "
@@ -101,6 +102,8 @@ static void print_usage(FILE *out)
         "time each\n"
         "  --rom FILE           load mapper 0, 1, 2, 3, 4 or 7; mapper 9/submapper 0, iNES 1 or "
         "NES 2.0\n"
+        "  --region MODE        select auto, ntsc or pal for content loads (default auto)\n"
+        "  --info               print the active region and exact frame/audio rate fractions\n"
         "  --hash-frame N       print the SHA-256 of frame N (1 <= N <= --frames)\n"
         "  --hash-audio         print SHA-256 of canonical transitions and signed PCM\n"
         "  --dump-frame N:FILE  write frame N to FILE as a binary PPM (P6)\n"
@@ -244,6 +247,17 @@ static void print_audio_hash(nesturbator_run_audio_hash *hash)
     printf("audio pcm sha256 %s\n", pcm_hex);
 }
 
+static int print_profile_info(const nesturbator *inst)
+{
+    nesturbator_info info = {0};
+    info.size = (uint32_t)sizeof info;
+    nesturbator_get_info(inst, &info);
+    const char *region = nesturbator_get_region(inst) == NESTURBATOR_REGION_PAL ? "pal" : "ntsc";
+    return printf("info region=%s fps=%u/%u sample_rate=%u/%u\n", region, (unsigned)info.fps_num,
+                  (unsigned)info.fps_den, (unsigned)info.sample_rate_num,
+                  (unsigned)info.sample_rate_den);
+}
+
 /* The runner's options. Each list has room for one entry per argument. */
 typedef struct options {
     uint32_t frames;
@@ -255,6 +269,9 @@ typedef struct options {
     uint8_t *bench_state_buf;
     const char *movie_path;
     const char *rom_path;
+    enum nesturbator_region_preference region_preference;
+    int region_preference_set;
+    int info;
     const char *scoreboard_path;
     uint32_t accuracy_page;
     uint32_t accuracy_observe_page;
@@ -387,6 +404,12 @@ static int parse_options(int argc, char **argv, options *o)
             o->hash_audio_argi = i - 1;
             continue;
         }
+        if (strcmp(arg, "--info") == 0) {
+            if (o->info != 0)
+                return usage("--info may be specified once");
+            o->info = 1;
+            continue;
+        }
         if (strcmp(arg, "--accuracycoin-inventory") == 0) {
             if (o->accuracy_inventory != 0)
                 return usage("--accuracycoin-inventory may be specified once");
@@ -404,6 +427,18 @@ static int parse_options(int argc, char **argv, options *o)
             if (value == NULL || value[0] == '\0')
                 return usage("--rom needs a file path");
             o->rom_path = value;
+        } else if (strcmp(arg, "--region") == 0) {
+            if (value == NULL || o->region_preference_set != 0)
+                return usage("--region needs one value: auto, ntsc or pal");
+            if (strcmp(value, "auto") == 0)
+                o->region_preference = NESTURBATOR_REGION_PREFERENCE_AUTO;
+            else if (strcmp(value, "ntsc") == 0)
+                o->region_preference = NESTURBATOR_REGION_PREFERENCE_NTSC;
+            else if (strcmp(value, "pal") == 0)
+                o->region_preference = NESTURBATOR_REGION_PREFERENCE_PAL;
+            else
+                return usage("--region must be auto, ntsc or pal");
+            o->region_preference_set = 1;
         } else if (strcmp(arg, "--scoreboard") == 0) {
             if (value == NULL || value[0] == '\0' || o->scoreboard_path != NULL)
                 return usage("--scoreboard needs one file path");
@@ -510,6 +545,12 @@ static int parse_options(int argc, char **argv, options *o)
             return usage(arg[0] == '-' ? "unknown option" : "unexpected argument");
         }
     }
+    if (o->region_preference_set != 0 && o->rom_path == NULL)
+        return usage("--region requires --rom");
+    if (o->region_preference == NESTURBATOR_REGION_PREFERENCE_PAL &&
+        (o->accuracy_page != 0u || o->accuracy_observe_page != 0u || o->accuracy_inventory != 0 ||
+         o->accuracy_collect_dir != NULL))
+        return usage("AccuracyCoin requires NTSC timing");
     if (o->bench_state != 0 && o->bench_frames == 0u)
         return usage("--bench-state requires --bench");
     if (o->bench_frames != 0u) {
@@ -536,6 +577,9 @@ static int parse_options(int argc, char **argv, options *o)
             return usage("--bench cannot be combined with --load-state");
         o->frames = o->bench_frames;
     }
+    if (o->info != 0 && (o->accuracy_page != 0u || o->accuracy_observe_page != 0u ||
+                         o->accuracy_inventory != 0 || o->accuracy_collect_dir != NULL))
+        return usage("--info cannot be combined with AccuracyCoin modes");
     if (o->accuracy_page != 0u) {
         if (o->accuracy_page != 2u && o->accuracy_page != 14u && o->accuracy_page != 17u)
             return usage("AccuracyCoin supports pages 2, 14 and 17");
@@ -1073,7 +1117,10 @@ int main(int argc, char **argv)
                 return RUNNER_EXIT_FAILURE;
             }
         }
-        st = nesturbator_load_cartridge(inst, bytes, size);
+        if (opt.accuracy_page != 0u || opt.accuracy_observe_page != 0u)
+            st = nesturbator_load_cartridge(inst, bytes, size);
+        else
+            st = nesturbator_load_cartridge_region(inst, bytes, size, opt.region_preference);
         if (st != NESTURBATOR_OK) {
             describe_rejection(bytes, size, (int)st);
             free(bytes);
@@ -1186,8 +1233,13 @@ int main(int argc, char **argv)
 
     /* A 64-bit count, so the loop ends when --frames is 4294967295. */
     done_frame = start_frame;
-    if (print_state_hashes(inst, &opt, start_frame, cur_ticks) != 0 ||
-        write_states(inst, &opt, start_frame) != 0)
+    if (opt.info != 0 && print_profile_info(inst) < 0) {
+        fprintf(stderr, "nesturbator-run: cannot write output\n");
+        status = RUNNER_EXIT_FAILURE;
+    }
+    if (status == RUNNER_EXIT_DONE &&
+        (print_state_hashes(inst, &opt, start_frame, cur_ticks) != 0 ||
+         write_states(inst, &opt, start_frame) != 0))
         status = RUNNER_EXIT_FAILURE;
     if (status == RUNNER_EXIT_DONE && opt.raise_after_set != 0 &&
         opt.raise_after_frame == start_frame)

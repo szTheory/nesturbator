@@ -1,10 +1,9 @@
 /* The CPU's bus: time, address decode and the open-bus latch (D-12).
 
-   Each call is one CPU cycle of 24 ticks. On NTSC the cycle starts where M2
-   falls and M2 is high for the last 15 of its 24 ticks, with data moving
-   while M2 is high (NES-HARDWARE-CPU-APU, section 2, part 1). So a call
-   advances 9 ticks to M2's rise and catches the PPU up before sampling
-   PPUSTATUS.7; advances 15 more to M2's fall. At an equal PPU/CPU timestamp,
+   Each call is one CPU cycle. NTSC uses 9+15 ticks; PAL uses 13+19 ticks,
+   with data moving while M2 is high (NES-HARDWARE-CPU-APU, section 2, part 1).
+   The call catches the PPU up at M2's rise before sampling PPUSTATUS.7, then
+   advances through M2's high interval. At an equal PPU/CPU timestamp,
    the selected global model order is bus side effect, detector sample, then
    PPU transition. A $2006 write is the one write that applies its register
    side effect at M2's rise instead of after the cycle: the PPU catches up to
@@ -28,7 +27,7 @@ static void ppu_catch_up(struct nesturbator *nes)
 
 static void ppu_catch_up_before_close(struct nesturbator *nes)
 {
-    /* cycle() has advanced a complete 24-tick cycle before this call. */
+    /* cycle() has advanced a complete regional CPU cycle before this call. */
     nesturbator__ppu_run_until(nes, nes->ticks - 1u);
 }
 
@@ -77,6 +76,9 @@ static inline uint8_t cycle(struct nesturbator *nes, uint8_t status_read,
 {
     uint8_t vblank = 0u;
     uint8_t status_value = 0u;
+    const uint8_t pal = nes->cart.region;
+    /* PAL adds four half-master ticks to each M2 interval. */
+    const uint32_t m2_delta = nes->cart.m2_delta;
     if (nes->cpu.nmi_pending == NESTURBATOR_NMI_INHIBITED &&
         nes->cpu.entry_origin == NESTURBATOR_ENTRY_NONE) {
         /* First handler T1: qualify before its C1 branch poll. Only this
@@ -85,7 +87,7 @@ static inline uint8_t cycle(struct nesturbator *nes, uint8_t status_read,
         nes->cpu.nmi_pending = nesturbator__ppu_nmi_line(nes) != 0u ? NESTURBATOR_NMI_RECOGNIZED
                                                                     : NESTURBATOR_NMI_NONE;
     }
-    nes->ticks += 9u;
+    nes->ticks += 9u + m2_delta;
     if (status_read != 0u) {
         ppu_catch_up(nes);
         vblank = (uint8_t)(nes->ppu.status & 0x80u);
@@ -113,9 +115,10 @@ static inline uint8_t cycle(struct nesturbator *nes, uint8_t status_read,
         nes->bus.controller_shift[1] = nes->bus.controller_latch[1];
     }
     nesturbator__apu_clock(nes, dmc_sample_ready);
-    /* M2 rises at +9 ticks, while the circuit oracle places internal phi2
-       three ticks later. The CPU polls the request captured by the preceding
-       close here; the physical PPU line itself is sampled at phi2 close. */
+    /* M2 rises at +9 NTSC or +13 PAL ticks, while the circuit oracle places
+       internal phi2 three ticks later. The CPU polls the request captured by
+       the preceding close here; the physical PPU line itself is sampled at
+       phi2 close. */
     /* Only PPUSTATUS observes M2 rise. Other accesses and this history-only
        poll can defer PPU work until the pre-close catch-up. APU and mapper
        IRQ sources combine before the close-edge sample. */
@@ -138,7 +141,8 @@ static inline uint8_t cycle(struct nesturbator *nes, uint8_t status_read,
            TEST_HybridAddresses] */
         uint8_t nt_read_at_m2 =
             (uint8_t)((nes->ppu.mask & 0x18u) != 0u &&
-                      (nes->ppu.scanline < 240u || nes->ppu.scanline == 261u) &&
+                      (nes->ppu.scanline < 240u ||
+                       nes->ppu.scanline == (pal != 0u ? 311u : 261u)) &&
                       (nes->ppu.dot & 7u) == 1u &&
                       (nes->ppu.dot <= 256u || (nes->ppu.dot >= 321u && nes->ppu.dot <= 336u)));
         if (nt_read_at_m2 != 0u) {
@@ -152,7 +156,7 @@ static inline uint8_t cycle(struct nesturbator *nes, uint8_t status_read,
     /* No timed helper runs between the history-only opening poll and close.
        Advance the remaining 3 + 12 ticks together rather than materializing
        an otherwise unobservable intermediate timestamp on every cycle. */
-    nes->ticks += 15u;
+    nes->ticks += 15u + m2_delta;
     ppu_catch_up_before_close(nes);
     if (defer_nmi_close_sample == 0u) {
         /* An internal cycle has no bus side effect, so capture before the PPU
@@ -326,7 +330,8 @@ static uint8_t dmc_dma(struct nesturbator *nes, uint16_t parked_read, uint8_t *s
     return 1u;
 }
 
-static uint8_t bus_read_cycle(struct nesturbator *nes, uint16_t addr, uint8_t dmc_sample_ready)
+static uint8_t bus_read_cycle(struct nesturbator *nes, uint16_t addr, uint8_t dmc_sample_ready,
+                              uint8_t sync_read)
 {
     uint8_t status_read = is_ppu_status_address(addr);
     uint8_t aborted;
@@ -351,7 +356,11 @@ static uint8_t bus_read_cycle(struct nesturbator *nes, uint16_t addr, uint8_t dm
         (void)bus_read_cpu(nes, addr, sample);
         sample = cycle(nes, status_read, 1u, 1u, NULL);
     }
-    if (nes->apu.dmc.dma_pending != 0u && dmc_dma(nes, addr, &sample) != 0u) {
+    /* Reported 2A07 traces support a regular DMC halt only while SYNC is
+       asserted. Later held no-op bus addresses and PAL abort behavior
+       remain uncertain. https://forums.nesdev.org/viewtopic.php?p=300930 */
+    if (nes->apu.dmc.dma_pending != 0u && (sync_read != 0u || nesturbator__is_pal(nes) == 0u) &&
+        dmc_dma(nes, addr, &sample) != 0u) {
         /* The CPU repeats its parked read once more when RDY is released.
            This is the resumed bus cycle after the DMC memory get, and is
            distinct from the GET cycle that filled the sample buffer. The
@@ -441,7 +450,8 @@ static void oam_dmc_get(struct nesturbator *nes, uint8_t *dmc_sample_ready)
    Every OAM byte is still read and written once and in order. The arbiter is
    loop-local and is not serialized. [HWC.01 rev 23450, "DMC DMA during OAM
    DMA"; NES-HARDWARE-CPU-APU section 2, part 2] */
-static uint8_t oam_dma(struct nesturbator *nes, uint8_t page, uint16_t halted_read)
+static uint8_t oam_dma(struct nesturbator *nes, uint8_t page, uint16_t halted_read,
+                       uint8_t sync_read)
 {
     struct nesturbator__dmc *dmc = &nes->apu.dmc;
     uint16_t offset = 0u;
@@ -489,7 +499,8 @@ static uint8_t oam_dma(struct nesturbator *nes, uint8_t page, uint16_t halted_re
         } else if (dmc_stage == 1u) {
             dmc_stage = 2u;
         } else if (dmc_stage == 0u && dmc->dma_pending != 0u && dmc->enable_delay == 0u &&
-                   phase == dmc->dma_halt_phase && nes->cart.prg != NULL) {
+                   phase == dmc->dma_halt_phase && nes->cart.prg != NULL &&
+                   (sync_read != 0u || nesturbator__is_pal(nes) == 0u)) {
             /* Halt this cycle. The dummy and any alignment ride OAM's own bus
                cycles; only the memory get steals a GET slot. */
             dmc_stage = 1u;
@@ -502,15 +513,25 @@ static uint8_t oam_dma(struct nesturbator *nes, uint8_t page, uint16_t halted_re
     return dmc_sample_ready;
 }
 
-uint8_t nesturbator__bus_read(struct nesturbator *nes, uint16_t addr)
+static uint8_t bus_read_kind(struct nesturbator *nes, uint16_t addr, uint8_t sync_read)
 {
     uint8_t dmc_sample_ready = 1u;
     if (nes->bus.oam_dma_pending != 0u) {
         uint8_t page = nes->bus.oam_dma_page;
         nes->bus.oam_dma_pending = 0u;
-        dmc_sample_ready = oam_dma(nes, page, addr);
+        dmc_sample_ready = oam_dma(nes, page, addr, sync_read);
     }
-    return bus_read_cycle(nes, addr, dmc_sample_ready);
+    return bus_read_cycle(nes, addr, dmc_sample_ready, sync_read);
+}
+
+uint8_t nesturbator__bus_read(struct nesturbator *nes, uint16_t addr)
+{
+    return bus_read_kind(nes, addr, 0u);
+}
+
+uint8_t nesturbator__bus_read_sync(struct nesturbator *nes, uint16_t addr)
+{
+    return bus_read_kind(nes, addr, 1u);
 }
 
 void nesturbator__bus_write(struct nesturbator *nes, uint16_t addr, uint8_t value)
@@ -529,12 +550,14 @@ void nesturbator__bus_write(struct nesturbator *nes, uint16_t addr, uint8_t valu
        Defer the side effect to after the address dot in that one alignment;
        every other alignment keeps the M2-rise order. [NESdev Wiki, PPU
        scrolling; AccuracyCoin TEST_HybridAddresses] */
-    uint8_t defer_2006 = (uint8_t)(split_2006 != 0u && nes->ppu.address_latch == 1u &&
-                                   (nes->ppu.mask & 0x18u) != 0u &&
-                                   (nes->ppu.scanline < 240u || nes->ppu.scanline == 261u) &&
-                                   (nes->ppu.dot & 7u) == 5u &&
-                                   (nes->ppu.dot + 4u <= 256u ||
-                                    (nes->ppu.dot + 4u >= 321u && nes->ppu.dot + 4u <= 336u)));
+    uint8_t pal = (uint8_t)(nes->cart.region == NESTURBATOR_REGION_PAL);
+    uint8_t defer_2006 =
+        (uint8_t)(split_2006 != 0u && nes->ppu.address_latch == 1u &&
+                  (nes->ppu.mask & 0x18u) != 0u &&
+                  (nes->ppu.scanline < 240u || nes->ppu.scanline == (pal != 0u ? 311u : 261u)) &&
+                  (nes->ppu.dot & 7u) == 5u &&
+                  (nes->ppu.dot + 4u <= 256u ||
+                   (nes->ppu.dot + 4u >= 321u && nes->ppu.dot + 4u <= 336u)));
     /* Apply the $4016 strobe level before this write's own cycle so the
        controller load in cycle() sees the new level on a PUT cycle, and a
        low write's cycle sees the strobe already cleared. A CPU write drives
@@ -609,7 +632,7 @@ void nesturbator__bus_write(struct nesturbator *nes, uint16_t addr, uint8_t valu
            dot that follows mixes the new high bits with the low byte the
            address dot latched from the old v. */
         for (unsigned guard = 0u; guard < 8u && (nes->ppu.dot & 7u) != 1u; guard++)
-            nesturbator__ppu_run_until(nes, nes->ppu.ppu_ticks + 8u);
+            nesturbator__ppu_run_until(nes, nes->ppu.ppu_ticks + (pal != 0u ? 10u : 8u));
         nesturbator__ppu_register_write(nes, 0x2006u, value);
     }
 }

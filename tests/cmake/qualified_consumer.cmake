@@ -422,6 +422,15 @@ if(refusal_status_index LESS 0 OR refusal_preserved_index LESS 0 OR
   message(FATAL_ERROR "positive report is missing refused-load continuation or buffer-edge evidence")
 endif()
 
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${SOURCE_DIR}"
+    -DMODE=contract "-DRUNTIME_REPORT=${gameplay_report}"
+    -P "${CMAKE_CURRENT_LIST_DIR}/provider_profile.cmake"
+  RESULT_VARIABLE profile_result OUTPUT_VARIABLE profile_out ERROR_VARIABLE profile_err
+  TIMEOUT 15)
+if(NOT profile_result STREQUAL "0")
+  message(FATAL_ERROR "relocated NTSC provider proof failed (${profile_result}): ${profile_out}${profile_err}")
+endif()
+
 set(wrong_rom "${work}/wrong-rom.nes")
 file(WRITE "${wrong_rom}" "wrong ROM control image\n")
 execute_process(COMMAND "${CMAKE_COMMAND}"

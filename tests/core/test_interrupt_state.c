@@ -70,6 +70,11 @@ static void record_bus_access(struct nesturbator *nes, uint16_t address, uint8_t
         address, value, kind, ticks_before, nes->ticks, cycle_before, nes->cpu_cycle};
 }
 
+uint8_t nesturbator__bus_read_sync(struct nesturbator *nes, uint16_t address)
+{
+    return nesturbator__bus_read(nes, address);
+}
+
 uint8_t nesturbator__bus_read(struct nesturbator *nes, uint16_t address)
 {
     uint64_t ticks_before = nes->ticks;

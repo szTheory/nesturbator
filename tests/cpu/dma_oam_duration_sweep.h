@@ -522,7 +522,7 @@ static uint8_t dma_oam_wrong_bus_read(struct nesturbator *nes, uint16_t addr)
         nes->bus.oam_dma_pending = 0u;
         dmc_sample_ready = dma_oam_wrong_arbiter(nes, page, addr);
     }
-    return bus_read_cycle(nes, addr, dmc_sample_ready);
+    return bus_read_cycle(nes, addr, dmc_sample_ready, 0u);
 }
 #endif
 
