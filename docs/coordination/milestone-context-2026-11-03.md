@@ -163,3 +163,26 @@ v12's CI timing review found the longest required platform and session-control
 jobs already run in parallel and no safe coverage-preserving cut; no CI lane,
 cache or dependency change was selected. Existing D-39, capture-3, capture-4
 and interrupted campaign stops remain unchanged.
+
+## v17 integration status
+
+Nesturbator v17 shipped in immutable [v0.1.29](https://github.com/szTheory/nesturbator/releases/tag/v0.1.29).
+The provider package exposes ABI 1, behaviour revision 23 and state
+format 11 for NTSC. The separate release receipt binds the qualified
+source, provider profile and archives. The embedded profile retains
+its prepublication fields.
+
+LibFuturo's current experimental NES route uses receipt-bound Nesturbator
+v0.1.20. Upgrading that route requires a downstream pin change and an
+installed-consumer run against the new release. That run should verify the
+consumer's snapshot refusal and battery-save continuation separately. The
+older exact-pin macOS evidence covers its own build and scope. The newer
+Nesturbator release supplies the upstream package and evidence for a
+consumer qualification.
+
+The proposed next Nesturbator scope is bounded PAL support on current
+mainline. The existing NTSC campaign now passes every scored row, and the
+archived PAL branch supplies a starting point for evaluating the port.
+Host capability queries remain a candidate when an adopter identifies a
+concrete contract gap. The separately reported visual seams still need a
+repeatable native-vs-host comparison before they justify a core change.
