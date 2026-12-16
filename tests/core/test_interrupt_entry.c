@@ -90,6 +90,11 @@ static void record_entry_access(struct nesturbator *nes, uint16_t addr, uint8_t 
         (struct entry_bus_access){addr, value, kind, before, nes->ticks};
 }
 
+uint8_t nesturbator__bus_read_sync(struct nesturbator *nes, uint16_t address)
+{
+    return nesturbator__bus_read(nes, address);
+}
+
 uint8_t nesturbator__bus_read(struct nesturbator *nes, uint16_t addr)
 {
     uint32_t access = entry_access_count + 1u;

@@ -4,7 +4,8 @@ The installed `nesturbator::nesturbator` CMake target and
 [public header](../include/nesturbator.h) are canonical. Zero each size-tagged
 struct before assigning `size` and fields. The package-only NTSC profile uses
 `nesturbator_load_cartridge`, `nesturbator_get_info`, `nesturbator_set_input`
-and `nesturbator_run_frame`; it has no runtime region query or preference API.
+and `nesturbator_run_frame`. The opt-in regional loader and query are available
+for clients that support PAL.
 See the [checked profile](provider-ntsc.md) for source and runtime evidence.
 
 Supply two logical input masks before each synchronous frame call. Native
@@ -22,9 +23,10 @@ against an untouched twin, alongside input and buffer edge controls.
 
 Battery game memory is a core-owned span whose persistence and content
 identity the host manages. Native states are whole-machine snapshots with
-separate format and behavior fields. This source uses ABI 1, behavior 22 and
-state format 11; the DABG scenario does not qualify battery restart or snapshot
-interchange, including states from later unreleased branches.
+separate format and behavior fields. This source uses ABI 1, behavior 25 and
+state format 12; the DABG scenario does not qualify battery restart or snapshot
+interchange. Save states require the same resolved region and ROM. PAL snapshots
+retain unread audio for later frame calls. Format 11 and earlier are refused.
 
 Game Genie 6- and 8-letter codes are accepted through the libretro cheat
 callbacks, with up to 16 active codes and unsupported codes refused with a

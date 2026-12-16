@@ -12,8 +12,8 @@
 
    Not in a state: the allocator, save_generation, the transition sink, bus.input_pending (the host
    sets it before every frame), the frame-scoped APU and PPU pointers and counters, and the PCM
-   ring. At a frame boundary those are NULL, 0 or empty (tests/core/test_boundary.c), and a load
-   leaves the ring empty. The pages in nesturbator__map are derived from the registers after a load.
+   ring indices. PAL retains unread PCM across frame calls and stores those samples in order.
+   The pages in nesturbator__map are derived from the registers after a load.
 
    The CRC-32 covers every byte except its own field (offsets 28 to 31). */
 #include <stddef.h>
@@ -85,8 +85,7 @@ _Static_assert(offsetof(struct nesturbator, audio_rem) ==
 static void core_io(struct nesturbator__sio *io, struct nesturbator *nes)
 {
     nesturbator__sio_u64(io, &nes->cpu_cycle);
-    /* frame.c divides by 315000 samples-worth of ticks (NESTURBATOR_AUDIO_TICKS_PER_PERIOD). */
-    nesturbator__sio_u32(io, &nes->audio_rem, NESTURBATOR_AUDIO_TICKS_PER_PERIOD - 1u);
+    nesturbator__sio_u32(io, &nes->audio_rem, nesturbator__sample_ticks_denominator(nes) - 1u);
     nesturbator__sio_u8(io, &nes->profile.ane_magic, 255u);
     nesturbator__sio_u8(io, &nes->profile.lxa_magic, 255u);
 }
@@ -275,8 +274,10 @@ static void dmc_io(struct nesturbator__sio *io, struct nesturbator__dmc *d)
     nesturbator__sio_u8(io, &d->abort_delay, 3u);
 }
 
-static void apu_io(struct nesturbator__sio *io, struct nesturbator__apu *a)
+static void apu_io(struct nesturbator__sio *io, struct nesturbator *nes)
 {
+    struct nesturbator__apu *a = &nes->apu;
+    uint8_t frame_mode;
     pulse_io(io, &a->pulse[0]);
     pulse_io(io, &a->pulse[1]);
     triangle_io(io, &a->triangle);
@@ -284,16 +285,18 @@ static void apu_io(struct nesturbator__sio *io, struct nesturbator__apu *a)
     dmc_io(io, &a->dmc);
     nesturbator__sio_u8(io, &a->enabled, 0x1fu);
     nesturbator__sio_u8(io, &a->pulse_clock_phase, 1u);
-    nesturbator__sio_u8(io, &a->frame_mode, 1u);
+    frame_mode = nesturbator__sio_u8(io, &a->frame_mode, 1u);
     nesturbator__sio_u8(io, &a->frame_pending_mode, 1u);
     nesturbator__sio_u8(io, &a->frame_irq_inhibit, 1u);
     nesturbator__sio_u8(io, &a->frame_irq, 1u);
     nesturbator__sio_u8(io, &a->frame_irq_clear_pending, 1u);
     nesturbator__sio_u8(io, &a->frame_reset_delay, 4u);
-    /* The frame sequencer wraps at 29830 or 37282 cycles. */
-    nesturbator__sio_u32(io, &a->frame_cycle, 37281u);
-    /* S: sample_phase / 315000 picks a kernel phase of the 32 (synth.c). */
-    nesturbator__sio_u32(io, &a->sample_phase, NESTURBATOR_AUDIO_TICKS_PER_PERIOD - 1u);
+    uint8_t pal = nesturbator__is_pal(nes);
+    uint32_t cycle = nesturbator__sio_u32(io, &a->frame_cycle, pal != 0u ? 41565u : 37281u);
+    if (pal != 0u && frame_mode == 0u)
+        nesturbator__sio_check(io, cycle <= 33253u);
+    /* The phase selects one of the synthesis kernel's 32 rows. */
+    nesturbator__sio_u32(io, &a->sample_phase, nesturbator__sample_ticks_denominator(nes) - 1u);
     /* Frame staging and derived mixed_level_valid are not saved. */
 }
 
@@ -333,7 +336,26 @@ static void synth_io(struct nesturbator__sio *io, struct nesturbator__synth *s)
     for (size_t i = 0u; i < 2u; ++i)
         nesturbator__sio_i64(io, &s->hp_output_q30[i], SYNTH_FILTER_BOUND);
     nesturbator__sio_i64(io, &s->lp_output_q30, SYNTH_FILTER_BOUND);
-    /* pcm and its ring counters are empty at a frame boundary: not saved. */
+}
+
+static void pal_pcm_io(struct nesturbator__sio *io, struct nesturbator__synth *s)
+{
+    const uint16_t mask = NESTURBATOR_SYNTH_RING_CAPACITY - 1u;
+    uint16_t count = nesturbator__sio_u16(io, &s->pcm_count, NESTURBATOR_SYNTH_RING_CAPACITY);
+    /* Store the unread samples in playback order, with zero padding for a fixed size. */
+    for (uint16_t i = 0u; i < NESTURBATOR_SYNTH_RING_CAPACITY; ++i) {
+        uint16_t bits = 0u;
+        if (io->mode == NESTURBATOR__SIO_WRITE && i < count)
+            bits = (uint16_t)s->pcm[(s->pcm_read + i) & mask];
+        bits = nesturbator__sio_u16(io, &bits, UINT16_MAX);
+        nesturbator__sio_check(io, i < count || bits == 0u);
+        if (io->mode == NESTURBATOR__SIO_APPLY)
+            s->pcm[i] = bits <= INT16_MAX ? (int16_t)bits : (int16_t)((int32_t)bits - 65536);
+    }
+    if (io->mode == NESTURBATOR__SIO_APPLY) {
+        s->pcm_read = 0u;
+        s->pcm_write = count & mask;
+    }
 }
 
 static void flags_io(struct nesturbator__sio *io, uint8_t *p, size_t n, uint8_t max)
@@ -342,8 +364,9 @@ static void flags_io(struct nesturbator__sio *io, uint8_t *p, size_t n, uint8_t 
         nesturbator__sio_u8(io, &p[i], max);
 }
 
-static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
+static void ppu_io(struct nesturbator__sio *io, struct nesturbator *nes)
 {
+    struct nesturbator__ppu *p = &nes->ppu;
     uint8_t status, mask, oam2_addr, oam2_overflow, mask_delay, mask_pending;
     uint8_t eval_count, eval_copy_remaining, spr_skip, corrupt;
     uint16_t scanline, dot;
@@ -448,23 +471,16 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator__ppu *p)
     /* video_output and video_pitch belong to the frame: not saved. */
     nesturbator__sio_cross(io);
     ppu_ticks = nesturbator__sio_u64(io, &p->ppu_ticks);
-    /* L: nesturbator__ppu_run_until loops (ticks - ppu_ticks) / 8 times at the start of the next
-       frame (the `while (nes->ppu.ppu_ticks + 8u <= ticks)` loop in src/ppu.c), so a hostile gap
-       would not finish. A running core leaves the PPU within one dot of the CPU; a state saved
-       right after nesturbator_reset is up to 7 CPU cycles behind. A gap below one frame loads and
-       costs at most one frame of catch-up (Pitfall P5). The deferred second $2006 write at a tile
-       boundary (BUS-03) processes the next address dot one PPU dot ahead of the CPU, so a frame
-       that ends on that seam saves ppu_ticks = ticks + 8; accept exactly that one-dot lead and
-       reject any larger lead. The header ticks is also capped at STATE_TICKS_MAX:
-       `ppu_ticks + 8u <= ticks` and `ticks + NESTURBATOR_TICKS_PER_FRAME` wrap near 2^64 and would
-       then never finish, so ppu_ticks is capped too. The other 64-bit stamps (cpu_cycle, the MMC1
-       and MMC3 write stamps) are only compared by equality or by wrapping difference, never used
-       as a loop bound. */
-    nesturbator__sio_check(io, io->ticks <= STATE_TICKS_MAX &&
-                                   (ppu_ticks <= io->ticks
-                                        ? io->ticks - ppu_ticks < NESTURBATOR_TICKS_PER_FRAME
-                                        : ppu_ticks - io->ticks == 8u));
-    scanline = nesturbator__sio_u16(io, &p->scanline, 261u);
+    /* Bound the next frame's catch-up work and prevent tick arithmetic from wrapping.
+       A reset can leave the PPU behind. Deferred $2006 processing at a tile boundary
+       can advance it one dot, with PAL's CPU and PPU clocks carrying different phases. */
+    nesturbator__sio_check(
+        io, io->ticks <= STATE_TICKS_MAX &&
+                (ppu_ticks <= io->ticks
+                     ? io->ticks - ppu_ticks < nesturbator__frame_ticks(nes)
+                     : (nesturbator__is_pal(nes) != 0u ? ppu_ticks - io->ticks <= 10u
+                                                       : ppu_ticks - io->ticks == 8u)));
+    scanline = nesturbator__sio_u16(io, &p->scanline, p->pre_render_line);
     dot = nesturbator__sio_u16(io, &p->dot, 340u);
     nesturbator__sio_u8(io, &p->odd_frame, 1u);
     nesturbator__sio_u8(io, &p->reset_flag, 1u);
@@ -489,9 +505,11 @@ static void body_io(struct nesturbator__sio *io, struct nesturbator *nes)
     core_io(io, nes);
     cpu_io(io, &nes->cpu);
     bus_io(io, &nes->bus);
-    apu_io(io, &nes->apu);
+    apu_io(io, nes);
     synth_io(io, &nes->synth);
-    ppu_io(io, &nes->ppu);
+    if (nesturbator__is_pal(nes) != 0u)
+        pal_pcm_io(io, &nes->synth);
+    ppu_io(io, nes);
     mapper_io(io, nes);
 }
 
@@ -568,7 +586,7 @@ nesturbator_status nesturbator_save_state(const nesturbator *inst, void *buf, si
     put_le(b + H_BEHAVIOUR, NESTURBATOR_BEHAVIOUR_REVISION, 4u);
     put_le(b + H_MAPPER, inst->mapper.id, 2u);
     b[H_SUBMAPPER] = inst->mapper.submapper;
-    b[H_REGION] = 0u; /* NTSC: the instance has no other region */
+    b[H_REGION] = inst->cart.region;
     put_le(b + H_ROM_CRC, inst->cart.rom_crc32, 4u);
     put_le(b + H_FRAME, inst->frame_number, 8u);
     put_le(b + H_TICKS, inst->ticks, 8u);
@@ -604,7 +622,7 @@ nesturbator_status nesturbator_load_state(nesturbator *inst, const void *buf, si
     /* Identity before length: the length depends on the cartridge, so another game's state
        reports the wrong game and not a wrong length. */
     if (inst->cart.bytes == NULL || get_le(b + H_MAPPER, 2u) != inst->mapper.id ||
-        b[H_SUBMAPPER] != inst->mapper.submapper || b[H_REGION] != 0u ||
+        b[H_SUBMAPPER] != inst->mapper.submapper || b[H_REGION] != inst->cart.region ||
         get_le(b + H_ROM_CRC, 4u) != inst->cart.rom_crc32)
         return NESTURBATOR_ERR_STATE_CARTRIDGE;
     if (size != nesturbator_state_size(inst) || get_le(b + H_TOTAL_SIZE, 4u) != size)
@@ -624,6 +642,11 @@ nesturbator_status nesturbator_load_state(nesturbator *inst, const void *buf, si
     io.mode = NESTURBATOR__SIO_VALIDATE;
     io.r = b + STATE_HEADER_SIZE;
     io.ticks = get_le(b + H_TICKS, 8u);
+    /* The next PAL frame targets an absolute tick. A valid frame count cannot run ahead
+       of ticks, even when a reset has advanced ticks without completing another frame. */
+    if (nesturbator__is_pal(inst) != 0u &&
+        get_le(b + H_FRAME, 8u) > io.ticks / NESTURBATOR_PAL_TICKS_PER_FRAME)
+        return NESTURBATOR_ERR_STATE_INVALID;
     body_io(&io, inst);
     if (io.bad != 0)
         return NESTURBATOR_ERR_STATE_INVALID;
@@ -650,10 +673,12 @@ nesturbator_status nesturbator_load_state(nesturbator *inst, const void *buf, si
     /* A restored mixed level must be checked on the next CPU clock, even
        when no oscillator or frame-counter event occurs on that clock. */
     inst->apu.mixed_level_valid = 0u;
-    /* The PCM ring is empty at a frame boundary, not in the state. */
-    inst->synth.pcm_read = 0u;
-    inst->synth.pcm_write = 0u;
-    inst->synth.pcm_count = 0u;
+    /* The NTSC PCM ring is empty at a frame boundary. PAL restored its unread entries. */
+    if (nesturbator__is_pal(inst) == 0u) {
+        inst->synth.pcm_read = 0u;
+        inst->synth.pcm_write = 0u;
+        inst->synth.pcm_count = 0u;
+    }
     inst->synth.overflow = 0u;
     /* The RAM is copied into the existing allocations, so the pointers a host holds stay valid. */
     if (inst->cart.prg_ram_size != 0u) {

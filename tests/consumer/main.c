@@ -64,6 +64,12 @@ typedef struct gameplay_result {
     uint32_t audio_count_max;
     uint32_t failure_mask;
     nesturbator_status refused_load_status;
+    enum nesturbator_region effective_region;
+    nesturbator_status refused_pal;
+    nesturbator_status refused_multi;
+    nesturbator_status refused_dendy;
+    nesturbator_status refused_reserved_timing;
+    nesturbator_status refused_ines_reserved;
     uint32_t continuation_frames;
     uint8_t continued_player_x;
     int game_state_ok;
@@ -312,6 +318,7 @@ static int write_gameplay_report(const char *path, const nesturbator_version *ve
             "  \"library_version\": {\"major\": %u, \"minor\": %u, \"patch\": %u, "
             "\"abi\": %u, \"behaviour_revision\": %u},\n"
             "  \"route\": \"ntsc-only-base-api\",\n"
+            "  \"effective_region\": \"%s\",\n"
             "  \"video\": {\"width\": %u, \"height\": %u},\n"
             "  \"rates\": {\"fps_num\": %u, \"fps_den\": %u, "
             "\"sample_rate_num\": %u, \"sample_rate_den\": %u},\n"
@@ -320,9 +327,10 @@ static int write_gameplay_report(const char *path, const nesturbator_version *ve
             (unsigned)NESTURBATOR_VERSION_MINOR, (unsigned)NESTURBATOR_VERSION_PATCH,
             (unsigned)NESTURBATOR_ABI_VERSION, (unsigned)NESTURBATOR_BEHAVIOUR_REVISION,
             (unsigned)NESTURBATOR_STATE_FORMAT_VERSION, version->major, version->minor,
-            version->patch, version->abi, version->behaviour_revision, info->width, info->height,
-            info->fps_num, info->fps_den, info->sample_rate_num, info->sample_rate_den,
-            result->completed_frames);
+            version->patch, version->abi, version->behaviour_revision,
+            result->effective_region == NESTURBATOR_REGION_NTSC ? "NTSC" : "PAL", info->width,
+            info->height, info->fps_num, info->fps_den, info->sample_rate_num,
+            info->sample_rate_den, result->completed_frames);
     if (positive) {
         fprintf(file,
                 "  \"input_recipe\": {\"one_based_frames\": true, "
@@ -388,6 +396,8 @@ static int write_gameplay_report(const char *path, const nesturbator_version *ve
     fprintf(file,
             ",\n  \"integrity_checks\": {\"executed\": %s, "
             "\"refused_load_status\": %d, \"refusal_preserved\": %s, "
+            "\"metadata_refusals\": {\"pal\": %d, \"multi_region\": %d, \"dendy\": %d, "
+            "\"reserved_timing\": %d, \"legacy_reserved\": %d}, "
             "\"continuation_equal\": %s, \"continuation_frames\": %u, "
             "\"continued_player_x\": %u, \"buffer_edges_passed\": %s, "
             "\"synthetic_controls\": {\"missing_game_state_rejected\": %s, "
@@ -396,7 +406,9 @@ static int write_gameplay_report(const char *path, const nesturbator_version *ve
             "\"semantic_control_completed\": %s},\n"
             "  \"passed\": %s\n}\n",
             positive ? "true" : "false", (int)result->refused_load_status,
-            result->refusal_preserved ? "true" : "false",
+            result->refusal_preserved ? "true" : "false", (int)result->refused_pal,
+            (int)result->refused_multi, (int)result->refused_dendy,
+            (int)result->refused_reserved_timing, (int)result->refused_ines_reserved,
             result->continuation_equal ? "true" : "false", result->continuation_frames,
             (unsigned)result->continued_player_x, result->buffer_edges_ok ? "true" : "false",
             result->synthetic_game_state_control_ok ? "true" : "false",
@@ -567,7 +579,7 @@ static int refuse_bad_replacement(nesturbator *active, nesturbator *twin, const 
     nesturbator_status status;
     int before_matches;
     int after_matches;
-    if (malformed == NULL || rom_size == 0u) {
+    if (malformed == NULL || rom_size < 16u) {
         free(malformed);
         return 0;
     }
@@ -581,10 +593,35 @@ static int refuse_bad_replacement(nesturbator *active, nesturbator *twin, const 
         return 0;
     }
     status = nesturbator_load_cartridge(active, malformed, rom_size);
-    free(malformed);
     result->refused_load_status = status;
-    after_matches = status == NESTURBATOR_ERR_CARTRIDGE && same_info(active, twin) &&
-                    same_game_canaries(active, twin);
+    memcpy(malformed, rom, 16u);
+    /* The admitted positive DABG image is already the valid NES 2.0 timing-zero control. */
+    malformed[12] = 1u;
+    result->refused_pal = nesturbator_load_cartridge(active, malformed, rom_size);
+    malformed[12] = 2u;
+    result->refused_multi = nesturbator_load_cartridge(active, malformed, rom_size);
+    malformed[12] = 3u;
+    result->refused_dendy = nesturbator_load_cartridge(active, malformed, rom_size);
+    malformed[12] = 4u;
+    result->refused_reserved_timing = nesturbator_load_cartridge(active, malformed, rom_size);
+    /* Convert the same NROM-256 payload to valid legacy iNES, then change one reserved byte. */
+    malformed[7] = 0u;
+    memset(malformed + 8u, 0, 8u);
+    nesturbator *legacy = NULL;
+    int legacy_ok = create_loaded_instance(malformed, rom_size, &legacy);
+    nesturbator_destroy(legacy);
+    malformed[9] = 1u;
+    result->refused_ines_reserved = nesturbator_load_cartridge(active, malformed, rom_size);
+    free(malformed);
+    if (!legacy_ok || result->refused_pal != NESTURBATOR_ERR_CARTRIDGE ||
+        result->refused_multi != NESTURBATOR_ERR_CARTRIDGE ||
+        result->refused_dendy != NESTURBATOR_ERR_CARTRIDGE ||
+        result->refused_reserved_timing != NESTURBATOR_ERR_CARTRIDGE ||
+        result->refused_ines_reserved != NESTURBATOR_ERR_CARTRIDGE)
+        return 0;
+    after_matches = status == NESTURBATOR_ERR_CARTRIDGE &&
+                    nesturbator_get_region(active) == NESTURBATOR_REGION_NTSC &&
+                    same_info(active, twin) && same_game_canaries(active, twin);
     result->refusal_preserved = after_matches;
     return after_matches;
 }
@@ -643,8 +680,10 @@ static int run_gameplay_scenario(const char *rom_path, const char *report_path,
     memset(&info, 0, sizeof info);
     info.size = (uint32_t)sizeof info;
     nesturbator_get_info(inst, &info);
-    if (info.width != VIDEO_WIDTH || info.height != VIDEO_HEIGHT || info.fps_num != 39375000u ||
-        info.fps_den != 655171u || info.sample_rate_num != 48000u || info.sample_rate_den != 1u) {
+    result.effective_region = nesturbator_get_region(inst);
+    if (result.effective_region != NESTURBATOR_REGION_NTSC || info.width != VIDEO_WIDTH ||
+        info.height != VIDEO_HEIGHT || info.fps_num != 39375000u || info.fps_den != 655171u ||
+        info.sample_rate_num != 48000u || info.sample_rate_den != 1u) {
         fprintf(stderr, "gameplay metadata predicate failed: expected NTSC 256x240, 48000/1\n");
         goto done;
     }
@@ -685,7 +724,8 @@ static int run_gameplay_scenario(const char *rom_path, const char *report_path,
                 goto done;
             }
             if (twin != NULL && !refuse_bad_replacement(inst, twin, rom, rom_size, &result)) {
-                fprintf(stderr, "malformed active-game replacement was not refused atomically\n");
+                fprintf(stderr, "ordinary-loader refusal changed the active game or accepted "
+                                "unsupported metadata\n");
                 goto done;
             }
         }

@@ -845,6 +845,274 @@ static void uf_same_frames(nesturbator *a, nesturbator *b, unsigned n)
     }
 }
 
+static void region_make_loop_image(uint8_t *image, size_t size, uint8_t timing)
+{
+    make_image(image, size, 1, 0);
+    image[12] = timing;
+    image[16u] = 0x4cu; /* JMP $8000 */
+    image[17u] = 0x00u;
+    image[18u] = 0x80u;
+}
+
+static nesturbator *region_new_instance(void)
+{
+    nesturbator_config cfg;
+    nesturbator *inst = NULL;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.size = (uint32_t)sizeof cfg;
+    cfg.abi = NESTURBATOR_ABI_VERSION;
+    CHECK_EQ_U64(nesturbator_create(&cfg, &inst), NESTURBATOR_OK);
+    return inst;
+}
+
+static void region_check_same_machine(const nesturbator *left, const nesturbator *right)
+{
+    const struct nesturbator *a = (const struct nesturbator *)left;
+    const struct nesturbator *b = (const struct nesturbator *)right;
+    CHECK(memcmp(&a->bus, &b->bus, sizeof a->bus) == 0);
+    CHECK(memcmp(&a->apu, &b->apu, sizeof a->apu) == 0);
+    CHECK(memcmp(&a->synth, &b->synth, sizeof a->synth) == 0);
+    CHECK(memcmp(&a->ppu, &b->ppu, sizeof a->ppu) == 0);
+    CHECK(memcmp(&a->cpu, &b->cpu, sizeof a->cpu) == 0);
+    CHECK(memcmp(&a->mapper, &b->mapper, sizeof a->mapper) == 0);
+    CHECK(a->cart.size == b->cart.size);
+    CHECK(a->cart.prg_size == b->cart.prg_size);
+    CHECK(a->cart.chr_size == b->cart.chr_size);
+    CHECK(a->cart.prg_ram_size == b->cart.prg_ram_size);
+    CHECK(a->cart.save_size == b->cart.save_size);
+    CHECK(a->cart.rom_crc32 == b->cart.rom_crc32);
+    CHECK(a->cart.region == b->cart.region);
+    CHECK(a->cart.bytes != NULL && b->cart.bytes != NULL);
+    CHECK(memcmp(a->cart.bytes, b->cart.bytes, a->cart.size) == 0);
+    CHECK(a->cheat_count == b->cheat_count);
+    CHECK(memcmp(a->cheats, b->cheats, sizeof a->cheats) == 0);
+    CHECK_EQ_U64(a->save_generation, b->save_generation);
+    CHECK_EQ_U64(a->cpu_cycle, b->cpu_cycle);
+    CHECK_EQ_U64(a->ticks, b->ticks);
+    CHECK_EQ_U64(a->frame_number, b->frame_number);
+    CHECK_EQ_U64(a->audio_rem, b->audio_rem);
+}
+
+static void test_region_api_tracer_and_refusal(void)
+{
+    const size_t size = 16u + 16384u + 8192u;
+    uint8_t image[16u + 16384u + 8192u];
+    uint8_t pal_image[16u + 16384u + 8192u];
+    nesturbator *inst = region_new_instance();
+    nesturbator *peer = region_new_instance();
+    nesturbator *pal = region_new_instance();
+    nesturbator *legacy = region_new_instance();
+    struct nesturbator *machine;
+
+    CHECK_EQ_U64(nesturbator_get_region(NULL), NESTURBATOR_REGION_NTSC);
+    region_make_loop_image(image, size, 0u);
+    region_make_loop_image(pal_image, size, 1u);
+    CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_load_cartridge(peer, image, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(
+        nesturbator_load_cartridge_region(pal, pal_image, size, NESTURBATOR_REGION_PREFERENCE_AUTO),
+        NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_get_region(pal), NESTURBATOR_REGION_PAL);
+    CHECK_EQ_U64(nesturbator_load_cartridge(legacy, pal_image, size), NESTURBATOR_ERR_CARTRIDGE);
+    CHECK_EQ_U64(nesturbator_get_region(legacy), NESTURBATOR_REGION_NTSC);
+
+    machine = (struct nesturbator *)inst;
+    machine->cheat_count = 1u;
+    machine->cheats[0].address = 0x8000u;
+    machine->cheats[0].value = 0x4cu;
+    machine->cheats[0].has_compare = 1u;
+    machine->cheats[0].compare = 0x4cu;
+    ((struct nesturbator *)peer)->cheat_count = 1u;
+    ((struct nesturbator *)peer)->cheats[0] = machine->cheats[0];
+    uf_same_frames(inst, peer, 1u);
+    CHECK_EQ_U64(nesturbator_load_cartridge(inst, pal_image, size), NESTURBATOR_ERR_CARTRIDGE);
+    CHECK_EQ_U64(nesturbator_get_region(inst), NESTURBATOR_REGION_NTSC);
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, pal_image, size,
+                                                   NESTURBATOR_REGION_PREFERENCE_NTSC),
+                 NESTURBATOR_ERR_CARTRIDGE);
+    region_check_same_machine(inst, peer);
+    uf_same_frames(inst, peer, 2u);
+    region_check_same_machine(inst, peer);
+
+    CHECK_EQ_U64(nesturbator_reset(pal), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_get_region(pal), NESTURBATOR_REGION_PAL);
+    nesturbator_unload_cartridge(pal);
+    CHECK_EQ_U64(nesturbator_get_region(pal), NESTURBATOR_REGION_NTSC);
+    CHECK_EQ_U64(nesturbator_get_region(legacy), NESTURBATOR_REGION_NTSC);
+    nesturbator_destroy(legacy);
+    nesturbator_destroy(pal);
+    nesturbator_destroy(peer);
+    nesturbator_destroy(inst);
+}
+
+static void test_region_metadata_and_preferences(void)
+{
+    static const enum nesturbator_region_preference preferences[] = {
+        NESTURBATOR_REGION_PREFERENCE_AUTO,
+        NESTURBATOR_REGION_PREFERENCE_NTSC,
+        NESTURBATOR_REGION_PREFERENCE_PAL,
+    };
+    const size_t size = 16u + 16384u + 8192u;
+    uint8_t image[16u + 16384u + 8192u];
+    nesturbator *inst = region_new_instance();
+    CHECK_EQ_U64(nesturbator_get_region(inst), NESTURBATOR_REGION_NTSC);
+
+    for (uint8_t timing = 0u; timing < 4u; ++timing) {
+        for (size_t p = 0u; p < sizeof preferences / sizeof preferences[0]; ++p) {
+            const enum nesturbator_region before = nesturbator_get_region(inst);
+            const int mismatch =
+                (timing == 0u && preferences[p] == NESTURBATOR_REGION_PREFERENCE_PAL) ||
+                (timing == 1u && preferences[p] == NESTURBATOR_REGION_PREFERENCE_NTSC);
+            region_make_loop_image(image, size, timing);
+            const nesturbator_status got =
+                nesturbator_load_cartridge_region(inst, image, size, preferences[p]);
+            if (timing == 3u || mismatch) {
+                CHECK_EQ_U64(got, NESTURBATOR_ERR_CARTRIDGE);
+                CHECK_EQ_U64(nesturbator_get_region(inst), before);
+            } else {
+                const enum nesturbator_region want =
+                    timing == 1u ||
+                            (timing == 2u && preferences[p] == NESTURBATOR_REGION_PREFERENCE_PAL)
+                        ? NESTURBATOR_REGION_PAL
+                        : NESTURBATOR_REGION_NTSC;
+                CHECK_EQ_U64(got, NESTURBATOR_OK);
+                CHECK_EQ_U64(nesturbator_get_region(inst), want);
+            }
+        }
+    }
+
+    for (size_t p = 0u; p < sizeof preferences / sizeof preferences[0]; ++p) {
+        make_image(image, size, 0, 0);
+        image[16u] = 0x4cu;
+        image[17u] = 0x00u;
+        image[18u] = 0x80u;
+        CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, image, size, preferences[p]),
+                     NESTURBATOR_OK);
+        CHECK_EQ_U64(nesturbator_get_region(inst),
+                     preferences[p] == NESTURBATOR_REGION_PREFERENCE_PAL ? NESTURBATOR_REGION_PAL
+                                                                         : NESTURBATOR_REGION_NTSC);
+    }
+
+    make_image(image, size, 1, 0);
+    image[12] = 1u;
+    CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, size), NESTURBATOR_ERR_CARTRIDGE);
+    make_image(image, size, 1, 0);
+    image[12] = 2u;
+    CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, size), NESTURBATOR_ERR_CARTRIDGE);
+    make_image(image, size, 1, 0);
+    image[12] = 3u;
+    CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, size), NESTURBATOR_ERR_CARTRIDGE);
+    for (size_t reserved = 0u; reserved < 2u; ++reserved) {
+        region_make_loop_image(image, size, 0u);
+        image[12] = reserved == 0u ? 0x04u : 0x80u;
+        CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, image, size,
+                                                       NESTURBATOR_REGION_PREFERENCE_AUTO),
+                     NESTURBATOR_ERR_CARTRIDGE);
+    }
+    make_image(image, size, 0, 0);
+    image[12] = 1u;
+    CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, size), NESTURBATOR_ERR_CARTRIDGE);
+    CHECK_EQ_U64(
+        nesturbator_load_cartridge_region(inst, image, size, NESTURBATOR_REGION_PREFERENCE_AUTO),
+        NESTURBATOR_ERR_CARTRIDGE);
+    region_make_loop_image(image, size, 1u);
+    image[9] = 1u; /* declares a larger PRG payload than the image contains */
+    CHECK_EQ_U64(
+        nesturbator_load_cartridge_region(inst, image, size, NESTURBATOR_REGION_PREFERENCE_AUTO),
+        NESTURBATOR_ERR_CARTRIDGE);
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, image, size,
+                                                   (enum nesturbator_region_preference) - 1),
+                 NESTURBATOR_ERR_ARGUMENT);
+    CHECK_EQ_U64(
+        nesturbator_load_cartridge_region(inst, image, size, (enum nesturbator_region_preference)3),
+        NESTURBATOR_ERR_ARGUMENT);
+    CHECK_EQ_U64(
+        nesturbator_load_cartridge_region(NULL, image, size, NESTURBATOR_REGION_PREFERENCE_AUTO),
+        NESTURBATOR_ERR_ARGUMENT);
+    CHECK_EQ_U64(
+        nesturbator_load_cartridge_region(inst, NULL, size, NESTURBATOR_REGION_PREFERENCE_AUTO),
+        NESTURBATOR_ERR_ARGUMENT);
+    CHECK_EQ_U64(nesturbator_get_region(NULL), NESTURBATOR_REGION_NTSC);
+    nesturbator_unload_cartridge(inst);
+    CHECK_EQ_U64(nesturbator_get_region(inst), NESTURBATOR_REGION_NTSC);
+    nesturbator_destroy(inst);
+}
+
+static void test_regional_failure_keeps_battery_span(void)
+{
+    const size_t size = 16u + 2u * INES_PRG_BANK + INES_CHR_BANK;
+    uint8_t active_image[16u + 2u * INES_PRG_BANK + INES_CHR_BANK];
+    uint8_t rejected_image[16u + 2u * INES_PRG_BANK + INES_CHR_BANK];
+    uint8_t pal_image[16u + 2u * INES_PRG_BANK + INES_CHR_BANK];
+    static const uint8_t loop[] = {0x4cu, 0x00u, 0x80u};
+    struct ines_spec spec;
+    nesturbator_config cfg;
+    nesturbator *inst = NULL;
+    counts c = {0, 0, 0};
+    uint8_t *save = NULL;
+    size_t save_size = 0u;
+
+    memset(&spec, 0, sizeof spec);
+    spec.prg_16k = 2u;
+    spec.chr_8k = 1u;
+    spec.nes2 = 1u;
+    spec.mapper = 1u;
+    spec.battery = 1u;
+    spec.prg_nvram_shift = 7u;
+    spec.prg_code = loop;
+    spec.prg_code_len = sizeof loop;
+    spec.reset_vector = 0x8000u;
+    spec.nmi_vector = 0x8000u;
+    spec.irq_vector = 0x8000u;
+    CHECK_EQ_U64(ines_build(active_image, sizeof active_image, &spec), size);
+    CHECK_EQ_U64(ines_build(pal_image, sizeof pal_image, &spec), size);
+    pal_image[12] = 1u;
+    spec.submapper = 5u;
+    CHECK_EQ_U64(ines_build(rejected_image, sizeof rejected_image, &spec), size);
+    rejected_image[12] = 2u;
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.size = (uint32_t)sizeof cfg;
+    cfg.abi = NESTURBATOR_ABI_VERSION;
+    cfg.allocator.alloc = count_alloc;
+    cfg.allocator.free = count_free;
+    cfg.allocator.user = &c;
+    CHECK_EQ_U64(nesturbator_create(&cfg, &inst), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_load_cartridge(inst, active_image, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_get_memory(inst, NESTURBATOR_MEMORY_SAVE_RAM, &save, &save_size),
+                 NESTURBATOR_OK);
+    CHECK(save != NULL && save_size == 8192u);
+    save[0] = 0xa5u;
+    struct nesturbator *machine = (struct nesturbator *)inst;
+    const uint8_t *old_bytes = machine->cart.bytes;
+    struct nesturbator before;
+    memcpy(&before, machine, sizeof before);
+    unsigned allocations = c.allocs;
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, rejected_image, size,
+                                                   NESTURBATOR_REGION_PREFERENCE_PAL),
+                 NESTURBATOR_ERR_CARTRIDGE);
+    CHECK_EQ_U64(c.allocs, allocations);
+    CHECK(memcmp(&before, machine, sizeof before) == 0);
+    CHECK(machine->cart.bytes == old_bytes && save[0] == 0xa5u);
+
+    c.fail_alloc = 1;
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, pal_image, size,
+                                                   NESTURBATOR_REGION_PREFERENCE_AUTO),
+                 NESTURBATOR_ERR_NO_MEMORY);
+    CHECK_EQ_U64(c.allocs, allocations + 1u);
+    CHECK(memcmp(&before, machine, sizeof before) == 0);
+    CHECK(machine->cart.bytes == old_bytes && machine->cart.save == save);
+    CHECK_EQ_U64(nesturbator_get_region(inst), NESTURBATOR_REGION_NTSC);
+    nesturbator_unload_cartridge(inst);
+    save = NULL;
+    save_size = 1u;
+    CHECK_EQ_U64(nesturbator_get_memory(inst, NESTURBATOR_MEMORY_SAVE_RAM, &save, &save_size),
+                 NESTURBATOR_OK);
+    CHECK(save == NULL && save_size == 0u);
+    CHECK_EQ_U64(nesturbator_get_region(inst), NESTURBATOR_REGION_NTSC);
+    nesturbator_destroy(inst);
+}
+
 static void test_unload_equals_fresh(void)
 {
     static uint16_t v[UF_W * UF_H];
@@ -900,6 +1168,9 @@ int main(void)
     test_mmc1_ines1_sizes();
     test_mmc3_rows();
     test_board_switch_matches_profiles();
+    test_region_api_tracer_and_refusal();
+    test_region_metadata_and_preferences();
+    test_regional_failure_keeps_battery_span();
     test_unload_equals_fresh();
     CHECK_DONE();
 }

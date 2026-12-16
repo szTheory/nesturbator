@@ -193,9 +193,40 @@ static void RETRO_CALLCONV log_printf(enum retro_log_level level, const char *fm
     va_end(args);
 }
 
+static const char *host_region;
+static unsigned host_options_version;
+static unsigned region_options_v2_calls, region_variables_calls, region_queries;
+static bool refuse_pixel_format;
+
 static bool RETRO_CALLCONV env(unsigned cmd, void *data)
 {
     env_calls++;
+    if (cmd == RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION) {
+        *(unsigned *)data = host_options_version;
+        return true;
+    }
+    if (cmd == RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2) {
+        const struct retro_core_options_v2 *options = data;
+        CHECK(strcmp(options->definitions[0].key, "nesturbator_region") == 0);
+        CHECK(strcmp(options->definitions[0].default_value, "Auto") == 0);
+        region_options_v2_calls++;
+        return true;
+    }
+    if (cmd == RETRO_ENVIRONMENT_SET_VARIABLES) {
+        const struct retro_variable *variables = data;
+        CHECK(strcmp(variables[0].key, "nesturbator_region") == 0);
+        CHECK(strstr(variables[0].value, "Auto|NTSC|PAL") != NULL);
+        region_variables_calls++;
+        return true;
+    }
+    if (cmd == RETRO_ENVIRONMENT_GET_VARIABLE) {
+        struct retro_variable *variable = data;
+        if (strcmp(variable->key, "nesturbator_region") != 0)
+            return false;
+        region_queries++;
+        variable->value = host_region;
+        return host_region != NULL;
+    }
     if (cmd == RETRO_ENVIRONMENT_GET_LOG_INTERFACE) {
         if (data != NULL) {
             ((struct retro_log_callback *)data)->log = log_printf;
@@ -224,7 +255,7 @@ static bool RETRO_CALLCONV env(unsigned cmd, void *data)
     if (cmd == RETRO_ENVIRONMENT_SET_PIXEL_FORMAT) {
         pixel_format_calls++;
         pixel_format = *(const enum retro_pixel_format *)data;
-        return true;
+        return !refuse_pixel_format;
     }
     return false;
 }
@@ -869,7 +900,7 @@ static void check_unload_edges(void)
     p_run();
     CHECK_EQ_U64(video_calls, 1);
 
-    /* A rejected image after a good load drops the old span. */
+    /* A rejected image retains the preceding cartridge. This one has no save span. */
     game.data = bad;
     game.size = sizeof bad;
     CHECK(!p_load_game(&game));
@@ -2243,15 +2274,28 @@ static void check_serialize_no_content(const struct ser_rom *r)
 {
     static unsigned char bad[1] = {0x4eu};
     unsigned char *buf = (unsigned char *)malloc(r->state_size + SER_PAD);
+    unsigned char *prior = (unsigned char *)malloc(r->state_size);
     uint64_t cv[4], ca[4], tv, ta;
     uint32_t t;
     unsigned pass;
     size_t i;
 
-    CHECK(buf != NULL);
-    if (buf == NULL) {
+    CHECK(buf != NULL && prior != NULL);
+    if (buf == NULL || prior == NULL) {
+        free(prior);
+        free(buf);
         return;
     }
+    /* A bad replacement keeps the current game's canonical snapshot. */
+    CHECK(ser_load(r->data, r->size));
+    CHECK_EQ_U64(p_serialize_size(), r->state_size);
+    CHECK(p_serialize(prior, r->state_size));
+    CHECK(!ser_load(bad, sizeof bad));
+    CHECK_EQ_U64(p_serialize_size(), r->state_size);
+    CHECK(p_serialize(buf, r->state_size));
+    CHECK(memcmp(prior, buf, r->state_size) == 0);
+    free(prior);
+
     for (pass = 0u; pass < 4u; pass++) {
         bool ok;
         p_unload_game();
@@ -2262,7 +2306,6 @@ static void check_serialize_no_content(const struct ser_rom *r)
             CHECK(p_load_game(NULL));
             break;
         case 2:
-            CHECK(ser_load(r->data, r->size));
             CHECK(!ser_load(bad, sizeof bad));
             break;
         default:
@@ -4545,6 +4588,13 @@ static int cheats_mode(const char *module_path, const char *work_dir)
     p_cheat_set(0u, false, "SXIOPO");
     CHECK_EQ_U64(cheat_frame_pixel(), original_pixel);
 
+    /* A refused replacement preserves active cheats and the running game. */
+    p_cheat_set(0u, true, "SXIOPO");
+    struct retro_game_info unsupported = game;
+    unsupported.size = 1u;
+    CHECK(!p_load_game(&unsupported));
+    CHECK_EQ_U64(cheat_frame_pixel(), substituted_pixel);
+
     /* A cartridge load clears the adapter slots and the core table. */
     p_cheat_set(0u, true, "SXIOPO");
     CHECK_EQ_U64(cheat_frame_pixel(), substituted_pixel);
@@ -4561,6 +4611,349 @@ done:
         module_close();
     free(state);
     return result;
+}
+
+static void check_runner_region_preference(const char *runner, const char *rom_path, uint8_t *rom,
+                                           size_t size)
+{
+    const char *const preferences[] = {"ntsc", "auto", "pal"};
+    char capture[4096];
+    int path_len = snprintf(capture, sizeof capture, "%s.region.log", rom_path);
+    CHECK(path_len > 0 && (size_t)path_len < sizeof capture);
+    if (path_len <= 0 || (size_t)path_len >= sizeof capture)
+        return;
+    for (unsigned header = 0u; header < 2u; ++header) {
+        unsigned char *output[3] = {NULL, NULL, NULL};
+        size_t length[3] = {0u, 0u, 0u};
+        if (header == 0u) {
+            rom[12] = 2u;
+        } else {
+            rom[7] = 0u;
+            memset(rom + 8u, 0, 8u);
+        }
+        FILE *file = fopen(rom_path, "wb");
+        CHECK(file != NULL);
+        if (file == NULL)
+            return;
+        CHECK(fwrite(rom, 1u, size, file) == size);
+        CHECK(fclose(file) == 0);
+        for (unsigned mode = 0u; mode < 3u; ++mode) {
+            const char *const command[] = {runner,     "--frames",        "2",
+                                           "--rom",    rom_path,          "--hash-audio",
+                                           "--region", preferences[mode], NULL};
+            CHECK_EQ_U64(test_process_status(command, capture), 0u);
+            CHECK(read_file(capture, &output[mode], &length[mode]));
+            CHECK(length[mode] > 0u);
+        }
+        if (output[0] != NULL && output[1] != NULL && output[2] != NULL) {
+            CHECK(length[0] == length[1] && memcmp(output[0], output[1], length[0]) == 0);
+            CHECK(length[0] != length[2] || memcmp(output[0], output[2], length[0]) != 0);
+        }
+        for (unsigned mode = 0u; mode < 3u; ++mode)
+            free(output[mode]);
+    }
+    CHECK(remove(capture) == 0);
+}
+
+static void check_region_controls(const char *runner, const char *rom_path)
+{
+    static uint8_t rom[16u + 2u * INES_PRG_BANK];
+    static uint8_t snapshot[8192u * 3u];
+    static uint8_t pal_snapshot[8192u * 3u];
+    static uint32_t pal_frame[W * H];
+    static int16_t pal_pcm[AUDIO_CAPTURE_CAPACITY * 2u];
+    struct retro_game_info game = {0};
+    struct retro_system_av_info av;
+    unsigned before_calls = region_options_v2_calls;
+    host_options_version = 2u;
+    p_set_environment(env);
+    CHECK_EQ_U64(region_options_v2_calls, before_calls + 1u);
+    CHECK(region_variables_calls > 0u);
+
+    game.data = rom;
+    game.size = build_save_image(rom, sizeof rom, 1u, 0u, 7u);
+    if (game.size < 16u) {
+        CHECK(game.size >= 16u);
+        return;
+    }
+    rom[12] = 2u;
+    host_region = NULL;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_NTSC);
+    uint8_t *save = p_get_memory_data(RETRO_MEMORY_SAVE_RAM);
+    CHECK(save != NULL);
+    if (save == NULL)
+        return;
+    p_run();
+    size_t state_size = p_serialize_size();
+    CHECK(state_size > 0u && state_size <= sizeof snapshot);
+    if (state_size > 0u && state_size <= sizeof snapshot) {
+        CHECK(p_serialize(snapshot, state_size));
+        p_run();
+        uint32_t expected_pixel = frame[0];
+        size_t expected_audio = batch_frames;
+        CHECK(p_unserialize(snapshot, state_size));
+
+        rom[12] = 3u;
+        CHECK(!p_load_game(&game));
+        CHECK(p_get_memory_data(RETRO_MEMORY_SAVE_RAM) == save);
+        CHECK_EQ_U64(p_get_region(), RETRO_REGION_NTSC);
+        CHECK_EQ_HEX(save[0], 0xa5u);
+
+        rom[12] = 1u;
+        host_region = "NTSC";
+        CHECK(!p_load_game(&game));
+        host_region = NULL;
+        refuse_pixel_format = true;
+        CHECK(!p_load_game(&game));
+        refuse_pixel_format = false;
+        CHECK(p_get_memory_data(RETRO_MEMORY_SAVE_RAM) == save);
+        p_run();
+        CHECK_EQ_HEX(frame[0], expected_pixel);
+        CHECK_EQ_U64(batch_frames, expected_audio);
+    }
+
+    rom[12] = 0u;
+    host_region = "PAL";
+    CHECK(!p_load_game(&game));
+    rom[12] = 2u;
+    unsigned load_queries = region_queries;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(region_queries, load_queries + 1u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_PAL);
+    p_get_system_av_info(&av);
+    CHECK(av.timing.fps > 50.0 && av.timing.fps < 50.01);
+    p_run();
+    size_t pal_size = p_serialize_size();
+    CHECK(pal_size > state_size && pal_size <= sizeof pal_snapshot);
+    if (pal_size > state_size && pal_size <= sizeof pal_snapshot) {
+        CHECK(p_serialize(pal_snapshot, pal_size));
+        CHECK(!p_unserialize(snapshot, state_size));
+        p_run();
+        size_t audio = batch_frames;
+        memcpy(pal_frame, frame, sizeof pal_frame);
+        memcpy(pal_pcm, batch_samples, audio * 2u * sizeof pal_pcm[0]);
+        CHECK(p_unserialize(pal_snapshot, pal_size));
+        p_run();
+        CHECK(memcmp(pal_frame, frame, sizeof pal_frame) == 0);
+        CHECK_EQ_U64(batch_frames, audio);
+        CHECK(memcmp(pal_pcm, batch_samples, audio * 2u * sizeof pal_pcm[0]) == 0);
+    }
+    host_region = "NTSC";
+    load_queries = region_queries;
+    p_reset();
+    p_run();
+    CHECK_EQ_U64(region_queries, load_queries);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_PAL);
+    CHECK_EQ_U64(batch_frames, 960u);
+
+    rom[12] = 1u;
+    host_region = NULL;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_PAL);
+
+    FILE *output = fopen(rom_path, "wb");
+    CHECK(output != NULL);
+    if (output != NULL) {
+        const char *const pal[] = {runner,   "--frames", "1",   "--rom",
+                                   rom_path, "--region", "pal", NULL};
+        const char *const conflict[] = {runner,   "--frames", "1",    "--rom",
+                                        rom_path, "--region", "ntsc", NULL};
+        const char *const repeated[] = {runner,     "--frames", "1",        "--rom", rom_path,
+                                        "--region", "pal",      "--region", "auto",  NULL};
+        const char *const invalid[] = {runner,   "--frames", "1",     "--rom",
+                                       rom_path, "--region", "dendy", NULL};
+        const char *const missing_value[] = {runner,   "--frames", "1", "--rom",
+                                             rom_path, "--region", NULL};
+        char state_path[4096], at_frame[4096], uninterrupted[4096], resumed[4096];
+        snprintf(state_path, sizeof state_path, "%s.state", rom_path);
+        snprintf(at_frame, sizeof at_frame, "1:%s.state", rom_path);
+        snprintf(uninterrupted, sizeof uninterrupted, "%s.uninterrupted", rom_path);
+        snprintf(resumed, sizeof resumed, "%s.resumed", rom_path);
+        const char *const state[] = {runner,   "--frames",         "3",      "--rom",
+                                     rom_path, "--state-at-frame", at_frame, "--hash-frame",
+                                     "3",      "--hash-state",     "3",      NULL};
+        const char *const resume[] = {runner,   "--frames",     "3",        "--rom",
+                                      rom_path, "--load-state", state_path, "--hash-frame",
+                                      "3",      "--hash-state", "3",        NULL};
+        CHECK(fwrite(rom, 1u, game.size, output) == game.size);
+        CHECK(fclose(output) == 0);
+        CHECK_EQ_U64(test_process_status(pal, NULL), 0u);
+        CHECK_EQ_U64(test_process_status(conflict, NULL), 1u);
+        CHECK_EQ_U64(test_process_status(repeated, NULL), 2u);
+        CHECK_EQ_U64(test_process_status(invalid, NULL), 2u);
+        CHECK_EQ_U64(test_process_status(missing_value, NULL), 2u);
+        CHECK_EQ_U64(test_process_status(state, uninterrupted), 0u);
+        CHECK_EQ_U64(test_process_status(resume, resumed), 0u);
+        uint8_t *expected = NULL, *actual = NULL;
+        size_t expected_size = 0u, actual_size = 0u;
+        CHECK(read_file(uninterrupted, &expected, &expected_size));
+        CHECK(read_file(resumed, &actual, &actual_size));
+        CHECK(expected != NULL && actual != NULL && expected_size > 0u &&
+              expected_size == actual_size && memcmp(expected, actual, expected_size) == 0);
+        free(expected);
+        free(actual);
+        CHECK(remove(state_path) == 0);
+        CHECK(remove(uninterrupted) == 0);
+        CHECK(remove(resumed) == 0);
+    }
+
+    check_runner_region_preference(runner, rom_path, rom, game.size);
+    CHECK(p_load_game(NULL));
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_NTSC);
+    p_unload_game();
+    host_options_version = 0u;
+}
+
+static void check_loaded_rates(unsigned region)
+{
+    struct retro_system_av_info av;
+    p_get_system_av_info(&av);
+    double expected = region == RETRO_REGION_PAL ? 322445.0 / 6448.0 : 39375000.0 / 655171.0;
+    CHECK_EQ_U64(p_get_region(), region);
+    CHECK(av.timing.fps > expected - 1e-9 && av.timing.fps < expected + 1e-9);
+    CHECK(av.timing.sample_rate == 48000.0);
+}
+
+static void check_pal_pcm_delivery(nesturbator *direct, nesturbator_frame *io)
+{
+    CHECK_EQ_U64(nesturbator_reset(direct), NESTURBATOR_OK);
+    p_reset();
+    /* Soft reset preserves the accumulated sample fraction at the current frame number. */
+    const uint64_t start = io->frame_number;
+    uint64_t delivered = 0u;
+    unsigned audible_frames = 0u;
+    for (uint64_t n = start + 1u; n <= start + 120u; ++n) {
+        uint64_t want = n * UINT64_C(48000) * UINT64_C(6448) / UINT64_C(322445);
+        uint64_t previous = (n - 1u) * UINT64_C(48000) * UINT64_C(6448) / UINT64_C(322445);
+        int before = batch_calls;
+        batch_nonzero = 0;
+        CHECK_EQ_U64(nesturbator_run_frame(direct, io), NESTURBATOR_OK);
+        p_run();
+        CHECK_EQ_U64(batch_calls, before + 1);
+        CHECK_EQ_U64(batch_frames, want - previous);
+        CHECK_EQ_U64(batch_frames, io->audio_count);
+        if (batch_frames == io->audio_count && batch_frames <= AUDIO_CAPTURE_CAPACITY) {
+            for (size_t i = 0u; i < batch_frames; ++i) {
+                CHECK_EQ_HEX((uint16_t)batch_samples[i * 2u], (uint16_t)io->audio[i]);
+                CHECK_EQ_HEX((uint16_t)batch_samples[i * 2u + 1u], (uint16_t)io->audio[i]);
+            }
+        }
+        audible_frames += batch_nonzero != 0;
+        delivered += batch_frames;
+    }
+    CHECK_EQ_U64(delivered,
+                 (start + 120u) * 48000u * 6448u / 322445u - start * 48000u * 6448u / 322445u);
+    CHECK(audible_frames > 100u);
+    check_loaded_rates(RETRO_REGION_PAL);
+}
+
+static void check_regional_picture(const char *runner, const char *rom_path, const char *ppm_path)
+{
+    static const uint8_t masks[] = {0u, 0u, 0x20u, 0x40u, 0x80u};
+    static const uint16_t native_indices[] = {0x16u, 0x16u, 0x56u, 0x96u, 0x116u};
+    static const uint32_t colors[] = {0xba3100u, 0x932824u, 0x8e1914u, 0x6f2304u, 0x75172eu};
+    static uint8_t image[16u + INES_PRG_BANK + INES_CHR_BANK];
+    static uint16_t native[W * H];
+    static int16_t mono[1024];
+    /* Wait for two vblanks, set the backdrop to $16 and restore a non-palette VRAM address.
+       Start an audible pulse and loop; the host's test changes only the raw PPUMASK operand. */
+    uint8_t program[] = {
+        0x2cu, 0x02u, 0x20u, 0x10u, 0xfbu, 0x2cu, 0x02u, 0x20u, 0x10u, 0xfbu, 0xa9u, 0x3fu, 0x8du,
+        0x06u, 0x20u, 0xa9u, 0x00u, 0x8du, 0x06u, 0x20u, 0xa9u, 0x16u, 0x8du, 0x07u, 0x20u, 0xa9u,
+        0x20u, 0x8du, 0x06u, 0x20u, 0xa9u, 0x00u, 0x8du, 0x06u, 0x20u, 0xa9u, 0x00u, 0x8du, 0x01u,
+        0x20u, 0xa9u, 0x01u, 0x8du, 0x15u, 0x40u, 0xa9u, 0xbfu, 0x8du, 0x00u, 0x40u, 0xa9u, 0x08u,
+        0x8du, 0x02u, 0x40u, 0xa9u, 0x00u, 0x8du, 0x03u, 0x40u, 0x4cu, 0x3cu, 0x80u};
+    struct ines_spec spec = {0};
+    spec.nes2 = 1u;
+    spec.prg_16k = 1u;
+    spec.chr_8k = 1u;
+    spec.reset_vector = 0x8000u;
+    spec.prg_code = program;
+    spec.prg_code_len = sizeof program;
+    nesturbator_config cfg = {0};
+    cfg.size = (uint32_t)sizeof cfg;
+    cfg.abi = NESTURBATOR_ABI_VERSION;
+    nesturbator *direct = NULL;
+    CHECK_EQ_U64(nesturbator_create(&cfg, &direct), NESTURBATOR_OK);
+    if (direct == NULL)
+        return;
+    nesturbator_frame io = {0};
+    io.size = (uint32_t)sizeof io;
+    io.video = native;
+    io.video_pitch = W;
+    io.audio = mono;
+    io.audio_capacity = sizeof mono / sizeof mono[0];
+    struct retro_game_info game = {0};
+    game.data = image;
+    host_region = NULL;
+    p_set_audio_sample_batch(batch);
+    for (unsigned mode = 0u; mode < sizeof masks / sizeof masks[0]; ++mode) {
+        program[36] = masks[mode];
+        game.size = ines_build(image, sizeof image, &spec);
+        CHECK_EQ_U64(game.size, sizeof image);
+        image[12] = mode == 0u ? 0u : 1u;
+        CHECK(p_load_game(&game));
+        check_loaded_rates(mode == 0u ? RETRO_REGION_NTSC : RETRO_REGION_PAL);
+        CHECK_EQ_U64(nesturbator_load_cartridge_region(direct, image, sizeof image,
+                                                       NESTURBATOR_REGION_PREFERENCE_AUTO),
+                     NESTURBATOR_OK);
+        for (unsigned n = 0u; n < 5u; ++n) {
+            p_run();
+            CHECK_EQ_U64(nesturbator_run_frame(direct, &io), NESTURBATOR_OK);
+        }
+        for (size_t px = 0u; px < W * H; ++px) {
+            if (native[px] != native_indices[mode] || frame[px] != colors[mode]) {
+                CHECK_EQ_HEX(native[px], native_indices[mode]);
+                CHECK_EQ_HEX(frame[px], colors[mode]);
+                break;
+            }
+        }
+
+        FILE *file = fopen(rom_path, "wb");
+        CHECK(file != NULL);
+        if (file == NULL)
+            break;
+        CHECK(fwrite(image, 1u, sizeof image, file) == sizeof image);
+        CHECK(fclose(file) == 0);
+        char dump[4096], report[4096], without_report[4096];
+        snprintf(dump, sizeof dump, "5:%s", ppm_path);
+        snprintf(report, sizeof report, "%s.info", rom_path);
+        snprintf(without_report, sizeof without_report, "%s.plain", rom_path);
+        const char *const command[] = {runner,   "--frames",     "5",  "--rom",        rom_path,
+                                       "--info", "--dump-frame", dump, "--hash-frame", "5",
+                                       NULL};
+        const char *const plain[] = {runner,   "--frames",     "5", "--rom",
+                                     rom_path, "--hash-frame", "5", NULL};
+        CHECK_EQ_U64(test_process_status(command, report), 0u);
+        CHECK(frame_equals_ppm(ppm_path));
+        CHECK_EQ_U64(test_process_status(plain, without_report), 0u);
+        const char *line = mode == 0u ? "info region=ntsc fps=39375000/655171 sample_rate=48000/1"
+                                      : "info region=pal fps=322445/6448 sample_rate=48000/1";
+        uint8_t *with = NULL, *without = NULL;
+        size_t with_size = 0u, without_size = 0u, prefix = strlen(line);
+        CHECK(read_file(report, &with, &with_size));
+        CHECK(read_file(without_report, &without, &without_size));
+        if (with != NULL && without != NULL && with_size > prefix) {
+            CHECK(memcmp(with, line, prefix) == 0);
+            if (with[prefix] == '\r')
+                prefix++;
+            CHECK(prefix < with_size && with[prefix] == '\n');
+            prefix++;
+            CHECK(prefix <= with_size && without_size > 0u && with_size - prefix == without_size &&
+                  memcmp(with + prefix, without, without_size) == 0);
+        } else {
+            CHECK(false);
+        }
+        free(with);
+        free(without);
+        CHECK(remove(report) == 0);
+        CHECK(remove(without_report) == 0);
+    }
+    if (nesturbator_get_region(direct) == NESTURBATOR_REGION_PAL)
+        check_pal_pcm_delivery(direct, &io);
+    nesturbator_destroy(direct);
+    p_unload_game();
 }
 
 int main(int argc, char **argv)
@@ -4703,6 +5096,8 @@ int main(int argc, char **argv)
     check_reset_frame_parity();
     check_test_card_reset();
     check_save_memory();
+    check_region_controls(argv[4], argv[5]);
+    check_regional_picture(argv[4], argv[5], argv[3]);
     check_lifecycle_reuse();
     check_unload_then_no_content(argv[2]);
     check_unload_edges();

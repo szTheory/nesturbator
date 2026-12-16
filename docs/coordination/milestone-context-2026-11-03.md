@@ -186,3 +186,31 @@ archived PAL branch supplies a starting point for evaluating the port.
 Host capability queries remain a candidate when an adopter identifies a
 concrete contract gap. The separately reported visual seams still need a
 repeatable native-vs-host comparison before they justify a core change.
+
+## v18 milestone opening
+
+The current LibFuturo checkout is qualifying Cogmaster SMS. Its experimental
+NES route still pins receipt-bound Nesturbator v0.1.20, and the relocated
+consumer and player evidence applies to that exact NTSC package. Nesturbator
+v0.1.29 is the released NTSC baseline for the bounded PAL milestone.
+
+Keep the NTSC provider package and receipt checks in PAL qualification.
+LibFuturo owns any newer pin, installed-consumer checks, and host or player
+qualification for an additional region. The current consumer contract raises
+no Nesturbator migration requirement for v18.
+
+
+## v18 release qualification
+
+The current LibFuturo checkout is qualifying SMS/Game Gear and Genesis for
+its macOS player. Its experimental NES package is still the receipt-bound
+Nesturbator v0.1.20 NTSC profile. Evidence for that installed package stays
+with that exact pin. LibFuturo owns package-pin updates, PAL profile selection,
+relocated consumer checks, and playback and persistence acceptance. Its
+separate PAL workstream does not demonstrate a Nesturbator PAL consumer.
+
+Nesturbator's bounded PAL route and strict ordinary-loader NTSC route share
+the release package. PAL acceptance uses owned timing, DMA, picture, sound
+and snapshot fixtures. Qualify NTSC against the v0.1.29 campaign and provider
+contract. Retain this provider check inside emulator and release work. The
+current LibFuturo plan identifies no concrete Nesturbator interface gap.

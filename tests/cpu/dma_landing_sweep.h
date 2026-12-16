@@ -29,6 +29,7 @@
    src/bus.c and src/cpu.c. The copy calls the linked apu.c, so only the bus
    seam and the named wrong model differ. */
 uint8_t test_observed_bus_read_production(struct nesturbator *machine, uint16_t address);
+uint8_t test_observed_bus_read_sync_production(struct nesturbator *machine, uint16_t address);
 void test_observed_bus_write_production(struct nesturbator *machine, uint16_t address,
                                         uint8_t data);
 void test_observed_apu_clock(struct nesturbator *machine, uint8_t dmc_sample_ready);
@@ -56,11 +57,13 @@ void test_observed_apu_clock(struct nesturbator *machine, uint8_t dmc_sample_rea
 }
 
 #define nesturbator__bus_read test_observed_bus_read_production
+#define nesturbator__bus_read_sync test_observed_bus_read_sync_production
 #define nesturbator__bus_write test_observed_bus_write_production
 #define nesturbator__apu_clock test_observed_apu_clock
 #include "../../src/bus.c"
 #undef nesturbator__apu_clock
 #undef nesturbator__bus_read
+#undef nesturbator__bus_read_sync
 #undef nesturbator__bus_write
 
 /* The CPU copy calls these seams. A later test header can install a named
@@ -78,6 +81,13 @@ static uint8_t test_observed_bus_read(struct nesturbator *machine, uint16_t addr
     return test_observed_bus_read_production(machine, address);
 }
 
+static uint8_t test_observed_bus_read_sync(struct nesturbator *machine, uint16_t address)
+{
+    if (test_observed_bus_read_hook != NULL)
+        return test_observed_bus_read_hook(machine, address);
+    return test_observed_bus_read_sync_production(machine, address);
+}
+
 static void test_observed_bus_write(struct nesturbator *machine, uint16_t address, uint8_t data)
 {
     if (test_observed_bus_write_hook != NULL) {
@@ -87,6 +97,7 @@ static void test_observed_bus_write(struct nesturbator *machine, uint16_t addres
     test_observed_bus_write_production(machine, address, data);
 }
 #define nesturbator__bus_read test_observed_bus_read
+#define nesturbator__bus_read_sync test_observed_bus_read_sync
 #define nesturbator__bus_write test_observed_bus_write
 #define nesturbator__cpu_step test_observed_cpu_step
 #define nesturbator__cpu_reset test_observed_cpu_reset
@@ -101,6 +112,7 @@ static void test_observed_bus_write(struct nesturbator *machine, uint16_t addres
 #undef nesturbator__cpu_step
 #undef nesturbator__bus_write
 #undef nesturbator__bus_read
+#undef nesturbator__bus_read_sync
 
 /* ---- The owned Test 9 guest ---- */
 #define DMA_LANDING_IMAGE_SIZE (16u + 16384u + 8192u)

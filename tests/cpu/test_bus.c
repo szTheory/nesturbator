@@ -104,7 +104,8 @@ static void test_external_internal_latch_4015(void)
    The DMC output unit schedules one request at a chosen OAM cycle so the
    halt lands where the test wants it; the OAM page holds a unique byte per
    index, so a lost or duplicated transfer fails the content check. */
-static nesturbator *make_loaded(uint8_t sample)
+static nesturbator *make_loaded_region(uint8_t sample,
+                                       enum nesturbator_region_preference preference)
 {
     const size_t image_size = 16u + 16384u + 8192u;
     uint8_t *image = (uint8_t *)calloc(1u, image_size);
@@ -122,9 +123,17 @@ static nesturbator *make_loaded(uint8_t sample)
     image[4] = 1u; /* 16 KiB PRG, mirrored */
     image[5] = 1u; /* 8 KiB CHR */
     image[16u + 0x40u] = sample;
-    CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, image_size), NESTURBATOR_OK);
+    if (preference == NESTURBATOR_REGION_PREFERENCE_PAL)
+        image[16u] = 0xeau; /* NOP for the real dispatch-path fixture. */
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, image, image_size, preference),
+                 NESTURBATOR_OK);
     free(image);
     return inst;
+}
+
+static nesturbator *make_loaded(uint8_t sample)
+{
+    return make_loaded_region(sample, NESTURBATOR_REGION_PREFERENCE_AUTO);
 }
 
 static uint8_t oam_pattern(uint16_t i)
@@ -960,8 +969,72 @@ static void test_dma_abort_implicit_real_scheduler(void)
     CHECK_EQ_U64(wrong.values[2][9], 4u);
 }
 
+/* Put the same real, armed request immediately before a GET CPU read. */
+static void ready_sync_fixture(struct nesturbator *n)
+{
+    arm_dmc_request(n, 0u, 1u);
+    n->apu.dmc.dma_pending = 1u;
+    n->apu.dmc.dma_load_waiting = 0u;
+    n->apu.dmc.dma_halt_phase = 1u;
+    n->apu.dmc.counter = UINT16_MAX;
+    n->bus.apu_get_put_phase = 0u;
+}
+
+static void test_pal_sync_dmc(void)
+{
+    nesturbator *pal = make_loaded_region(0x5au, NESTURBATOR_REGION_PREFERENCE_PAL);
+    nesturbator *ntsc = make_loaded(0x5au);
+    if (pal == NULL || ntsc == NULL)
+        goto done;
+    ready_sync_fixture(pal);
+    ready_sync_fixture(ntsc);
+    (void)nesturbator__bus_read(pal, 0u);
+    (void)nesturbator__bus_read(ntsc, 0u);
+    CHECK_EQ_U64(pal->cpu_cycle, 1u);
+    CHECK_EQ_U64(pal->apu.dmc.dma_pending, 1u);
+    CHECK_EQ_U64(ntsc->apu.dmc.dma_pending, 0u);
+    CHECK_EQ_HEX(ntsc->apu.dmc.sample_buffer, 0x5au);
+    (void)nesturbator__bus_read(pal, 0u); /* PUT, then the next opcode is GET. */
+    pal->cpu.pc = 0x8000u;
+    nesturbator__cpu_step(pal);
+    CHECK_EQ_U64(pal->apu.dmc.dma_pending, 0u);
+    CHECK_EQ_HEX(pal->apu.dmc.sample_buffer, 0x5au);
+    CHECK_EQ_HEX(pal->cpu.pc, 0x8001u);
+
+    for (unsigned kind = 0u; kind < 2u; ++kind) {
+        ready_sync_fixture(pal);
+        pal->cpu.pc = 0x8000u;
+        nesturbator__cpu_entry_begin(pal, NESTURBATOR_ENTRY_NMI);
+        if (kind == 0u)
+            pal->cpu.entry_next_action = 2u;
+        (void)nesturbator__cpu_entry_action(pal);
+        CHECK_EQ_U64(pal->apu.dmc.dma_pending, kind == 0u ? 1u : 0u);
+        pal->cpu.entry_origin = NESTURBATOR_ENTRY_NONE;
+    }
+    for (unsigned kind = 0u; kind < 2u; ++kind) {
+        ready_sync_fixture(pal);
+        pal->ppu.mask = 0u;
+        pal->ppu.oam_addr = 0u;
+        pal->bus.oam_dma_pending = 1u;
+        pal->bus.oam_dma_page = 0u;
+        for (uint16_t i = 0u; i < 256u; ++i)
+            pal->bus.ram[i] = oam_pattern(i);
+        if (kind != 0u)
+            (void)nesturbator__bus_read_sync(pal, 0x8000u);
+        else
+            (void)nesturbator__bus_read(pal, 0u);
+        CHECK_EQ_U64(pal->apu.dmc.dma_pending, kind == 0u ? 1u : 0u);
+        for (uint16_t i = 0u; i < 256u; ++i)
+            CHECK_EQ_HEX(pal->ppu.oam[i], oam_pattern(i));
+    }
+done:
+    nesturbator_destroy(pal);
+    nesturbator_destroy(ntsc);
+}
+
 int main(void)
 {
+    test_pal_sync_dmc();
     test_ticks();
     test_mirror();
     test_open_bus();
