@@ -4892,7 +4892,7 @@ static void check_regional_picture(const char *runner, const char *rom_path, con
         program[36] = masks[mode];
         game.size = ines_build(image, sizeof image, &spec);
         CHECK_EQ_U64(game.size, sizeof image);
-        image[12] = mode == 0u ? 0u : 1u;
+        image[12] = (uint8_t)(mode != 0u);
         CHECK(p_load_game(&game));
         check_loaded_rates(mode == 0u ? RETRO_REGION_NTSC : RETRO_REGION_PAL);
         CHECK_EQ_U64(nesturbator_load_cartridge_region(direct, image, sizeof image,
