@@ -934,7 +934,7 @@ static void check_fcgmk_psg_tones_and_period_shortening(void)
         fcgmk_psg_write(shortened, 0xc000u, 1u, 0xe000u, 0u);
         fcgmk_align_clock(shortened, 16u);
         shortened->mapper.reg.fc_gmk.psg.tone_count[0] = 0u;
-        shortened->mapper.reg.fc_gmk.psg.tone_outputs &= (uint8_t)~1u;
+        shortened->mapper.reg.fc_gmk.psg.tone_outputs &= 0xfeu;
         for (unsigned clock = 0u; clock < 48u; ++clock)
             (void)nesturbator__bus_read(shortened, 0u);
         CHECK_EQ_U64(shortened->mapper.reg.fc_gmk.psg.tone_count[0], 3u);
