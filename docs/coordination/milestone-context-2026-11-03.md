@@ -214,3 +214,9 @@ the release package. PAL acceptance uses owned timing, DMA, picture, sound
 and snapshot fixtures. Qualify NTSC against the v0.1.29 campaign and provider
 contract. Retain this provider check inside emulator and release work. The
 current LibFuturo plan identifies no concrete Nesturbator interface gap.
+
+## v18 published package
+
+[v0.1.30](https://github.com/szTheory/nesturbator/releases/tag/v0.1.30) publishes bounded PAL support and the separately qualified NTSC provider route. It uses ABI 1, behavior revision 25, and native snapshot format 12. Format 11 or earlier snapshots receive the format error. Battery-backed game RAM remains a separate interface. The signed provider receipt binds NTSC package assets and the checked source.
+
+LibFuturo's current experimental NES route still pins v0.1.20. Its installed-consumer evidence covers that package. Any new version pin, PAL profile or player acceptance remains a downstream decision and test obligation. No standalone migration milestone is committed.
