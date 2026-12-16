@@ -176,8 +176,10 @@ struct nesturbator__synth {
 
 struct nesturbator__ppu {
     uint8_t control, mask, status, oam_addr;
-    uint8_t address_latch, fine_x, read_buffer, io_bus;
-    uint32_t io_bus_age;
+    uint8_t address_latch, fine_x, read_buffer;
+    /* The last value on the PPU I/O bus, as written or read; it reads as zero once it has decayed
+       (see nesturbator__ppu_io_bus). Read it through that helper, never directly. */
+    uint8_t io_bus;
     uint8_t vblank_suppress;
     uint16_t v, t;
     uint8_t nametable[2048];
@@ -240,6 +242,8 @@ struct nesturbator__ppu {
     uint16_t *video_output;
     uint32_t video_pitch;
     uint64_t ppu_ticks;
+    /* The value ppu_ticks had when io_bus was last set. Not saved: the saved age is derived. */
+    uint64_t io_bus_stamp;
     uint16_t scanline;
     uint16_t dot;
     uint8_t odd_frame;
@@ -247,7 +251,53 @@ struct nesturbator__ppu {
        $2000, $2001, $2005 and $2006 are dropped. Load and unload zero the PPU,
        so power-on has no such window (D-17). */
     uint8_t reset_flag;
+    /* $2007 data port: dots left until a rendering-time read loads the buffer
+       and the byte the last fetch read left on the pins. Both bytes are saved. */
+    uint8_t dp_wait, fetch_byte;
+    /* Derived, not saved: nonzero while mask_delay or dp_wait is. */
+    uint8_t busy;
 };
+
+/* The PPU I/O bus holds its last value for 160000 dots, then reads zero. The decay is modelled
+   at the conservative 30 ms end of the measured 3-30 ms range, without platform time sources.
+   [HWP.04] The age is not counted per dot: the dot loop adds eight ticks per dot, so the age is the
+   tick difference since the byte was set divided by eight, evaluated when the byte is read. The
+   subtraction wraps, so a stamp moved below zero by nesturbator__ppu_io_set_age still gives the
+   age it was given. */
+#define NESTURBATOR__PPU_IO_DECAY_DOTS 160000u
+
+/* Dots since the bus byte was set, capped at the decay limit. */
+static inline uint32_t nesturbator__ppu_io_age(const struct nesturbator__ppu *p)
+{
+    uint64_t age = (p->ppu_ticks - p->io_bus_stamp) >> 3;
+    return age < NESTURBATOR__PPU_IO_DECAY_DOTS ? (uint32_t)age : NESTURBATOR__PPU_IO_DECAY_DOTS;
+}
+
+/* The bus byte with the decay applied. */
+static inline uint8_t nesturbator__ppu_io_bus(const struct nesturbator__ppu *p)
+{
+    return nesturbator__ppu_io_age(p) < NESTURBATOR__PPU_IO_DECAY_DOTS ? p->io_bus : 0u;
+}
+
+/* A register access puts a value on the bus and restarts the decay. */
+static inline void nesturbator__ppu_io_set(struct nesturbator__ppu *p, uint8_t value)
+{
+    p->io_bus = value;
+    p->io_bus_stamp = p->ppu_ticks;
+}
+
+/* Gives the byte the age a loader or a test wants (at most the decay limit). */
+static inline void nesturbator__ppu_io_set_age(struct nesturbator__ppu *p, uint32_t age)
+{
+    p->io_bus_stamp = p->ppu_ticks - ((uint64_t)age << 3);
+}
+
+/* Moves ppu_ticks and keeps the age of the bus byte, as a running PPU would. */
+static inline void nesturbator__ppu_set_ticks(struct nesturbator__ppu *p, uint64_t ticks)
+{
+    p->io_bus_stamp += ticks - p->ppu_ticks;
+    p->ppu_ticks = ticks;
+}
 
 struct nesturbator__cartridge {
     uint8_t *bytes;
@@ -458,6 +508,8 @@ extern const uint16_t nesturbator__tnd_mix[16][16][128];
 void nesturbator__ppu_run_until(struct nesturbator *nes, uint64_t ticks);
 /* Rebuild the derived spr_next from the counters and halted bits after a state load. */
 void nesturbator__ppu_rebuild_sprite_next(struct nesturbator__ppu *ppu);
+/* After a state load: turns the saved age, held in io_bus_stamp, into the stamp. */
+void nesturbator__ppu_rebuild_io_stamp(struct nesturbator__ppu *ppu);
 uint8_t nesturbator__ppu_read(struct nesturbator *nes, uint16_t addr);
 void nesturbator__ppu_write(struct nesturbator *nes, uint16_t addr, uint8_t value);
 /* The physical /NMI pin asserts when PPUSTATUS.7 and PPUCTRL.7 are set.

@@ -1135,6 +1135,12 @@ target_link_libraries(ppu.oam_corruption PRIVATE nesturbator::nesturbator)
 target_include_directories(ppu.oam_corruption PRIVATE ${PROJECT_SOURCE_DIR}/src)
 nesturbator_warnings(ppu.oam_corruption)
 add_test(NAME ppu.oam_corruption COMMAND ppu.oam_corruption)
+# PDATA-01/02: $2007 loads from the rendering fetch pipeline after its read delay.
+add_executable(ppu.dataport ppu/test_dataport.c)
+target_link_libraries(ppu.dataport PRIVATE nesturbator::nesturbator)
+target_include_directories(ppu.dataport PRIVATE ${PROJECT_SOURCE_DIR}/src)
+nesturbator_warnings(ppu.dataport)
+add_test(NAME ppu.dataport COMMAND ppu.dataport)
 # OAM-02..04: secondary-OAM counter, overflow latch and dots-321-340 readback.
 add_executable(ppu.oam2 ppu/test_oam2.c)
 target_link_libraries(ppu.oam2 PRIVATE nesturbator::nesturbator)

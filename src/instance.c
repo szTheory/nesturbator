@@ -184,7 +184,7 @@ nesturbator_status nesturbator_reset(nesturbator *inst)
        dot (8 ticks) past the CPU. Reset restarts the PPU at dot 0, so drop that
        lead and align the PPU clock with the CPU before ppu_reset. */
     if (inst->ppu.ppu_ticks > inst->ticks)
-        inst->ppu.ppu_ticks = inst->ticks;
+        nesturbator__ppu_set_ticks(&inst->ppu, inst->ticks); /* keeps the age of the bus byte */
     /* Host input state (input_pending, input_buttons, controller_latch) stays. */
     inst->bus.controller_strobe = 0u;
     inst->bus.controller_shift[0] = 0u;

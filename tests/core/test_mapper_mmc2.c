@@ -8,6 +8,8 @@
 #include "nesturbator.h"
 #include "../check.h"
 #include "../mmc2_fixture.h"
+#include "../ppu/ppu_fixture.h"
+#include "../ppu/dataport_model.h"
 #include "../state_test.h"
 
 static const uint8_t prg_markers[16][8] = {
@@ -34,6 +36,27 @@ static const uint8_t chr_markers[32] = {
     0xabu, 0xacu, 0xadu, 0xaeu, 0xafu, 0xb0u, 0xb1u, 0xb2u, 0xb3u, 0xb4u, 0xb5u,
     0xb6u, 0xb7u, 0xb8u, 0xb9u, 0xbau, 0xbbu, 0xbcu, 0xbdu, 0xbeu, 0xbfu,
 };
+
+static uint8_t (*dataport_mmc2_read_original)(struct nesturbator *nes, uint16_t addr);
+static unsigned dataport_mmc2_read_count;
+static uint16_t dataport_mmc2_read_addresses[8];
+
+static uint8_t dataport_mmc2_counted_read(struct nesturbator *nes, uint16_t addr)
+{
+    if (dataport_mmc2_read_count <
+        sizeof dataport_mmc2_read_addresses / sizeof dataport_mmc2_read_addresses[0])
+        dataport_mmc2_read_addresses[dataport_mmc2_read_count] = addr;
+    dataport_mmc2_read_count++;
+    return dataport_mmc2_read_original(nes, addr);
+}
+
+static void dataport_mmc2_count_reads(struct nesturbator *nes)
+{
+    dataport_mmc2_read_original = nes->map.ops.ppu_read;
+    CHECK(dataport_mmc2_read_original != NULL);
+    nes->map.ops.ppu_read = dataport_mmc2_counted_read;
+    dataport_mmc2_read_count = 0u;
+}
 
 struct mmc2_allocator_counts {
     unsigned allocations;
@@ -696,6 +719,78 @@ static void test_buffered_ppudata_reads_trigger_both_halves(void)
     nesturbator_destroy(inst);
 }
 
+static void test_rendering_ppudata_defers_raw_v_and_reads_ale_once(void)
+{
+    struct mmc2_allocator_counts counts = {0u, 0u};
+    nesturbator *inst = make_loaded_instance(&counts);
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return;
+
+    struct nesturbator *nes = (struct nesturbator *)inst;
+    select_chr_banks(nes);
+    force_latch(nes, 0u, 0u); /* start in FE; $4FD8 must not flip it at access time */
+    memset(nes->ppu.oam, 0xff, sizeof nes->ppu.oam);
+    nes->ppu.scanline = 10u;
+    nes->ppu.dot = 0u;
+    nes->ppu.mask = 0x18u;
+    nes->ppu.mask_pending = nes->ppu.mask;
+    ppu_fixture_step_to(nes, NULL, 10u, 96u);
+    dataport_mmc2_count_reads(nes);
+    nes->ppu.v = 0x4fd8u;
+    nes->ppu.read_buffer = 0x55u;
+    CHECK_EQ_HEX(nesturbator__ppu_register_read(nes, 0x2007u), 0x55u);
+    CHECK_EQ_U64(dataport_mmc2_read_count, 0u);
+    CHECK_EQ_U64(nes->ppu.dp_wait, 5u);
+    CHECK_EQ_U64(nes->mapper.reg.mmc2.latch[0], 1u);
+    ppu_fixture_step_to(nes, NULL, 10u, 100u);
+    ppu_fixture_step(nes, NULL);
+    CHECK_EQ_U64(nes->mapper.reg.mmc2.latch[0], 1u);
+    ppu_fixture_free(nes);
+
+    /* AccuracyCoin's ALE + Read case puts the state-machine read on $0FD8.
+       FE is selected before the read, so its byte is returned before the read
+       changes the latch to FD. A pin-byte-only control would return $D8. */
+    counts.allocations = 0u;
+    counts.frees = 0u;
+    inst = make_loaded_instance(&counts);
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return;
+    nes = (struct nesturbator *)inst;
+    select_chr_banks(nes);
+    force_latch(nes, 0u, 0u);
+    memset(nes->ppu.oam, 0xff, sizeof nes->ppu.oam);
+    nes->ppu.scanline = 10u;
+    nes->ppu.dot = 0u;
+    nes->ppu.mask = 0x18u;
+    nes->ppu.mask_pending = nes->ppu.mask;
+    ppu_fixture_step_to(nes, NULL, 10u, 225u);
+    dataport_mmc2_count_reads(nes);
+    nes->ppu.v = 0x4fd8u;
+    nes->ppu.read_buffer = 0x55u;
+    CHECK_EQ_HEX(nesturbator__ppu_register_read(nes, 0x2007u), 0x55u);
+    CHECK_EQ_U64(dataport_mmc2_read_count, 0u);
+    CHECK_EQ_U64(nes->mapper.reg.mmc2.latch[0], 1u);
+    ppu_fixture_step_to(nes, NULL, 10u, 229u);
+    CHECK_EQ_U64(nes->ppu.dp_wait, 1u);
+    nes->ppu.bus_addr = 0x0f00u;
+    nes->ppu.fetch_byte = 0xd8u;
+    dataport_mmc2_read_count = 0u;
+    ppu_fixture_step(nes, NULL);
+    CHECK_EQ_U64(nes->ppu.dp_wait, 0u);
+    CHECK_EQ_HEX(nes->ppu.ale_latch, 0xd8u);
+    CHECK_EQ_HEX(nes->ppu.read_buffer, chr_markers[3]);
+    CHECK_EQ_U64(nes->mapper.reg.mmc2.latch[0], 0u);
+    CHECK_EQ_U64(dataport_mmc2_read_count, 2u);
+    CHECK_EQ_HEX(dataport_mmc2_read_addresses[0], 0x0fd8u);
+    CHECK(dataport_mmc2_read_addresses[1] != 0x0fd8u);
+    CHECK_EQ_U64(dataport_model_external_read_count(1, DATAPORT_MODEL), 1u);
+    CHECK_EQ_U64(dataport_model_external_read_count(1, DATAPORT_WRONG_NO_REAL_READ), 0u);
+    CHECK_EQ_U64(dataport_model_external_read_count(1, DATAPORT_WRONG_EXTRA_READ_AT_V), 2u);
+    nesturbator_destroy(inst);
+}
+
 static void test_renderer_reads_old_then_new_chr_bank(void)
 {
     static uint16_t video[NESTURBATOR_WIDTH * NESTURBATOR_HEIGHT];
@@ -716,7 +811,7 @@ static void test_renderer_reads_old_then_new_chr_bank(void)
     nes->ppu.reset_flag = 0u;
     nes->ppu.scanline = 0u;
     nes->ppu.dot = 0u;
-    nes->ppu.ppu_ticks = 0u;
+    nesturbator__ppu_set_ticks(&nes->ppu, 0u);
     nes->ppu.v = 0u;
     nes->ppu.video_output = video;
     nes->ppu.video_pitch = NESTURBATOR_WIDTH;
@@ -1152,6 +1247,7 @@ int main(void)
     test_legacy_ines_boots();
     test_legacy_ines_trainer_refused();
     test_pattern_read_returns_old_bank_then_updates_latch();
+    test_rendering_ppudata_defers_raw_v_and_reads_ale_once();
     test_unwatched_mapper_keeps_direct_chr_read_path();
     test_all_full_row_trigger_offsets();
     test_trigger_boundaries_and_non_pattern_accesses();

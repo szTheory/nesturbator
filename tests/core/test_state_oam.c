@@ -294,11 +294,124 @@ static void run_cutpoint(const struct cutpoint *cut)
     ppu_fixture_free(a);
 }
 
+static void setup_dataport_cutpoint(struct nesturbator *nes)
+{
+    setup_sprites(nes, 0);
+    nes->ppu.mask = 0x18u;
+    nes->ppu.mask_pending = nes->ppu.mask;
+    nes->ppu.mask_delay = 0u;
+    nes->ppu.nametable[1u] = 0x2au;
+    nes->ppu.nametable[0x32au] = 0x6bu;
+    nes->ppu.nametable[0x3d5u] = 0x19u;
+    nes->ppu.scanline = 10u;
+    nes->ppu.dot = 0u;
+    run_to(nes, 10u, 95u);
+    nes->ppu.v = 0u;
+    nes->ppu.read_buffer = 0xa5u;
+    CHECK_EQ_HEX(nesturbator__ppu_register_read(nes, 0x2007u), 0xa5u);
+    CHECK_EQ_U64(nes->ppu.dp_wait, 5u);
+}
+
+static void run_dataport_state_cutpoint(uint8_t want_wait, int omission_control)
+{
+    struct nesturbator *a = ppu_fixture_load(0u, 0u);
+    struct nesturbator *b = ppu_fixture_load(0u, 0u);
+    struct nesturbator *c = NULL;
+    uint32_t video_a[CONTINUE_FRAMES], audio_a[CONTINUE_FRAMES];
+    uint32_t video_b[CONTINUE_FRAMES], audio_b[CONTINUE_FRAMES];
+    uint8_t *state = NULL, *expected_final = NULL, *control_final = NULL;
+    size_t size = 0u;
+
+    setup_dataport_cutpoint(a);
+    for (uint8_t wait = 5u; wait > want_wait; --wait)
+        ppu_fixture_step(a, NULL);
+    CHECK_EQ_U64(a->ppu.dp_wait, want_wait);
+    if (want_wait == 1u) {
+        CHECK_EQ_HEX(a->ppu.fetch_byte, 0x2au);
+        CHECK_EQ_HEX(a->ppu.bus_addr, 0x23c0u);
+    } else if (want_wait == 0u) {
+        CHECK_EQ_HEX(a->ppu.read_buffer, 0x6bu);
+        CHECK_EQ_HEX(a->ppu.v, 0x1002u);
+    }
+
+    a->ticks = a->ppu.ppu_ticks;
+    size = nesturbator_state_size((nesturbator *)a);
+    state = (uint8_t *)malloc(size);
+    expected_final = (uint8_t *)malloc(size);
+    if (state == NULL || expected_final == NULL) {
+        CHECK(0);
+        goto done;
+    }
+    CHECK_EQ_U64(nesturbator_save_state((nesturbator *)a, state, size), NESTURBATOR_OK);
+
+    st_poison(b);
+    memcpy(b->cart.chr, a->cart.chr, 8192u);
+    CHECK_EQ_U64(nesturbator_load_state((nesturbator *)b, state, size), NESTURBATOR_OK);
+    CHECK_EQ_U64(b->ppu.dp_wait, want_wait);
+    CHECK_EQ_HEX(b->ppu.fetch_byte, a->ppu.fetch_byte);
+    save_compare(a, b, video_a, audio_a, video_b, audio_b);
+    for (uint32_t frame = 0u; frame < CONTINUE_FRAMES; ++frame) {
+        CHECK_EQ_HEX(video_a[frame], video_b[frame]);
+        CHECK_EQ_HEX(audio_a[frame], audio_b[frame]);
+    }
+    CHECK_EQ_U64(nesturbator_save_state((nesturbator *)a, expected_final, size), NESTURBATOR_OK);
+
+    if (omission_control != 0) {
+        c = ppu_fixture_load(0u, 0u);
+        st_poison(c);
+        memcpy(c->cart.chr, a->cart.chr, 8192u);
+        CHECK_EQ_U64(nesturbator_load_state((nesturbator *)c, state, size), NESTURBATOR_OK);
+        if (omission_control == 1) {
+            c->ppu.dp_wait = 0u;
+            c->ppu.busy = c->ppu.mask_delay != 0u;
+        } else {
+            CHECK_EQ_U64(omission_control, 2u);
+            CHECK_EQ_U64(c->ppu.dp_wait, 1u);
+            c->ppu.fetch_byte ^= 0xffu;
+        }
+        for (uint32_t frame = 0u; frame < CONTINUE_FRAMES; ++frame) {
+            uint32_t video = 0u, audio = 0u;
+            CHECK_EQ_U64(
+                st_frame((nesturbator *)c, st_buttons(frame + 1u), &video, &audio, NULL, NULL),
+                NESTURBATOR_OK);
+        }
+        control_final = (uint8_t *)malloc(size);
+        if (control_final == NULL) {
+            CHECK(0);
+        } else {
+            CHECK_EQ_U64(nesturbator_save_state((nesturbator *)c, control_final, size),
+                         NESTURBATOR_OK);
+            CHECK(memcmp(expected_final, control_final, size) != 0);
+        }
+    }
+
+done:
+    free(control_final);
+    free(expected_final);
+    free(state);
+    if (c != NULL)
+        ppu_fixture_free(c);
+    ppu_fixture_free(b);
+    ppu_fixture_free(a);
+}
+
+static void test_dataport_state_cutpoints(void)
+{
+    /* Each pending countdown value resumes byte-identically, as does a state
+       taken just after the ALE + Read load. The omissions prove both saved
+       bytes affect continuation: dp_wait and the prior fetch pin byte. */
+    run_dataport_state_cutpoint(5u, 0);
+    run_dataport_state_cutpoint(3u, 1);
+    run_dataport_state_cutpoint(1u, 2);
+    run_dataport_state_cutpoint(0u, 0);
+}
+
 int main(void)
 {
     for (size_t i = 0u; i < sizeof CUTPOINTS / sizeof CUTPOINTS[0]; ++i) {
         printf("cutpoint %s\n", CUTPOINTS[i].name);
         run_cutpoint(&CUTPOINTS[i]);
     }
+    test_dataport_state_cutpoints();
     CHECK_DONE();
 }

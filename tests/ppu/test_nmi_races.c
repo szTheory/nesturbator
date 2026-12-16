@@ -181,7 +181,7 @@ static void split_read_case(void)
     CHECK_EQ_HEX(split_read_nes->ppu.status & 0xe0u, split_read_expected_post_status);
     CHECK_EQ_U64(split_read_nes->ppu.address_latch, 0u);
     /* The selected close-edge order applies the read before the tied PPU dot. */
-    CHECK_EQ_U64(split_read_nes->ppu.io_bus_age, 1u);
+    CHECK_EQ_U64(nesturbator__ppu_io_age(&split_read_nes->ppu), 1u);
 }
 
 static void test_set_race_read(uint16_t address, const char *case_name)
@@ -193,7 +193,7 @@ static void test_set_race_read(uint16_t address, const char *case_name)
         return;
     nmi_fixture_at(split_read_nes, 240u, 340u, 0x60u, 0u, 0x15u);
     split_read_nes->ppu.address_latch = 1u;
-    split_read_nes->ppu.io_bus_age = 7u;
+    nesturbator__ppu_io_set_age(&split_read_nes->ppu, 7u);
     split_read_address = address;
     split_read_expected_early_vblank = 0u;
     split_read_expected_sprite_flags = 0x60u;
@@ -213,7 +213,7 @@ static void test_clear_race_read(uint16_t address, const char *case_name)
         return;
     nmi_fixture_at(split_read_nes, 260u, 340u, 0xe0u, 0u, 0x15u);
     split_read_nes->ppu.address_latch = 1u;
-    split_read_nes->ppu.io_bus_age = 7u;
+    nesturbator__ppu_io_set_age(&split_read_nes->ppu, 7u);
     split_read_address = address;
     split_read_expected_early_vblank = 0x80u;
     split_read_expected_sprite_flags = 0u;
@@ -319,7 +319,7 @@ static void test_sprite_status_changes_between_m2_samples(void)
             continue;
 
         /* Start with a nonzero I/O age so the one read's reset is observable. */
-        nes->ppu.io_bus_age = 7u;
+        nesturbator__ppu_io_set_age(&nes->ppu, 7u);
         nes->ppu.address_latch = 1u;
         uint64_t start_ticks = nes->ticks;
         uint64_t start_ppu_ticks = nes->ppu.ppu_ticks;
@@ -336,7 +336,7 @@ static void test_sprite_status_changes_between_m2_samples(void)
         CHECK_EQ_U64(nes->ppu.status & 0x20u, 0x20u);
         CHECK_EQ_U64(nes->ppu.address_latch, 0u);
         CHECK_EQ_U64(nes->ppu.io_bus, value);
-        CHECK_EQ_U64(nes->ppu.io_bus_age, 1u);
+        CHECK_EQ_U64(nesturbator__ppu_io_age(&nes->ppu), 1u);
         CHECK_EQ_U64(nes->ticks - start_ticks, 24u);
         CHECK_EQ_U64(nes->ppu.ppu_ticks - start_ppu_ticks, 24u);
         CHECK_EQ_U64(nes->cpu_cycle - start_cycle, 1u);
@@ -345,7 +345,7 @@ static void test_sprite_status_changes_between_m2_samples(void)
                "ticks=24 cycles=1 io_age=%u\n",
                addresses[i], (unsigned)(early->ppu.status & 0xe0u),
                (unsigned)(poll->ppu.status & 0xe0u), (unsigned)(late->ppu.status & 0xe0u),
-               (unsigned)value, (unsigned)nes->ppu.io_bus_age);
+               (unsigned)value, (unsigned)nesturbator__ppu_io_age(&nes->ppu));
         nesturbator_destroy((nesturbator *)nes);
     }
 
@@ -625,7 +625,7 @@ static void test_circuit_phase_projection(void)
            or the paired-chip tie. */
         nmi_fixture_at(nes, 200u, 100u, 0u, 0x80u, 0u);
         nes->ticks = 2404u;
-        nes->ppu.ppu_ticks = 2404u;
+        nesturbator__ppu_set_ticks(&nes->ppu, 2404u);
 
         unsigned projected_captures = 0u;
         for (size_t sample_index = 0u; sample_index < 2u; sample_index++) {
