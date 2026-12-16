@@ -259,3 +259,47 @@ gameplay or persistence qualification.
 
 Nesturbator v20 will refresh public guidance for the existing v0.1.30 release.
 The current downstream contract raises no new provider requirement.
+
+## v20 closeout
+
+[PR #128](https://github.com/szTheory/nesturbator/pull/128) published the
+README download, region and save compatibility guide for the existing
+[v0.1.30 release](https://github.com/szTheory/nesturbator/releases/tag/v0.1.30).
+Its required PR checks and resulting main CI passed.
+
+The current LibFuturo roadmap is qualifying Sega player routes. Its
+experimental NES contract and installed-consumer evidence still bind
+receipt-backed v0.1.20 and generated NROM. The v0.1.30 NTSC receipt and bounded
+PAL package are available for any downstream requalification. LibFuturo
+owns its package pin, profile selection and installed-player evidence.
+The review found no concrete new Nesturbator provider requirement.
+
+
+## v21 milestone opening
+
+The current LibFuturo checkout is qualifying native Sega input and Game Gear
+reset. Its experimental NES route still pins receipt-bound Nesturbator v0.1.20.
+Relocated-consumer and installed-player evidence covers generated NROM on
+that pin. Nesturbator v0.1.30 provides bounded PAL and signed NTSC provider
+evidence. LibFuturo owns any package refresh, profile selection and installed
+consumer, gameplay or persistence qualification.
+
+Nesturbator v21 will assess the feasibility of the NTSC Sunsoft 5B board
+used by the Japanese Famicom release of Gimmick!. The milestone delivers
+an evidence-backed recommendation about a future implementation. The
+current LibFuturo contract raises no new provider requirement for this work.
+
+## v21 closeout
+
+Phase 49 established feasibility for one NTSC FC-GMK Sunsoft 5B profile. It
+recommends explicit board selection for a future implementation, with
+original fixtures for banking, IRQ timing, integer expansion audio, reset
+and snapshot continuation. The published Nesturbator package is v0.1.30.
+The roadmap treats an implementation as a separate scope.
+
+LibFuturo's current macOS work is qualifying Sega player routes. Its
+experimental NES contract still pins receipt-backed Nesturbator v0.1.20,
+and its relocated-consumer and installed-player evidence covers generated
+NROM on that pin. LibFuturo owns any package refresh, profile selection,
+consumer and gameplay or persistence qualification. This feasibility review
+found no new Nesturbator provider requirement.
