@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.33](https://github.com/szTheory/nesturbator/compare/v0.1.32...v0.1.33) (2026-12-17)
+
+
+### Bug Fixes
+
+* explain FC-GMK refusals in the runner and libretro core ([#138](https://github.com/szTheory/nesturbator/issues/138)) ([6a3b6cf](https://github.com/szTheory/nesturbator/commit/6a3b6cfe59519c3d2fe5d69cdf6da0c88ce649d9))
+
 ## [0.1.32](https://github.com/szTheory/nesturbator/compare/v0.1.31...v0.1.32) (2026-12-17)
 
 
