@@ -15,10 +15,10 @@
 #define NT_EXEC_MAGIC_SIZE 4u
 #define NT_EXEC_RECIPE_SIZE 16u
 #ifndef NT_EXEC_MAX_PRG_BYTES
-#define NT_EXEC_MAX_PRG_BYTES (128u * 1024u)
+#define NT_EXEC_MAX_PRG_BYTES (256u * 1024u)
 #endif
 #ifndef NT_EXEC_MAX_CHR_BYTES
-#define NT_EXEC_MAX_CHR_BYTES (32u * 1024u)
+#define NT_EXEC_MAX_CHR_BYTES (128u * 1024u)
 #endif
 #ifndef NT_EXEC_MAX_INPUT_BYTES
 #define NT_EXEC_MAX_INPUT_BYTES                                                                    \
@@ -60,6 +60,7 @@ struct nt_exec_recipe {
     uint8_t before_buttons;
     uint8_t after_buttons;
     uint32_t seed;
+    uint8_t mute_psg; /* FC-GMK only: the silent twin used by the audibility check. */
 };
 
 struct nt_exec_metrics {
@@ -90,6 +91,7 @@ struct nt_exec_branch {
     uint16_t nametable_marker;
     uint8_t controller_a;
     uint32_t visible_pixels;
+    uint64_t audio_hash;
 };
 
 struct nt_exec_observation {
@@ -115,7 +117,8 @@ enum nt_exec_profile_code {
     NT_EXEC_PROFILE_MMC3 = 5u,
     NT_EXEC_PROFILE_AXROM = 6u,
     NT_EXEC_PROFILE_JAM = 7u,
-    NT_EXEC_PROFILE_LOOP = 8u
+    NT_EXEC_PROFILE_LOOP = 8u,
+    NT_EXEC_PROFILE_FC_GMK = 9u
 };
 
 enum nt_exec_bank_effect {
@@ -196,7 +199,7 @@ static int nt_exec_decode(const uint8_t *data, size_t size, struct nt_exec_recip
         recipe == NULL)
         return 0;
     if (data[0] != 'N' || data[1] != 'E' || data[2] != 'X' || data[3] != 'E' || data[4] != 1u ||
-        data[5] < NT_EXEC_PROFILE_NROM || data[5] > NT_EXEC_PROFILE_LOOP)
+        data[5] < NT_EXEC_PROFILE_NROM || data[5] > NT_EXEC_PROFILE_FC_GMK)
         return 0;
     recipe->profile_code = data[5];
     recipe->jam = (uint8_t)(data[5] == NT_EXEC_PROFILE_JAM);
@@ -212,6 +215,7 @@ static int nt_exec_decode(const uint8_t *data, size_t size, struct nt_exec_recip
     recipe->before_buttons = data[10];
     recipe->after_buttons = data[11];
     recipe->seed = nt_exec_u32le(data + 12u);
+    recipe->mute_psg = 0u;
     if (recipe->before_frames == 0u || recipe->after_frames == 0u ||
         recipe->before_frames > NT_EXEC_MAX_FRAMES_PER_PHASE ||
         recipe->after_frames > NT_EXEC_MAX_FRAMES_PER_PHASE)
@@ -291,6 +295,14 @@ static int nt_exec_profile_for(uint8_t code, struct nt_exec_profile *profile)
         profile->nes2 = 1u;
         profile->code_address = 0x8000u;
         return 1;
+    case NT_EXEC_PROFILE_FC_GMK:
+        /* 256 KiB PRG and 128 KiB CHR, the only sizes the board accepts. The program
+           sits in the fixed last 8 KiB bank at $E000. */
+        profile->mapper = 69u;
+        profile->prg_16k = 16u;
+        profile->chr_8k = 16u;
+        profile->code_address = 0xe000u;
+        return 1;
     case NT_EXEC_PROFILE_JAM:
     case NT_EXEC_PROFILE_LOOP:
         profile->prg_16k = 1u;
@@ -356,6 +368,60 @@ static void nt_exec_emit_mmc1_register(uint8_t *code, size_t *n, uint16_t addres
     }
 }
 
+/* FC-GMK registers are reached through a command port at $8000 and a data port at
+   $A000 (NESdev Wiki "Sunsoft FME-7"). */
+static void nt_exec_emit_gmk(uint8_t *code, size_t *n, uint8_t command, uint8_t value)
+{
+    nt_exec_emit_imm(code, n, command);
+    nt_exec_emit_sta(code, n, 0x8000u);
+    nt_exec_emit_imm(code, n, value);
+    nt_exec_emit_sta(code, n, 0xa000u);
+}
+
+/* Reload the 4096-cycle counter (commands E and F), then enable counting and IRQ
+   output (command D = $81), which also acknowledges a pending IRQ. */
+static void nt_exec_emit_gmk_irq_arm(uint8_t *code, size_t *n)
+{
+    nt_exec_emit_gmk(code, n, 0x0eu, 0x00u);
+    nt_exec_emit_gmk(code, n, 0x0fu, 0x10u);
+    nt_exec_emit_gmk(code, n, 0x0du, 0x81u);
+}
+
+/* Sunsoft 5B registers, selected at $C000 and written at $E000 (NESdev Wiki
+   "Sunsoft 5B audio"): tones on A and B, noise on C, envelope volume on B. The
+   APU frame IRQ is disabled first so every IRQ comes from the board. */
+static void nt_exec_emit_gmk_setup(uint8_t *code, size_t *n, uint8_t mute_psg)
+{
+    static const uint8_t psg[][2] = {{0u, 0x40u},  {1u, 0u},     {2u, 0x90u}, {3u, 0u},
+                                     {6u, 5u},     {7u, 0x1cu},  {8u, 0x0cu}, {9u, 0x10u},
+                                     {10u, 0x0au}, {11u, 0x20u}, {12u, 0u},   {13u, 0x0eu}};
+    nt_exec_emit_imm(code, n, 0x40u);
+    nt_exec_emit_sta(code, n, 0x4017u);
+    for (size_t i = 0u; i < sizeof psg / sizeof psg[0]; ++i) {
+        nt_exec_emit_imm(code, n, psg[i][0]);
+        nt_exec_emit_sta(code, n, 0xc000u);
+        /* Registers 8 to 10 are the channel volumes. Writing zero keeps the timing. */
+        nt_exec_emit_imm(code, n,
+                         mute_psg != 0u && psg[i][0] >= 8u && psg[i][0] <= 10u ? 0u : psg[i][1]);
+        nt_exec_emit_sta(code, n, 0xe000u);
+    }
+    nt_exec_emit_gmk_irq_arm(code, n);
+    nt_exec_emit(code, n, 0x58u); /* CLI */
+}
+
+/* IRQ handler: count the interrupt in $09 and re-arm the counter. */
+static size_t nt_exec_make_gmk_handler(uint8_t code[NT_EXEC_PROGRAM_BYTES])
+{
+    size_t n = 0u;
+    nt_exec_emit(code, &n, 0x48u); /* PHA */
+    nt_exec_emit(code, &n, 0xe6u);
+    nt_exec_emit(code, &n, 0x09u); /* INC $09 */
+    nt_exec_emit_gmk_irq_arm(code, &n);
+    nt_exec_emit(code, &n, 0x68u); /* PLA */
+    nt_exec_emit(code, &n, 0x40u); /* RTI */
+    return n;
+}
+
 static size_t nt_exec_make_program(uint8_t code[NT_EXEC_PROGRAM_BYTES],
                                    const struct nt_exec_recipe *recipe,
                                    const struct nt_exec_profile *profile)
@@ -382,6 +448,10 @@ static size_t nt_exec_make_program(uint8_t code[NT_EXEC_PROGRAM_BYTES],
     for (uint8_t i = 0u; i < 9u; ++i) {
         nt_exec_emit(code, &n, 0x85u); /* Clear observation bytes and guest counter. */
         nt_exec_emit(code, &n, i);
+    }
+    if (profile->mapper == 69u) {
+        nt_exec_emit(code, &n, 0x85u);
+        nt_exec_emit(code, &n, 0x09u); /* IRQ count. */
     }
     if (profile->battery != 0u) {
         nt_exec_emit_imm(code, &n, 0xa5u);
@@ -410,6 +480,14 @@ static size_t nt_exec_make_program(uint8_t code[NT_EXEC_PROGRAM_BYTES],
     else
         nt_exec_emit_ppu_read(code, &n, 0x0100u, 0x02u);
     switch (profile->mapper) {
+    case 69u:
+        nt_exec_emit_gmk(code, &n, 0x09u, 2u); /* 8 KiB PRG bank 2 at $8000. */
+        nt_exec_emit_lda(code, &n, 0x8400u);
+        nt_exec_emit(code, &n, 0x85u);
+        nt_exec_emit(code, &n, 0x01u);
+        nt_exec_emit_gmk(code, &n, 0x00u, 3u); /* 1 KiB CHR bank 3 at $0000. */
+        nt_exec_emit_ppu_read(code, &n, 0x0100u, 0x03u);
+        break;
     case 1u:
         nt_exec_emit_mmc1_register(code, &n, 0xe000u, 1u);
         nt_exec_emit_lda(code, &n, 0x8400u);
@@ -479,6 +557,8 @@ static size_t nt_exec_make_program(uint8_t code[NT_EXEC_PROGRAM_BYTES],
     nt_exec_emit_imm(code, &n, 0x08u);
     nt_exec_emit_sta(code, &n, 0x4002u);
     nt_exec_emit_sta(code, &n, 0x4003u);
+    if (profile->mapper == 69u)
+        nt_exec_emit_gmk_setup(code, &n, recipe->mute_psg);
     loop = n;
     nt_exec_emit(code, &n, 0xe6u);
     nt_exec_emit(code, &n, 0x06u);
@@ -558,7 +638,10 @@ static uint8_t *nt_exec_generate(const struct nt_exec_recipe *recipe, const uint
                 chr[offset + 8u + i] = 0u;
             }
         }
-        if (profile->mapper == 1u) {
+        if (profile->mapper == 69u) {
+            chr[0x100u] = 0x51u;
+            chr[3u * 1024u + 0x100u] = 0x54u;
+        } else if (profile->mapper == 1u) {
             chr[0x100u] = 0x51u;
             chr[INES_CHR_BANK + 0x100u] = 0x52u;
         } else if (profile->mapper == 3u) {
@@ -592,7 +675,7 @@ static uint8_t *nt_exec_generate(const struct nt_exec_recipe *recipe, const uint
         nt_exec_write_vector(prg, INES_PRG_BANK * 4u, profile->code_address);
     } else {
         size_t code_offset;
-        if (profile->mapper == 4u)
+        if (profile->mapper == 4u || profile->mapper == 69u)
             code_offset = prg_size - 8192u;
         else if (profile->code_address == 0xc000u)
             code_offset = prg_size - INES_PRG_BANK;
@@ -600,6 +683,14 @@ static uint8_t *nt_exec_generate(const struct nt_exec_recipe *recipe, const uint
             code_offset = 0u;
         memcpy(prg + code_offset, code, code_size);
         nt_exec_write_vector(prg, prg_size, profile->code_address);
+        if (profile->mapper == 69u) {
+            /* The handler sits at $E400, and only the IRQ vector points to it. */
+            uint8_t handler[NT_EXEC_PROGRAM_BYTES];
+            const size_t handler_size = nt_exec_make_gmk_handler(handler);
+            memcpy(prg + code_offset + 0x400u, handler, handler_size);
+            prg[prg_size - 2u] = 0x00u;
+            prg[prg_size - 1u] = 0xe4u;
+        }
     }
     if (input_size > NT_EXEC_RECIPE_SIZE)
         memcpy(prg, input + NT_EXEC_RECIPE_SIZE, input_size - NT_EXEC_RECIPE_SIZE);
@@ -614,6 +705,15 @@ static void nt_exec_operation(struct nt_exec_metrics *metrics, const char *name)
     metrics->operation_indices[metrics->operations] = metrics->operations;
     metrics->operations++;
     nt_fuzz_trace_operation(name);
+}
+
+/* FC-GMK has no header identity of its own here: it is loaded by explicit board. */
+static nesturbator_status nt_exec_load(nesturbator *inst, const uint8_t *image, size_t size)
+{
+    if (((image[6] >> 4) | (image[7] & 0xf0u)) == 69u)
+        return nesturbator_load_cartridge_board(inst, image, size, NESTURBATOR_BOARD_FC_GMK,
+                                                NESTURBATOR_REGION_PREFERENCE_NTSC);
+    return nesturbator_load_cartridge(inst, image, size);
 }
 
 static nesturbator *nt_exec_instance(struct nt_exec_budget *budget, const uint8_t *image,
@@ -631,7 +731,7 @@ static nesturbator *nt_exec_instance(struct nt_exec_budget *budget, const uint8_
     if (nesturbator_create(&config, &inst) != NESTURBATOR_OK)
         nt_exec_fail("instance creation failed within the allocation cap");
     nt_exec_operation(metrics, "nesturbator_load_cartridge");
-    if (nesturbator_load_cartridge(inst, image, image_size) != NESTURBATOR_OK)
+    if (nt_exec_load(inst, image, image_size) != NESTURBATOR_OK)
         nt_exec_fail("generated accepted-profile image was refused");
     return inst;
 }
@@ -710,6 +810,8 @@ static nesturbator_status nt_exec_frame(nesturbator *inst, uint8_t buttons, uint
         uint16_t sample = (uint16_t)audio[i];
         branch->output_hash = nt_exec_hash_byte(branch->output_hash, (uint8_t)sample);
         branch->output_hash = nt_exec_hash_byte(branch->output_hash, (uint8_t)(sample >> 8));
+        branch->audio_hash = nt_exec_hash_byte(branch->audio_hash, (uint8_t)sample);
+        branch->audio_hash = nt_exec_hash_byte(branch->audio_hash, (uint8_t)(sample >> 8));
     }
     branch->guest_ticks += frame.ticks - *previous_ticks;
     metrics->guest_ticks += frame.ticks - *previous_ticks;
@@ -762,6 +864,7 @@ static int nt_exec_run_phase(nesturbator *inst, uint8_t buttons, uint16_t count,
                              struct nt_exec_branch *branch, struct nt_exec_metrics *metrics)
 {
     branch->output_hash = 14695981039346656037ull;
+    branch->audio_hash = 14695981039346656037ull;
     for (uint16_t i = 0u; i < count; ++i) {
         if (nt_exec_frame(inst, buttons, video, audio, previous_ticks, branch, metrics) ==
             NESTURBATOR_STOP_JAM)
@@ -799,9 +902,10 @@ static uint8_t nt_exec_expected_effects(const struct nt_exec_profile *profile)
 {
     uint8_t effects = 0u;
     if (profile->mapper == 1u || profile->mapper == 2u || profile->mapper == 4u ||
-        profile->mapper == 7u)
+        profile->mapper == 7u || profile->mapper == 69u)
         effects |= NT_EXEC_EFFECT_PRG;
-    if (profile->mapper == 1u || profile->mapper == 3u || profile->mapper == 4u)
+    if (profile->mapper == 1u || profile->mapper == 3u || profile->mapper == 4u ||
+        profile->mapper == 69u)
         effects |= NT_EXEC_EFFECT_CHR;
     if (profile->mapper == 7u)
         effects |= NT_EXEC_EFFECT_NAMETABLE;
@@ -832,6 +936,38 @@ static uint8_t nt_exec_observed_effects(const struct nt_exec_profile *profile,
     return effects;
 }
 
+/* The APU pulse plays too, so non-silence says nothing about the board's channels. Run
+ * the same frames with the three PSG volumes written as zero: both phases must sound
+ * different. Local metrics leave the recipe's operation and frame caps unchanged. */
+static void nt_exec_check_audible(const struct nt_exec_recipe *recipe, const uint8_t *data,
+                                  const struct nt_exec_profile *profile,
+                                  struct nt_exec_budget *budget, uint16_t *video, int16_t *audio,
+                                  uint64_t before_hash, uint64_t after_hash)
+{
+    struct nt_exec_recipe muted = *recipe;
+    struct nt_exec_metrics metrics = {0};
+    struct nt_exec_branch before = {0};
+    struct nt_exec_branch after = {0};
+    uint64_t ticks = 0u;
+    size_t image_size = 0u;
+    uint8_t *image;
+    nesturbator *inst;
+    muted.mute_psg = 1u;
+    image = nt_exec_generate(&muted, data, NT_EXEC_RECIPE_SIZE, profile, &image_size, budget);
+    if (image == NULL)
+        nt_exec_fail("muted twin image could not be generated");
+    inst = nt_exec_instance(budget, image, image_size, &metrics);
+    if (!nt_exec_run_phase(inst, muted.before_buttons, muted.before_frames, video, audio, &ticks,
+                           &before, &metrics) ||
+        !nt_exec_run_phase(inst, muted.after_buttons, muted.after_frames, video, audio, &ticks,
+                           &after, &metrics))
+        nt_exec_fail("muted twin unexpectedly JAMmed");
+    nesturbator_destroy(inst);
+    nt_exec_free(budget, image, image_size);
+    if (before.audio_hash == before_hash || after.audio_hash == after_hash)
+        nt_exec_fail("FC-GMK expansion audio did not change the output");
+}
+
 static int nt_exec_process(const uint8_t *data, size_t size, struct nt_exec_observation *out)
 {
     struct nt_exec_recipe recipe;
@@ -858,6 +994,8 @@ static int nt_exec_process(const uint8_t *data, size_t size, struct nt_exec_obse
     int before_finished;
     int after_a_finished;
     int after_b_finished;
+    uint8_t irqs_before = 0u;
+    uint8_t irqs_after = 0u;
     memset(&observed, 0, sizeof observed);
     memset(&before, 0, sizeof before);
     memset(&interloper_branch, 0, sizeof interloper_branch);
@@ -890,6 +1028,8 @@ static int nt_exec_process(const uint8_t *data, size_t size, struct nt_exec_obse
                                         audio, &ticks_a, &before, &observed.metrics);
     if (before_finished)
         nt_exec_observe_guest(a, &before, &observed.metrics);
+    if (before_finished && profile.mapper == 69u)
+        irqs_before = nt_exec_peek(a, 9u, &observed.metrics);
     nt_exec_operation(&observed.metrics, "nesturbator_state_size");
     state_size = nesturbator_state_size(a);
     if (state_size == 0u || state_size > NT_EXEC_MAX_STATE_BYTES)
@@ -943,6 +1083,8 @@ static int nt_exec_process(const uint8_t *data, size_t size, struct nt_exec_obse
         nt_exec_observe_guest(a, &observed.continuation_a, &observed.metrics);
     if (after_b_finished)
         nt_exec_observe_guest(b, &observed.continuation_b, &observed.metrics);
+    if (after_a_finished && profile.mapper == 69u)
+        irqs_after = nt_exec_peek(a, 9u, &observed.metrics);
     if (before_finished && after_a_finished && after_b_finished && size == NT_EXEC_RECIPE_SIZE &&
         recipe.profile_code != NT_EXEC_PROFILE_LOOP) {
         const uint8_t expected = nt_exec_expected_effects(&profile);
@@ -958,6 +1100,8 @@ static int nt_exec_process(const uint8_t *data, size_t size, struct nt_exec_obse
                     (unsigned)(recipe.after_buttons & 1u));
             nt_exec_fail("deep recipe did not qualify its guest, bank or scheduled-input effects");
         }
+        if (profile.mapper == 69u && (irqs_before == 0u || irqs_after <= irqs_before))
+            nt_exec_fail("FC-GMK recipe did not take IRQs on both sides of the save point");
     }
     observed.completed_frames = observed.metrics.frame_ok;
     observed.metrics.qualified_bank_effects = observed.bank_effects;
@@ -995,10 +1139,13 @@ static int nt_exec_process(const uint8_t *data, size_t size, struct nt_exec_obse
     nesturbator_destroy(interloper);
     nt_exec_free(&budget, state_a, state_size);
     nt_exec_free(&budget, state_b, state_size);
-    nt_exec_free(&budget, video, NT_EXEC_VIDEO_BYTES);
-    nt_exec_free(&budget, audio, NT_EXEC_AUDIO_BYTES);
     nt_exec_free(&budget, image, image_size);
     nt_exec_free(&budget, interloper_image, interloper_image_size);
+    if (profile.mapper == 69u && size == NT_EXEC_RECIPE_SIZE)
+        nt_exec_check_audible(&recipe, data, &profile, &budget, video, audio, before.audio_hash,
+                              observed.continuation_a.audio_hash);
+    nt_exec_free(&budget, video, NT_EXEC_VIDEO_BYTES);
+    nt_exec_free(&budget, audio, NT_EXEC_AUDIO_BYTES);
     if (budget.current != 0u)
         nt_exec_fail("per-input allocations were not fully released");
     observed.metrics.allocation_peak = (uint32_t)budget.peak;
@@ -1045,7 +1192,7 @@ static int nt_exec_accept_input(const uint8_t *data, size_t size)
         return 0;
     }
     nt_exec_operation(&metrics, "nesturbator_load_cartridge");
-    status = nesturbator_load_cartridge(inst, image, image_size);
+    status = nt_exec_load(inst, image, image_size);
     accepted = status == NESTURBATOR_OK;
     nt_exec_operation(&metrics, "nesturbator_unload_cartridge");
     nesturbator_unload_cartridge(inst);
@@ -1129,8 +1276,9 @@ static int nt_exec_read_path(const char *path, uint8_t **bytes, size_t *size)
 
 static int nt_exec_seed_code(const char *name)
 {
-    static const char *const names[] = {"nrom-deep", "mmc1-deep",  "uxrom-deep", "cnrom-deep",
-                                        "mmc3-deep", "axrom-deep", "jam",        "loop"};
+    static const char *const names[] = {"nrom-deep",  "mmc1-deep", "uxrom-deep",
+                                        "cnrom-deep", "mmc3-deep", "axrom-deep",
+                                        "jam",        "loop",      "fc-gmk-deep"};
     for (size_t i = 0u; i < sizeof names / sizeof names[0]; ++i)
         if (strcmp(name, names[i]) == 0)
             return (int)i + 1;
@@ -1139,10 +1287,10 @@ static int nt_exec_seed_code(const char *name)
 
 static int nt_exec_check_seeds(int argc, char **argv)
 {
-    uint8_t seen[9] = {0u};
+    uint8_t seen[10] = {0u};
     unsigned valid_count = 0u;
     if (argc < 3) {
-        fputs(NT_EXEC_REPLAY_NAME ": --check-seeds requires the eight committed recipes\n", stderr);
+        fputs(NT_EXEC_REPLAY_NAME ": --check-seeds requires the nine committed recipes\n", stderr);
         return 1;
     }
     for (int i = 2; i < argc; ++i) {
@@ -1210,25 +1358,25 @@ static int nt_exec_check_seeds(int argc, char **argv)
                observed.operation_count, (unsigned)observed.bank_effects, observed.states_equal);
         free(bytes);
     }
-    if (valid_count != 8u) {
-        fputs(NT_EXEC_REPLAY_NAME ": corpus must contain exactly eight qualified recipes\n",
-              stderr);
+    if (valid_count != 9u) {
+        fputs(NT_EXEC_REPLAY_NAME ": corpus must contain exactly nine qualified recipes\n", stderr);
         return 1;
     }
-    for (size_t i = 1u; i <= 8u; ++i) {
+    for (size_t i = 1u; i <= 9u; ++i) {
         if (seen[i] == 0u) {
             fputs(NT_EXEC_REPLAY_NAME ": a required family seed is missing\n", stderr);
             return 1;
         }
     }
-    puts(NT_EXEC_REPLAY_NAME ": six family, loop and JAM recipes executed and restored");
+    puts(NT_EXEC_REPLAY_NAME ": seven family, loop and JAM recipes executed and restored");
     return 0;
 }
 
 static int nt_exec_self_test(void)
 {
     uint8_t seed[NT_EXEC_RECIPE_SIZE];
-    uint8_t oversize[NT_EXEC_MAX_INPUT_BYTES + 1u] = {0u};
+    /* Static: an input-cap buffer does not fit the Windows default stack. */
+    static uint8_t oversize[NT_EXEC_MAX_INPUT_BYTES + 1u];
     uint8_t mutation[NT_EXEC_RECIPE_SIZE + 1u];
     struct nt_exec_recipe recipe;
     struct nt_exec_budget budget = {0u, 0u};
@@ -1268,7 +1416,7 @@ static int nt_exec_self_test(void)
     if (nt_exec_decode(seed, sizeof seed, &recipe))
         return 1;
     nt_exec_seed(seed);
-    seed[5] = 9u;
+    seed[5] = 10u;
     if (nt_exec_decode(seed, sizeof seed, &recipe))
         return 1;
     nt_exec_seed(seed);

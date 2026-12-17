@@ -495,7 +495,7 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator *nes)
 static void mapper_io(struct nesturbator__sio *io, struct nesturbator *nes)
 {
     /* The mapper, submapper and board are in the header. */
-    nesturbator__sio_u8(io, &nes->mapper.irq, 1u);
+    io->irq = nesturbator__sio_u8(io, &nes->mapper.irq, 1u);
     /* The board registers, in struct field order; the page tables are rebuilt after APPLY. */
     nes->map.ops.state(&nes->mapper, io);
 }

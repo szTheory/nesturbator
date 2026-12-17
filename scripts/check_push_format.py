@@ -36,7 +36,7 @@ def formatter():
 
 
 def pushed_commits():
-    """Commits reachable from the refs git is actually pushing, if any.
+    """Commits reachable from the refs git is pushing that are not on origin.
 
     git supplies "<local ref> <local sha> <remote ref> <remote sha>" on stdin.
     Scanning only those refs keeps a stale local branch from blocking an
@@ -48,16 +48,13 @@ def pushed_commits():
         if len(parts) >= 4 and set(parts[1]) != {"0"}:
             shas.append(parts[1])
     if not shas:
-        return None
-    return git("rev-list", *shas, "--not", "--remotes").splitlines()
+        return []
+    return git("rev-list", *shas, "--not", "--remotes=origin").splitlines()
 
 
 def main():
     os.chdir(os.fsdecode(git("rev-parse", "--show-toplevel").strip()))
     commits = pushed_commits()
-    if commits is None:
-        # No refs on stdin (a manual run): keep the broad safety net.
-        commits = git("rev-list", "--branches", "--not", "--remotes").splitlines()
     blobs = {}
     for commit in commits:
         revision = commit.decode("ascii")

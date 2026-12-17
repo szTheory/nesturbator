@@ -172,6 +172,18 @@ static int mapper_fields_equal(uint16_t mapper, const struct nesturbator__mapper
                a->reg.mmc3.a12 == b->reg.mmc3.a12 && a->reg.mmc3.low_cycle == b->reg.mmc3.low_cycle;
     case 7u:
         return a->reg.axrom.bank == b->reg.axrom.bank;
+    case 69u:
+        /* Only what soft reset keeps: the IRQ counter and the PSG phases advance
+           during the reset cycles. */
+        return a->reg.fc_gmk.command == b->reg.fc_gmk.command &&
+               a->reg.fc_gmk.prg_low == b->reg.fc_gmk.prg_low &&
+               memcmp(a->reg.fc_gmk.prg, b->reg.fc_gmk.prg, sizeof a->reg.fc_gmk.prg) == 0 &&
+               memcmp(a->reg.fc_gmk.chr, b->reg.fc_gmk.chr, sizeof a->reg.fc_gmk.chr) == 0 &&
+               a->reg.fc_gmk.mirror == b->reg.fc_gmk.mirror &&
+               a->reg.fc_gmk.irq_control == b->reg.fc_gmk.irq_control &&
+               a->reg.fc_gmk.psg.select == b->reg.fc_gmk.psg.select &&
+               memcmp(a->reg.fc_gmk.psg.regs, b->reg.fc_gmk.psg.regs,
+                      sizeof a->reg.fc_gmk.psg.regs) == 0;
     default:
         return 1;
     }
@@ -196,6 +208,10 @@ static void alter_mapper(struct nesturbator *nes)
         break;
     case 7u:
         nes->mapper.reg.axrom.bank = 0x11u; /* Bank 1, single-screen page 1. */
+        break;
+    case 69u:
+        nes->mapper.reg.fc_gmk.prg[0] = 3u;
+        nes->mapper.reg.fc_gmk.chr[0] = 2u;
         break;
     default:
         return;
@@ -343,8 +359,7 @@ static void test_lifecycle_profile(uint8_t profile_code)
                  NESTURBATOR_OK);
     CHECK(reported_span == NULL);
     CHECK_EQ_U64(reported_span_size, 0u);
-    CHECK_EQ_U64(nesturbator_load_cartridge(fixture.inst, fixture.image, fixture.image_size),
-                 NESTURBATOR_OK);
+    CHECK_EQ_U64(nt_exec_load(fixture.inst, fixture.image, fixture.image_size), NESTURBATOR_OK);
     CHECK_EQ_U64(nesturbator_save_generation(fixture.inst), generation_before_unload);
     reported_span = NULL;
     reported_span_size = 0u;
@@ -661,7 +676,8 @@ int main(void)
 {
     uint8_t seed[NT_EXEC_RECIPE_SIZE];
     const uint8_t profiles[] = {NT_EXEC_PROFILE_NROM,  NT_EXEC_PROFILE_MMC1, NT_EXEC_PROFILE_UXROM,
-                                NT_EXEC_PROFILE_CNROM, NT_EXEC_PROFILE_MMC3, NT_EXEC_PROFILE_AXROM};
+                                NT_EXEC_PROFILE_CNROM, NT_EXEC_PROFILE_MMC3, NT_EXEC_PROFILE_AXROM,
+                                NT_EXEC_PROFILE_FC_GMK};
     CHECK_EQ_U64(nt_exec_self_test(), 0u);
     test_verdict_controls();
     test_guest_loop_progress();
@@ -679,6 +695,6 @@ int main(void)
         CHECK(observed.metrics.operations > 0u);
         test_lifecycle_profile(profiles[i]);
     }
-    puts("fuzz.execution.controls: real verdict controls and six-family lifecycle passed");
+    puts("fuzz.execution.controls: real verdict controls and seven-family lifecycle passed");
     CHECK_DONE();
 }

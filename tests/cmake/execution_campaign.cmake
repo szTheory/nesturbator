@@ -171,6 +171,10 @@ function(observe_failure target binary input control out_class out_operation out
   if(NOT "${control}" STREQUAL "")
     list(APPEND environment "NESTURBATOR_FUZZ_CONTROL=${control}")
   endif()
+  target_asan_options("${target}" asan_options)
+  if(NOT asan_options STREQUAL "")
+    list(APPEND environment "ASAN_OPTIONS=${asan_options}")
+  endif()
   execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${environment} "${binary}"
       "-timeout=${input_timeout}" "-max_len=${max_len}" "-rss_limit_mb=${rss_limit}" "${input}"
     RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT "${outer_timeout}")
@@ -301,6 +305,20 @@ function(classify_stop actual_runs run_limit elapsed_seconds time_limit out_reas
   set(${out_reason} "${reason}" PARENT_SCOPE)
 endfunction()
 
+# The FC-GMK recipe frees about 400 KiB of image per load, which the default ASan
+# quarantine keeps resident past the RSS limit. Every run of the execution target
+# needs this; a later option wins. Other targets get an empty string.
+function(target_asan_options target out_options)
+  set(options "")
+  if(target STREQUAL "execution")
+    set(options "quarantine_size_mb=32")
+    if(DEFINED ENV{ASAN_OPTIONS} AND NOT "$ENV{ASAN_OPTIONS}" STREQUAL "")
+      set(options "$ENV{ASAN_OPTIONS}:${options}")
+    endif()
+  endif()
+  set(${out_options} "${options}" PARENT_SCOPE)
+endfunction()
+
 function(minimize_failure target binary replay original reduced expected_acceptance expected_class
          expected_operation control log_dir out_error)
   require_positive_integer("campaign.${target}.runs" run_cap)
@@ -314,6 +332,10 @@ function(minimize_failure target binary replay original reduced expected_accepta
   set(environment "NESTURBATOR_FUZZ_TRACE_OPERATION=1")
   if(NOT "${control}" STREQUAL "")
     list(APPEND environment "NESTURBATOR_FUZZ_CONTROL=${control}")
+  endif()
+  target_asan_options("${target}" asan_options)
+  if(NOT asan_options STREQUAL "")
+    list(APPEND environment "ASAN_OPTIONS=${asan_options}")
   endif()
   execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${environment} "${binary}"
       "-minimize_crash=1" "-runs=${run_cap}" "-max_total_time=${total_time}"
@@ -385,6 +407,26 @@ if(MODE STREQUAL "self-test")
   endif()
   file(WRITE "${input}" "descriptor-only fixture")
   file(SHA256 "${input}" input_sha)
+  # Minimizing and replaying an execution finding need the campaign's ASan options. A
+  # script stands in for the fuzzer and records what it was given.
+  if(CMAKE_HOST_UNIX)
+    set(recorder "${fixtures}/record-asan-options")
+    file(WRITE "${recorder}" "#!/bin/sh\nprintf '%s' \"$ASAN_OPTIONS\" >\"$0.seen\"\nexit 1\n")
+    file(CHMOD "${recorder}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+    foreach(path IN ITEMS observe minimize)
+      file(REMOVE "${recorder}.seen")
+      if(path STREQUAL "observe")
+        observe_failure("execution" "${recorder}" "${input}" "" seen_class seen_operation seen_output)
+      else()
+        minimize_failure("execution" "${recorder}" "${recorder}" "${input}" "${fixtures}/unreduced"
+          "accepted" "none" "none" "" "${fixtures}/record-asan" seen_error)
+      endif()
+      file(READ "${recorder}.seen" seen_options)
+      if(NOT seen_options MATCHES "quarantine_size_mb=32$")
+        message(FATAL_ERROR "${path} ran the execution target without its ASan options: '${seen_options}'")
+      endif()
+    endforeach()
+  endif()
   file(REMOVE_RECURSE "${output_root}/artifacts/rom-loader" "${output_root}/reproducers/rom-loader"
     "${output_root}/artifacts/state-loader" "${output_root}/reproducers/state-loader")
 
@@ -716,8 +758,8 @@ foreach(index RANGE 0 2)
   if(target_count EQUAL 0)
     message(FATAL_ERROR "required ${target} source corpus is empty")
   endif()
-  if(target STREQUAL "execution" AND NOT target_count EQUAL 8)
-    message(FATAL_ERROR "execution corpus must contain all eight qualified descriptors; found ${target_count}")
+  if(target STREQUAL "execution" AND NOT target_count EQUAL 9)
+    message(FATAL_ERROR "execution corpus must contain all nine qualified descriptors; found ${target_count}")
   endif()
   string(APPEND source_manifest "${target_manifest}")
   math(EXPR source_corpus_count "${source_corpus_count} + ${target_count}")
@@ -786,7 +828,7 @@ execute_process(COMMAND "${execution_replay}" --check-seeds ${execution_seeds}
 if(NOT seed_check_result EQUAL 0)
   file(WRITE "${output_root}/logs/execution-seed-check.stdout" "${seed_check_out}")
   file(WRITE "${output_root}/logs/execution-seed-check.stderr" "${seed_check_err}")
-  message(FATAL_ERROR "Linux build did not qualify all eight execution descriptors")
+  message(FATAL_ERROR "Linux build did not qualify all nine execution descriptors")
 endif()
 file(WRITE "${output_root}/execution-seeds.tsv"
   "path\tsha256\taccepted\tmapper\tsubmapper\tframes\tframe_ok\tframe_jam\tapi_operations\tlast_operation\tpeak_allocation_bytes\tmax_state_bytes\tguest_ticks\tstop_status\n")
@@ -865,8 +907,14 @@ foreach(target IN ITEMS rom-loader state-loader execution)
   file(RELATIVE_PATH artifact_relative "${source_root}" "${artifact_dir}")
   list(APPEND fuzzer_command "-artifact_prefix=${artifact_relative}/" "${working_relative}")
   string(JOIN " " fuzzer_command_text ${fuzzer_command})
+  set(run_environment "LC_ALL=C")
+  target_asan_options("${target}" asan_options)
+  if(NOT asan_options STREQUAL "")
+    list(APPEND run_environment "ASAN_OPTIONS=${asan_options}")
+    file(APPEND "${run_record}" "asan_options\t${asan_options}\n")
+  endif()
   file(APPEND "${run_record}" "command\t${time_program} -f 'outer_elapsed_seconds=%e peak_rss_kb=%M' ${binary_relative} ${fuzzer_command_text}\n")
-  execute_process(COMMAND "${CMAKE_COMMAND}" -E env "LC_ALL=C" "${time_program}"
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${run_environment} "${time_program}"
       -f "outer_elapsed_seconds=%e peak_rss_kb=%M" "${binary}" ${fuzzer_command}
     WORKING_DIRECTORY "${source_root}"
     RESULT_VARIABLE run_result OUTPUT_VARIABLE run_out ERROR_VARIABLE run_err

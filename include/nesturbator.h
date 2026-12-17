@@ -851,8 +851,10 @@ uint64_t nesturbator_save_generation(const nesturbator *inst);
  *     one dot (8 NTSC ticks or 10 PAL ticks) ahead of the header's ticks or a whole frame or more
  *     behind them, a PAL frame number ahead of the elapsed ticks, and a
  *     header ticks above 2^62 (a count near 2^64 would wrap the frame loop), so a hostile state
- *     cannot make the next frame run for longer than about one frame of emulated work. The one
- *     accepted NTSC lead is the deferred second $2006 write at a tile boundary, which leaves the
+ *     cannot make the next frame run for longer than about one frame of emulated work. A pending
+ *     FC-GMK IRQ with IRQ control other than 0x81 (counter enable and output) is refused here too,
+ *     because the board cannot raise it. The one accepted NTSC lead is the deferred second $2006
+ *     write at a tile boundary, which leaves the
  * PPU one address dot past the CPU. A flipped byte therefore reports the first check it breaks: the
  * magic or version gives FORMAT, an identity field gives CARTRIDGE, the total size gives SIZE, and
  * any other byte, including the recorded behaviour revision, gives CHECKSUM. The behaviour revision

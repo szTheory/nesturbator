@@ -260,3 +260,36 @@ The acceptance campaign ran on [workflow run 40130406953](https://github.com/szT
 | Execution (8 source seeds) | 2,000 / 15 / 256 | 2,000 | run-count cap | 10.63 s | 128,286,720 B | 1,383 / 1,987 | 28 files, 454 B | completed / 0 |
 
 The finite run observed no crash, timeout or OOM reproducer. This means none was observed in these runs under these limits; it does not establish that the targets are universally reliable. The final run's explicit stop cause is derived from actual runs against the run cap and GNU-time elapsed against `max_total_time`, then recorded in each run TSV. The campaign control step retained exact synthetic crash and per-input-timeout inputs, rejected a deliberately broken collector, recorded that the resource-limit fixture had no exact input, and classified outer cancellation as incomplete. The minimization controls verified original preservation and rejection of failure-class, accepted-load and intended-operation mismatches on the accepted NROM descriptor; no real campaign finding existed to reduce, so no actual finding reduction is claimed. The raw pilot and campaign artifacts are hosted with the workflow runs; the tables and identities above are the compact durable record.
+
+## Phase 53: FC-GMK ninth recipe (local, 2026-12-16)
+
+The corpus now has nine recipes. The new one, `fc-gmk-deep`, generates a 393,232-byte image (256 KiB
+PRG, 128 KiB CHR). The sections above were measured on eight recipes or fewer. No run count, time,
+`max_len` or RSS limit changed.
+
+Replay with Apple Clang 21 on arm64 macOS. The first row is one pass through the instrumented
+measurement driver (`tests/cmake/execution_measure.cmake`, `-O1`, ASan, UBSan and coverage). It
+accepted 9 of 9 recipes, ran 36 frame calls (33 OK, 3 JAM) and 470 public API operations, with a
+1,478,648-byte tracked allocation peak (all from FC-GMK, under the 2 MiB cap).
+
+The other rows are `fuzz.execution --measure <passes>` over the nine recipes, built with the `asan`
+preset.
+
+| Build | Passes | `quarantine_size_mb` | Peak RSS |
+| --- | ---: | --- | ---: |
+| measurement driver | 1 | default | 25,935,872 B |
+| `asan` preset | 1 | default | 25,329,664 B |
+| `asan` preset | 50 | default | 358,432,768 B |
+| `asan` preset | 50 | 64 | 104,955,904 B |
+| `asan` preset | 50 | 32 | 63,471,616 B |
+| `asan` preset | 50 | 16 | 41,254,912 B |
+
+With the default ASan quarantine, repeated FC-GMK loads keep freed images resident and pass the
+execution campaign's 256 MiB RSS limit. The campaign therefore runs the execution target with
+`ASAN_OPTIONS=quarantine_size_mb=32` and keeps `rss_limit_mb` as it was. A smaller quarantine
+shortens how long a freed block is watched for use after free; the `asan` preset tests keep the
+default.
+
+Linux libFuzzer memory use with this recipe is unverified until the first nightly run. Read
+`peak_rss_bytes` in that run's execution campaign record, and in its state-loader record, which also
+loads the FC-GMK cart.

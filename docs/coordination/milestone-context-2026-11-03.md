@@ -331,3 +331,12 @@ policy. LibFuturo's current work adds pinned Atari 2600 and ColecoVision
 providers, and its experimental NES package and generated-NROM evidence
 remain pinned to v0.1.20. Any decision to adopt the new NES package and
 qualify its installed player or saved progress remains with LibFuturo.
+
+## v23 milestone opening
+
+Nesturbator v23 is a follow-up to the FC-GMK board: fuzzing, clearer runner
+messages, review notes and a faster pre-push check. It changes no public API
+or frame and audio output. LibFuturo's current work adds Atari 2600 and
+ColecoVision providers and still pins v0.1.20 for NES. No Nesturbator
+provider requirement surfaced. The pin and player qualification remain
+LibFuturo's.

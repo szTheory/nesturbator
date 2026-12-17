@@ -3,10 +3,14 @@
 # the public hygiene and formatting scans on the outgoing refs.
 set -eu
 root=$(git rev-parse --show-toplevel)
-"$root/scripts/planning-sync.sh" --commit
+# git lists the refs being pushed on stdin. Read them before anything else can,
+# and give the planning steps no stdin.
+refs=$(cat)
+ref_lines() { [ -z "$refs" ] || printf '%s\n' "$refs"; }
+"$root/scripts/planning-sync.sh" --commit </dev/null
 if [ -e "$root/.planning/.git" ]; then
   env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX \
-    git -C "$root/.planning" push origin HEAD:main
+    git -C "$root/.planning" push origin HEAD:main </dev/null
 fi
-"$root/scripts/hygiene.sh" --history --branches --not --remotes
-exec python3 "$root/scripts/check_push_format.py"
+ref_lines | "$root/scripts/hygiene.sh" --push
+ref_lines | python3 "$root/scripts/check_push_format.py"

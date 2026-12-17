@@ -46,9 +46,16 @@ tool.chmod(0o755)
 env = dict(os.environ, CLANG_FORMAT=str(tool))
 
 
-def check(success, expected):
+def head_refs():
+    """The line git gives the pre-push hook when HEAD is pushed."""
+    head = git("rev-parse", "HEAD").decode("ascii").strip()
+    return f"refs/heads/main {head} refs/heads/main {'0' * len(head)}\n"
+
+
+def check(success, expected, refs=None):
     result = subprocess.run(
         [sys.executable, str(helper)], cwd=work, env=env,
+        input=head_refs() if refs is None else refs,
         capture_output=True, text=True, check=False
     )
     assert (result.returncode == 0) == success, result.stdout + result.stderr
@@ -70,6 +77,8 @@ git("update-ref", "refs/remotes/origin/main", "HEAD")
 commit("bad source")
 (work / paths[0]).write_text("int good;\n")
 check(False, "unformatted committed source")
+# With no ref lines nothing is being pushed, whatever local branches hold.
+check(True, "no outgoing C/C++ changes", refs="")
 # Fixing the tip does not hide an unformatted outgoing intermediate commit.
 commit("correct source")
 check(False, "unformatted committed source")
