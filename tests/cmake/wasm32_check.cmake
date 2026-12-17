@@ -101,7 +101,9 @@ expect_same_file(${WORK}/native/s400 ${WORK}/wasm/s400)
 expect_same_save(${WORK}/native/save ${WORK}/wasm/save)
 
 # Both builds load the native state and run one more frame, each into an empty save directory.
-set(args ${args} --frames 401 --hash-frame 401 --hash-state 401 --load-state ${WORK}/native/s400)
+# The audio hash covers only the frames this run played, so a load that did nothing would differ.
+set(args ${args} --frames 401 --hash-audio --hash-frame 401 --hash-state 401
+  --load-state ${WORK}/native/s400)
 run(native_out "${NATIVE}" ${args} --save-dir ${WORK}/native/cross)
 in_container(wasm_out node ${JS} ${args} --save-dir ${WORK}/wasm/cross)
 expect_same("cross-loaded output" "${native_out}" "${wasm_out}")
