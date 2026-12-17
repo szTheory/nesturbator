@@ -60,6 +60,7 @@ struct nt_exec_recipe {
     uint8_t before_buttons;
     uint8_t after_buttons;
     uint32_t seed;
+    uint8_t mute_psg; /* FC-GMK only: the silent twin used by the audibility check. */
 };
 
 struct nt_exec_metrics {
@@ -90,6 +91,7 @@ struct nt_exec_branch {
     uint16_t nametable_marker;
     uint8_t controller_a;
     uint32_t visible_pixels;
+    uint64_t audio_hash;
 };
 
 struct nt_exec_observation {
@@ -213,6 +215,7 @@ static int nt_exec_decode(const uint8_t *data, size_t size, struct nt_exec_recip
     recipe->before_buttons = data[10];
     recipe->after_buttons = data[11];
     recipe->seed = nt_exec_u32le(data + 12u);
+    recipe->mute_psg = 0u;
     if (recipe->before_frames == 0u || recipe->after_frames == 0u ||
         recipe->before_frames > NT_EXEC_MAX_FRAMES_PER_PHASE ||
         recipe->after_frames > NT_EXEC_MAX_FRAMES_PER_PHASE)
@@ -387,7 +390,7 @@ static void nt_exec_emit_gmk_irq_arm(uint8_t *code, size_t *n)
 /* Sunsoft 5B registers, selected at $C000 and written at $E000 (NESdev Wiki
    "Sunsoft 5B audio"): tones on A and B, noise on C, envelope volume on B. The
    APU frame IRQ is disabled first so every IRQ comes from the board. */
-static void nt_exec_emit_gmk_setup(uint8_t *code, size_t *n)
+static void nt_exec_emit_gmk_setup(uint8_t *code, size_t *n, uint8_t mute_psg)
 {
     static const uint8_t psg[][2] = {{0u, 0x40u},  {1u, 0u},     {2u, 0x90u}, {3u, 0u},
                                      {6u, 5u},     {7u, 0x1cu},  {8u, 0x0cu}, {9u, 0x10u},
@@ -397,7 +400,9 @@ static void nt_exec_emit_gmk_setup(uint8_t *code, size_t *n)
     for (size_t i = 0u; i < sizeof psg / sizeof psg[0]; ++i) {
         nt_exec_emit_imm(code, n, psg[i][0]);
         nt_exec_emit_sta(code, n, 0xc000u);
-        nt_exec_emit_imm(code, n, psg[i][1]);
+        /* Registers 8 to 10 are the channel volumes. Writing zero keeps the timing. */
+        nt_exec_emit_imm(code, n,
+                         mute_psg != 0u && psg[i][0] >= 8u && psg[i][0] <= 10u ? 0u : psg[i][1]);
         nt_exec_emit_sta(code, n, 0xe000u);
     }
     nt_exec_emit_gmk_irq_arm(code, n);
@@ -553,7 +558,7 @@ static size_t nt_exec_make_program(uint8_t code[NT_EXEC_PROGRAM_BYTES],
     nt_exec_emit_sta(code, &n, 0x4002u);
     nt_exec_emit_sta(code, &n, 0x4003u);
     if (profile->mapper == 69u)
-        nt_exec_emit_gmk_setup(code, &n);
+        nt_exec_emit_gmk_setup(code, &n, recipe->mute_psg);
     loop = n;
     nt_exec_emit(code, &n, 0xe6u);
     nt_exec_emit(code, &n, 0x06u);
@@ -805,6 +810,8 @@ static nesturbator_status nt_exec_frame(nesturbator *inst, uint8_t buttons, uint
         uint16_t sample = (uint16_t)audio[i];
         branch->output_hash = nt_exec_hash_byte(branch->output_hash, (uint8_t)sample);
         branch->output_hash = nt_exec_hash_byte(branch->output_hash, (uint8_t)(sample >> 8));
+        branch->audio_hash = nt_exec_hash_byte(branch->audio_hash, (uint8_t)sample);
+        branch->audio_hash = nt_exec_hash_byte(branch->audio_hash, (uint8_t)(sample >> 8));
     }
     branch->guest_ticks += frame.ticks - *previous_ticks;
     metrics->guest_ticks += frame.ticks - *previous_ticks;
@@ -857,6 +864,7 @@ static int nt_exec_run_phase(nesturbator *inst, uint8_t buttons, uint16_t count,
                              struct nt_exec_branch *branch, struct nt_exec_metrics *metrics)
 {
     branch->output_hash = 14695981039346656037ull;
+    branch->audio_hash = 14695981039346656037ull;
     for (uint16_t i = 0u; i < count; ++i) {
         if (nt_exec_frame(inst, buttons, video, audio, previous_ticks, branch, metrics) ==
             NESTURBATOR_STOP_JAM)
@@ -926,6 +934,38 @@ static uint8_t nt_exec_observed_effects(const struct nt_exec_profile *profile,
     if (profile->mapper == 7u && branch->nametable_marker == 0x5a00u)
         effects |= NT_EXEC_EFFECT_NAMETABLE;
     return effects;
+}
+
+/* The APU pulse plays too, so non-silence says nothing about the board's channels. Run
+ * the same frames with the three PSG volumes written as zero: both phases must sound
+ * different. Local metrics leave the recipe's operation and frame caps unchanged. */
+static void nt_exec_check_audible(const struct nt_exec_recipe *recipe, const uint8_t *data,
+                                  const struct nt_exec_profile *profile,
+                                  struct nt_exec_budget *budget, uint16_t *video, int16_t *audio,
+                                  uint64_t before_hash, uint64_t after_hash)
+{
+    struct nt_exec_recipe muted = *recipe;
+    struct nt_exec_metrics metrics = {0};
+    struct nt_exec_branch before = {0};
+    struct nt_exec_branch after = {0};
+    uint64_t ticks = 0u;
+    size_t image_size = 0u;
+    uint8_t *image;
+    nesturbator *inst;
+    muted.mute_psg = 1u;
+    image = nt_exec_generate(&muted, data, NT_EXEC_RECIPE_SIZE, profile, &image_size, budget);
+    if (image == NULL)
+        nt_exec_fail("muted twin image could not be generated");
+    inst = nt_exec_instance(budget, image, image_size, &metrics);
+    if (!nt_exec_run_phase(inst, muted.before_buttons, muted.before_frames, video, audio, &ticks,
+                           &before, &metrics) ||
+        !nt_exec_run_phase(inst, muted.after_buttons, muted.after_frames, video, audio, &ticks,
+                           &after, &metrics))
+        nt_exec_fail("muted twin unexpectedly JAMmed");
+    nesturbator_destroy(inst);
+    nt_exec_free(budget, image, image_size);
+    if (before.audio_hash == before_hash || after.audio_hash == after_hash)
+        nt_exec_fail("FC-GMK expansion audio did not change the output");
 }
 
 static int nt_exec_process(const uint8_t *data, size_t size, struct nt_exec_observation *out)
@@ -1099,10 +1139,13 @@ static int nt_exec_process(const uint8_t *data, size_t size, struct nt_exec_obse
     nesturbator_destroy(interloper);
     nt_exec_free(&budget, state_a, state_size);
     nt_exec_free(&budget, state_b, state_size);
-    nt_exec_free(&budget, video, NT_EXEC_VIDEO_BYTES);
-    nt_exec_free(&budget, audio, NT_EXEC_AUDIO_BYTES);
     nt_exec_free(&budget, image, image_size);
     nt_exec_free(&budget, interloper_image, interloper_image_size);
+    if (profile.mapper == 69u && size == NT_EXEC_RECIPE_SIZE)
+        nt_exec_check_audible(&recipe, data, &profile, &budget, video, audio, before.audio_hash,
+                              observed.continuation_a.audio_hash);
+    nt_exec_free(&budget, video, NT_EXEC_VIDEO_BYTES);
+    nt_exec_free(&budget, audio, NT_EXEC_AUDIO_BYTES);
     if (budget.current != 0u)
         nt_exec_fail("per-input allocations were not fully released");
     observed.metrics.allocation_peak = (uint32_t)budget.peak;
