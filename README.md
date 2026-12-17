@@ -1845,42 +1845,6 @@ nesturbator-run --version
   the cartridge sees no reset line.
 Supported NTSC MMC2: mapper 9, iNES 1 or NES 2.0 submapper 0; exactly 128 KiB PRG and CHR ROM; no trainer, RAM or four-screen.
 
-### Sunsoft 5B (FC-GMK)
-
-Supported NTSC FC-GMK requires explicit selection, mapper 69, clean iNES 1
-or NES 2 submapper 0, exactly 256 KiB PRG ROM and 128 KiB CHR ROM,
-and no trainer, battery, cartridge RAM or four-screen storage.
-
-Use `nesturbator_load_cartridge_board` with `NESTURBATOR_BOARD_FC_GMK` in C,
-`--board fc-gmk` in the runner, or set the **Cartridge board** core option to
-**FC-GMK** in RetroArch before loading content. The default loaders refuse
-mapper 69. For dual-region NES 2.0 images, also select NTSC explicitly. A failed
-load preserves the current cartridge.
-
-FC-GMK has three switchable 8 KiB PRG windows and a fixed final bank at
-`$E000-$FFFF`. The `$6000-$7FFF` window supplies read-only PRG when ROM is
-selected and open bus when absent RAM is selected. Eight 1 KiB CHR ROM banks
-and four CIRAM arrangements are switchable. Native snapshots bind the board
-and preserve mapper and PSG continuation.
-
-The FC-GMK IRQ counter counts completed CPU clocks, including DMA, JAM and
-reset. Writing command `$0D` acknowledges the mapper IRQ without clearing an
-APU IRQ. The counter advances before the write at a shared close edge, so a
-coincident acknowledge clears the wrap assertion before CPU sampling. Ordinary
-acknowledgement is based on [FME-7 cartridge measurements](https://sourceforge.net/p/fceultra/bugs/690/).
-The coincident-edge ordering and deterministic power-on defaults are emulator
-model choices. Soft reset keeps the mapper registers and clocks the counter
-through the seven reset cycles.
-
-The three 5B audio channels combine tone, shared noise and a shared envelope.
-The mapper commits the combined native and expansion level once per CPU clock
-after any register write at that boundary. The integer mix uses the measured
-relative level of a moderate 5B voice and applies a one-third gain to the
-combined FC-GMK signal before filtering. This leaves filter headroom and
-approximates the board's analog output. Its high-level compression and
-coupling are unmeasured by this model. The PSG starts silent, with tone outputs
-low and a nonzero noise seed, and keeps its phase across soft reset.
-
 - Mapper 9 (MMC2) uses one switchable 8 KiB PRG bank and three fixed final banks, four 4 KiB CHR selectors, and switchable horizontal/vertical mirroring. PPU reads in the selected FD/FE trigger rows return the old-bank byte before updating that half's latch. The initial FE latch and header-derived mirroring are deterministic project policy. The adopted full-row latch behavior is supported by a secondary reference; it is not silicon validation or a broad mapper/title claim.
 
 Supported NTSC MMC3: mapper 4, submappers 0/4; MMC6=no; four-screen=no.
@@ -2069,6 +2033,46 @@ exits 0. A bad command line prints the same text to standard error and exits 2.
 | 5 | state rejected | `--load-state` refused the file. |
 
 3 and 77 are reserved; the runner never returns them.
+
+### Sunsoft 5B (FC-GMK)
+
+Supported NTSC FC-GMK requires explicit selection, mapper 69, clean iNES 1
+or NES 2 submapper 0, exactly 256 KiB PRG ROM and 128 KiB CHR ROM,
+and no trainer, battery, cartridge RAM or four-screen storage.
+
+Use `nesturbator_load_cartridge_board` with `NESTURBATOR_BOARD_FC_GMK` in C,
+`--board fc-gmk` in the runner, or set the **Cartridge board** core option to
+**FC-GMK** in RetroArch before loading content. The default loaders refuse
+mapper 69. For dual-region NES 2.0 images, also select NTSC explicitly. A failed
+load preserves the current cartridge.
+
+The **Cartridge board** option applies to every game loaded while it is set,
+and frontends often remember it per core. Set it back to **Default** before
+loading other games: with **FC-GMK** selected, any other cartridge is refused.
+
+FC-GMK has three switchable 8 KiB PRG windows and a fixed final bank at
+`$E000-$FFFF`. The `$6000-$7FFF` window supplies read-only PRG when ROM is
+selected and open bus when absent RAM is selected. Eight 1 KiB CHR ROM banks
+and four CIRAM arrangements are switchable. Native snapshots bind the board
+and preserve mapper and PSG continuation.
+
+The FC-GMK IRQ counter counts completed CPU clocks, including DMA, JAM and
+reset. Writing command `$0D` acknowledges the mapper IRQ without clearing an
+APU IRQ. The counter advances before the write at a shared close edge, so a
+coincident acknowledge clears the wrap assertion before CPU sampling. Ordinary
+acknowledgement is based on [FME-7 cartridge measurements](https://sourceforge.net/p/fceultra/bugs/690/).
+The coincident-edge ordering and deterministic power-on defaults are emulator
+model choices. Soft reset keeps the mapper registers and clocks the counter
+through the seven reset cycles.
+
+The three 5B audio channels combine tone, shared noise and a shared envelope.
+The mapper commits the combined native and expansion level once per CPU clock
+after any register write at that boundary. The integer mix uses the measured
+relative level of a moderate 5B voice and applies a one-third gain to the
+combined FC-GMK signal before filtering. This leaves filter headroom and
+approximates the board's analog output. Its high-level compression and
+coupling are unmeasured by this model. The PSG starts silent, with tone outputs
+low and a nonzero noise seed, and keeps its phase across soft reset.
 
 ## The libretro core
 
@@ -2643,10 +2647,10 @@ The current source binding preserves the historical AccuracyCoin identity
 d4802809ff41 as explicitly dirty and checks its pinned historical input map
 separately from current checker bytes. The reconstructed map does not
 independently authenticate that dirty tree, and neither identity proves
-hardware behavior. The ordinary-loader route remains NTSC, with ABI 1, behavior revision 25 and
-state format 12. Local acceptance, the actual
-AccuracyCoin campaign and package publication remain pending; no release is
-claimed by this maintenance change.
+hardware behavior. When this maintenance change landed, the ordinary-loader route was
+NTSC with ABI 1, behavior revision 25 and state format 12, and the change itself
+claimed no local acceptance, AccuracyCoin campaign or package publication. Later
+releases record their own values in their provider receipts.
 
 ## Package control maintenance
 
