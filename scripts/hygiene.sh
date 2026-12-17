@@ -195,6 +195,11 @@ scan_commit() {
   numstat=$(git diff-tree -r --root --no-commit-id --numstat "$c") ||
     found 'cannot scan' "changes of $c"
   names=$(git ls-tree -r --name-only "$c") || found 'cannot scan' "files of $c"
+  # git still C-quotes a name holding a quote, backslash or control character.
+  # The quoted string names no file, so the checks below would pass over it.
+  case $numstat$names in
+    *'"'*) found 'cannot scan' "quoted file name in commit $c" ;;
+  esac
   # One name per line, so a name holding a space stays whole.
   old_ifs=$IFS
   IFS='

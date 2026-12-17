@@ -726,7 +726,8 @@ commit's message, and the message and tagger of each annotated tag being
 pushed (through tags of tags, and even when the tagged commit is already on
 origin). In messages the noreply address of the AI co-author trailer is
 allowed as well. The hook fails when it cannot scan, for example on an unknown
-or unreadable object. `scripts/hygiene.sh --history` runs the same commit scan
+or unreadable object, and on a commit holding a file name git prints quoted (a
+quote, backslash or control character). `scripts/hygiene.sh --history` runs the same commit scan
 over any revisions, all of them by default. `hygiene.push_scan.selftest` makes
 real pushes to a scratch repository and requires planted paths, addresses and
 identities to be rejected. `hygiene.scan_selftest` builds a scratch

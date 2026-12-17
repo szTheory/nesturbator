@@ -118,6 +118,21 @@ rejected 'binary file with a space in its name' refs/heads/planted-binary \
   'binary file not in manifest: two words.bin (in history)'
 git checkout -q main
 
+# git quotes these names even with core.quotePath=false, so the scan cannot
+# look them up and must refuse the commit.
+for name in 'x"y.nes' 'b\c.bin'; do
+  branch quoted
+  printf 'NES\032\000\n' >"$name"
+  git add -- "$name"
+  commit -m 'test: quoted name'
+  c=$(git rev-parse HEAD)
+  push quoted
+  rejected "quoted file name $name" refs/heads/quoted \
+    "cannot scan: quoted file name in commit $c"
+  git checkout -q main
+  git branch -q -D quoted
+done
+
 # The tags point at main, which is on origin: only the tag object is new.
 git tag -a bad-message -m "seen at $home by $mail" main
 t=$(git rev-parse bad-message)
