@@ -4721,6 +4721,21 @@ static bool fc_gmk_step_pair(nesturbator *direct, const uint32_t palette[512], s
     return true;
 }
 
+/* A refused load that depends on the Cartridge board option logs exactly one warning. */
+static void check_board_warning(const struct retro_game_info *game, const char *first,
+                                const char *second, const char *third)
+{
+    int before = log_calls;
+
+    log_message[0] = '\0';
+    CHECK(!p_load_game(game));
+    CHECK_EQ_U64((uint64_t)(log_calls - before), 1u);
+    CHECK_EQ_U64((uint64_t)log_level, (uint64_t)RETRO_LOG_WARN);
+    CHECK(strstr(log_message, first) != NULL);
+    CHECK(strstr(log_message, second) != NULL);
+    CHECK(strstr(log_message, third) != NULL);
+}
+
 static void fc_gmk_option_cycle(const char *module_path, unsigned options_version)
 {
     static uint8_t image[FC_GMK_FIXTURE_IMAGE_SIZE];
@@ -4770,11 +4785,14 @@ static void fc_gmk_option_cycle(const char *module_path, unsigned options_versio
     invalid_image[6] |= 0x04u; /* FC-GMK refuses trainer-bearing headers. */
     game.data = image;
     game.size = sizeof image;
-    CHECK(!p_load_game(&game)); /* Default must not infer the selected board. */
+    /* Default must not infer the selected board; the log says which option to set. */
+    check_board_warning(&game, "Cartridge board", "FC-GMK", "reload");
     CHECK_EQ_U64(p_serialize_size(), 0u);
 
     host_board = "fc-gmk";
+    int quiet = log_calls;
     CHECK(p_load_game(&game));
+    CHECK_EQ_U64((uint64_t)log_calls, (uint64_t)quiet);
     loaded = true;
     CHECK_EQ_U64(board_queries, before_board_queries + 2u);
     CHECK_EQ_U64(p_get_region(), RETRO_REGION_NTSC);
@@ -4818,13 +4836,16 @@ static void fc_gmk_option_cycle(const char *module_path, unsigned options_versio
     /* A refused region and header replacement keep both the active machine and its bytes. */
     CHECK(p_serialize(module_state, state_size));
     host_region = "PAL";
-    CHECK(!p_load_game(&game));
+    check_board_warning(&game, "FC-GMK", "mapper 69", "Region");
     host_region = NULL;
     CHECK(p_serialize(after_state, state_size));
     CHECK(memcmp(module_state, after_state, state_size) == 0);
     invalid_game.data = invalid_image;
     invalid_game.size = sizeof invalid_image;
-    CHECK(!p_load_game(&invalid_game));
+    check_board_warning(&invalid_game, "FC-GMK", "mapper 69", "Region");
+    invalid_image[6] &= 0x0fu; /* Now mapper 0 with the option still set. */
+    invalid_image[7] &= 0x0fu;
+    check_board_warning(&invalid_game, "Cartridge board", "FC-GMK", "Default");
     CHECK(p_serialize(after_state, state_size));
     CHECK(memcmp(module_state, after_state, state_size) == 0);
 
@@ -4849,7 +4870,7 @@ static void fc_gmk_option_cycle(const char *module_path, unsigned options_versio
     CHECK_EQ_U64(nesturbator_reset(direct), NESTURBATOR_OK);
     (void)fc_gmk_step_pair(direct, palette, &audible);
     CHECK(p_serialize(module_state, state_size));
-    CHECK(!p_load_game(&game));
+    check_board_warning(&game, "Cartridge board", "FC-GMK", "reload");
     CHECK(p_serialize(after_state, state_size));
     CHECK(memcmp(module_state, after_state, state_size) == 0);
 
@@ -4871,6 +4892,28 @@ static void fc_gmk_option_cycle(const char *module_path, unsigned options_versio
     nesturbator_unload_cartridge(direct);
     p_run();
     CHECK(video_data_nonnull && video_width == W && video_height == H);
+
+    /* With the default board only a mapper 69 header is worth a warning. Mapper 5 is refused
+       quietly, as is NES 2.0 mapper 325, whose low byte alone reads as 69; NROM loads quietly. */
+    host_board = "default";
+    {
+        static uint8_t nrom[16u + 16384u + 8192u] = {'N', 'E', 'S', 0x1a, 1, 1};
+        struct retro_game_info other = {0};
+
+        other.data = nrom;
+        other.size = sizeof nrom;
+        quiet = log_calls;
+        nrom[6] = 0x50u;
+        CHECK(!p_load_game(&other));
+        nrom[7] = 0x48u;
+        nrom[8] = 0x01u;
+        CHECK(!p_load_game(&other));
+        nrom[6] = 0u;
+        nrom[7] = 0u;
+        nrom[8] = 0u;
+        CHECK(p_load_game(&other));
+        CHECK_EQ_U64((uint64_t)log_calls, (uint64_t)quiet);
+    }
 
 done:
     free(snapshot);

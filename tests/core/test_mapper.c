@@ -1426,6 +1426,44 @@ static void check_fcgmk_irq_dma_and_reset_clocks(void)
     }
 }
 
+/* Through the public API a JAM is clocked for its own cycles and no more: later frame calls
+   return at once, so the IRQ counter and the PSG stay still until reset. */
+static void check_fcgmk_jam_public_frame(void)
+{
+    static uint16_t video[256u * 240u];
+    static int16_t audio[1024u];
+    nesturbator_frame io;
+    uint8_t before[sizeof(((struct nesturbator *)0)->mapper.reg.fc_gmk)];
+    struct nesturbator *nes = make_fcgmk();
+
+    CHECK(nes != NULL);
+    if (nes == NULL)
+        return;
+    nes->cart.prg[0] = 0x02u; /* JAM at $8000, where the reset vector points */
+    nes->cpu.pc = 0x8000u;
+    fcgmk_irq_load_counter(nes, 30000u);
+    fcgmk_irq_write(nes, 0x0du, 0x80u);
+    memset(&io, 0, sizeof io);
+    io.size = (uint32_t)sizeof io;
+    io.video = video;
+    io.video_pitch = 256u;
+    io.audio = audio;
+    io.audio_capacity = 1024u;
+    CHECK_EQ_U64(nesturbator_run_frame(nes, &io), NESTURBATOR_STOP_JAM);
+
+    uint64_t cycle = nes->cpu_cycle;
+    memcpy(before, &nes->mapper.reg.fc_gmk, sizeof before);
+    CHECK_EQ_U64(nesturbator_run_frame(nes, &io), NESTURBATOR_STOP_JAM);
+    CHECK_EQ_U64(nes->cpu_cycle, cycle);
+    CHECK(memcmp(before, &nes->mapper.reg.fc_gmk, sizeof before) == 0);
+
+    uint16_t counter = nes->mapper.reg.fc_gmk.irq_counter;
+    CHECK_EQ_U64(nesturbator_reset(nes), NESTURBATOR_OK);
+    CHECK_EQ_U64(nes->mapper.reg.fc_gmk.irq_counter, (uint16_t)(counter - 7u));
+    CHECK(memcmp(before, &nes->mapper.reg.fc_gmk, sizeof before) != 0);
+    nesturbator_destroy((nesturbator *)nes);
+}
+
 static void check_fcgmk_irq_capture_poll_and_vector(void)
 {
     struct nesturbator *nes = make_fcgmk();
@@ -1509,6 +1547,7 @@ int main(void)
     check_fcgmk_irq_n_plus_one_and_enable_bits();
     check_fcgmk_irq_acknowledgement_order();
     check_fcgmk_irq_dma_and_reset_clocks();
+    check_fcgmk_jam_public_frame();
     check_fcgmk_irq_capture_poll_and_vector();
     CHECK_DONE();
 }

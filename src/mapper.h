@@ -1,18 +1,25 @@
 /* The per-board cartridge interface (MAP-01). A board is a small module that
    fills the ops below and owns its bank registers in nesturbator__mapper. The
-   bus and the PPU never name a board: they look up the page tables and the
-   four-entry nametable map in nesturbator__map, and call a hook only when its
-   bit in map.watch is set. Source: NESdev Wiki "Cartridge connector",
-   "Bus conflict" and "IRQ".
+   bus and the PPU look up the page tables and the four-entry nametable map in
+   nesturbator__map, and call a hook only when its bit in map.watch is set. The
+   PPU never names a board. The bus and the APU name one only for FC-GMK audio.
+   Source: NESdev Wiki "Cartridge connector", "Bus conflict" and "IRQ".
+
+   The ops table has no audio hook. For FC-GMK the APU asks
+   nesturbator__mapper_fc_gmk_audio_level directly, and the bus commits the
+   combined level once per CPU clock: after cpu_clock on a read cycle, and after
+   any board register write on a write cycle.
 
    Hook rules: a hook receives time as an argument and never reads nes->ticks.
    The one exception is ppu_a12, which may read nes->cpu_cycle, the count of
    completed CPU cycles, as its M2 fall clock: inside a hook it is the number of
    M2 falls strictly before the dot (D-05), and it is correct on every region.
    It never advances time, touches the bus or allocates. It updates only
-   nes->mapper and may call nesturbator__irq_update. A member is called only
-   when its watch bit is set, never chosen by a NULL test, so a board leaves
-   the members it does not watch NULL. */
+   nes->mapper and may call nesturbator__irq_update; the exception is that the
+   FC-GMK hooks also clear nes->apu.mixed_level_valid when the expansion level
+   may have changed. A member is called only when its watch bit is set, never
+   chosen by a NULL test, so a board leaves the members it does not watch
+   NULL. */
 #ifndef NESTURBATOR_MAPPER_H
 #define NESTURBATOR_MAPPER_H
 

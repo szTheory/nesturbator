@@ -461,7 +461,8 @@ prints separate SHA-256 hashes for 12-byte transition records
 (`uint64` CPU cycle little-endian, then `int32` level little-endian) and signed
 PCM samples (`int16` little-endian). Both encodings are host-endian independent.
 If a cartridge executes JAM, the frame call returns `NESTURBATOR_STOP_JAM`; the
-CPU stays latched until the cartridge is unloaded or reloaded.
+CPU stays latched until `nesturbator_reset`, until the cartridge is unloaded or
+reloaded, or until a state saved before the JAM is loaded.
 
 The PPU sets vblank at scanline 241 dot 1 and clears it at scanline 261 dot 1.
 A `$2002` read immediately before the vblank start dot suppresses the flag for
@@ -1752,11 +1753,14 @@ cartridge state. It rejects unsupported mapper, console, region, RAM and ROM
 geometries, truncation, trailing bytes, and images larger than 64 MiB; the
 runner prints a diagnostic on stderr and exits 1 for rejected content. It names the
 reason: `nesturbator-run: four-screen cartridges are not supported`,
-`nesturbator-run: MMC6 (mapper 4, submapper 1) is not supported`, or
+`nesturbator-run: MMC6 (mapper 4, submapper 1) is not supported`,
+`nesturbator-run: mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk`, or
 `nesturbator-run: mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 7 and 9`.
 Any other refusal (a supported mapper with a refused size, or a file shorter than the
 16-byte header) gets the generic `malformed or unsupported cartridge` line naming the same seven
-mappers.
+mappers. With `--board fc-gmk` a refused cartridge gets the
+[FC-GMK profile](#sunsoft-5b-fc-gmk) line instead. A load that fails for a reason other than the
+cartridge prints `nesturbator-run: cannot load cartridge (status N)`.
 
 ```sh
 nesturbator-run --frames N [--rom FILE] [--board fc-gmk] [--region auto|ntsc|pal] [--info]
@@ -2091,6 +2095,10 @@ load preserves the current cartridge.
 The **Cartridge board** option applies to every game loaded while it is set,
 and frontends often remember it per core. Set it back to **Default** before
 loading other games: with **FC-GMK** selected, any other cartridge is refused.
+When a refusal involves this option, the core logs one warning to the frontend
+log: with **FC-GMK** selected, for any refused cartridge (a refused mapper 69
+load also names the profile limits and the Region preference), and with
+**Default**, only for a mapper 69 header. A successful load logs nothing.
 
 FC-GMK has three switchable 8 KiB PRG windows and a fixed final bank at
 `$E000-$FFFF`. The `$6000-$7FFF` window supplies read-only PRG when ROM is
@@ -2099,9 +2107,11 @@ and four CIRAM arrangements are switchable. Native snapshots bind the board
 and preserve mapper and PSG continuation.
 
 The FC-GMK IRQ counter counts completed CPU clocks, including DMA, JAM and
-reset. Writing command `$0D` acknowledges the mapper IRQ without clearing an
-APU IRQ. The counter advances before the write at a shared close edge, so a
-coincident acknowledge clears the wrap assertion before CPU sampling. Ordinary
+reset. A JAM opcode is counted for its own cycles only: `nesturbator_run_frame`
+then returns `NESTURBATOR_STOP_JAM` without further clocks, so the IRQ counter
+and the 5B sound generator stay still until reset or until a state saved before the JAM is loaded. Writing command `$0D`
+acknowledges the mapper IRQ without clearing an APU IRQ. The counter advances
+before the write at a shared close edge, so a coincident acknowledge clears the wrap assertion before CPU sampling. Ordinary
 acknowledgement is based on [FME-7 cartridge measurements](https://sourceforge.net/p/fceultra/bugs/690/).
 The coincident-edge ordering and deterministic power-on defaults are emulator
 model choices. Soft reset keeps the mapper registers and clocks the counter
