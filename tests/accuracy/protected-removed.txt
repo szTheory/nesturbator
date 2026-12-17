@@ -1,0 +1,6 @@
+# Rows deliberately removed from protected-pass.txt, or whose result byte
+# changed, compared with main's copy. One record per line, three tab-separated
+# fields: key, old byte, reason.
+# The byte is the one main's list has. The reason must be non-empty.
+# Old records are kept as history. Delete a record when its row passes again
+# with that byte.

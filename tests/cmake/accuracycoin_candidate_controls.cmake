@@ -529,10 +529,16 @@ set(caller_shape_args
   "-DFULL_REPORT=${WORK}/absent-report.tsv"
   "-DCANDIDATE_IDENTITY="
   "-DCANDIDATE_DISPOSITIONS="
-  "-DPROTECTED_LIST=${SOURCE_DIR}/tests/accuracy/protected-pass.txt")
+  "-DPROTECTED_LIST=${SOURCE_DIR}/tests/accuracy/protected-pass.txt"
+  "-DREMOVED_LIST=${SOURCE_DIR}/tests/accuracy/protected-removed.txt")
+
+# The entry compares with main according to the environment, so every control
+# sets or unsets both variables itself.
+set(no_ci_env ${CMAKE_COMMAND} -E env --unset=CI
+  --unset=NESTURBATOR_SCOREBOARD_BASELINE_REVISION)
 
 execute_process(
-  COMMAND ${CMAKE_COMMAND} ${caller_shape_args} "-DFULL_ENABLED=OFF"
+  COMMAND ${no_ci_env} ${CMAKE_COMMAND} ${caller_shape_args} "-DFULL_ENABLED=OFF"
     -P "${SOURCE_DIR}/tests/cmake/accuracycoin_candidate.cmake"
   RESULT_VARIABLE nonfull_result OUTPUT_VARIABLE nonfull_output ERROR_VARIABLE nonfull_error)
 if(NOT nonfull_result STREQUAL "0")
@@ -543,7 +549,7 @@ if(NOT nonfull_output MATCHES "no qualification claimed")
 endif()
 
 execute_process(
-  COMMAND ${CMAKE_COMMAND} ${caller_shape_args} "-DFULL_ENABLED=ON"
+  COMMAND ${no_ci_env} ${CMAKE_COMMAND} ${caller_shape_args} "-DFULL_ENABLED=ON"
     -P "${SOURCE_DIR}/tests/cmake/accuracycoin_candidate.cmake"
   RESULT_VARIABLE full_result OUTPUT_VARIABLE full_output ERROR_VARIABLE full_error)
 if(full_result STREQUAL "0")
@@ -553,5 +559,65 @@ if(NOT full_error MATCHES "did not retain report.tsv")
   message(FATAL_ERROR "full CTest caller shape failed for the wrong reason: ${full_error}${full_output}")
 endif()
 
+# ---------------------------------------------------------------------------
+# Comparison with main through the production entry. ci and revision are set
+# as given, or left unset when empty. want is TRUE when the entry must succeed.
+# ---------------------------------------------------------------------------
+function(main_gate_run label ci revision list_file removed_file want fragment)
+  set(env_command ${no_ci_env})
+  if(NOT ci STREQUAL "")
+    list(APPEND env_command "CI=${ci}")
+  endif()
+  if(NOT revision STREQUAL "")
+    list(APPEND env_command "NESTURBATOR_SCOREBOARD_BASELINE_REVISION=${revision}")
+  endif()
+  set(args ${caller_shape_args})
+  list(FILTER args EXCLUDE REGEX "^-D(PROTECTED_LIST|REMOVED_LIST|FULL_REPORT)=")
+  execute_process(
+    COMMAND ${env_command} ${CMAKE_COMMAND} ${args} "-DFULL_ENABLED=OFF"
+      "-DFULL_REPORT=${WORK}/main-gate/report.tsv"
+      "-DPROTECTED_LIST=${list_file}" "-DREMOVED_LIST=${removed_file}"
+      -P "${SOURCE_DIR}/tests/cmake/accuracycoin_candidate.cmake"
+    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+  set(accepted FALSE)
+  if(result STREQUAL "0")
+    set(accepted TRUE)
+  endif()
+  # CMake re-wraps long error text, and keys hold "$" and repeated spaces.
+  string(REGEX REPLACE "[ \t\r\n]+" " " text "${output} ${error}")
+  string(REGEX REPLACE "[ \t\r\n]+" " " fragment "${fragment}")
+  string(FIND "${text}" "${fragment}" found)
+  if((want AND NOT accepted) OR (NOT want AND accepted) OR found LESS 0)
+    message(FATAL_ERROR
+      "${label}: expected success=${want} with '${fragment}', got exit ${result}: ${text}")
+  endif()
+endfunction()
+
+execute_process(COMMAND git -C "${SOURCE_DIR}" rev-parse HEAD
+  RESULT_VARIABLE head_result OUTPUT_VARIABLE head ERROR_VARIABLE head_error
+  OUTPUT_STRIP_TRAILING_WHITESPACE)
+set(head_list "${WORK}/head-protected-pass.txt")
+execute_process(COMMAND git -C "${SOURCE_DIR}" show "HEAD:tests/accuracy/protected-pass.txt"
+  RESULT_VARIABLE show_result OUTPUT_FILE "${head_list}" ERROR_VARIABLE show_error)
+if(NOT head_result STREQUAL "0" OR NOT show_result STREQUAL "0")
+  message(FATAL_ERROR "cannot read HEAD's protected list: ${head_error}${show_error}")
+endif()
+file(STRINGS "${head_list}" head_lines)
+list(POP_FRONT head_lines head_first)
+set(short_list "${WORK}/short-list.txt")
+candidate_write_lines(head_lines "${short_list}")
+string(REGEX REPLACE "${tab}.*" "" dropped_key "${head_first}")
+string(REGEX REPLACE ".*${tab}" "" dropped_byte "${head_first}")
+string(STRIP "${dropped_byte}" dropped_byte)
+
+set(no_removals "${WORK}/no-removals.txt")
+file(WRITE "${no_removals}" "# nothing removed\n")
+set(recorded_removals "${WORK}/recorded-removals.txt")
+file(WRITE "${recorded_removals}" "${dropped_key}${tab}${dropped_byte}${tab}control removal\n")
+main_gate_run("dropped row" true "${head}" "${short_list}" "${no_removals}" FALSE
+  "main's protected row is missing: '${dropped_key}' ${dropped_byte}")
+main_gate_run("recorded removal" true "${head}" "${short_list}" "${recorded_removals}" TRUE
+  "protected list checked against main")
+
 message(STATUS
-  "AccuracyCoin candidate controls passed: history digests, binding closure, exact-source evidence, targets, protected union, non-target dispositions, protected-pass list and CTest caller shape")
+  "AccuracyCoin candidate controls passed: history digests, binding closure, exact-source evidence, targets, protected union, non-target dispositions, protected-pass list, comparison with main and CTest caller shape")
