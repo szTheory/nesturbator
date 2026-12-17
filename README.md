@@ -668,7 +668,11 @@ and compact.
 The bounded harness allows a 256 KiB serialized state, at most two frames on
 each continuation side, six total frame calls including one different-board
 interleave, 128 public-API operations, and 2 MiB of combined harness/library
-allocations per input. The largest representative image is FC-GMK's 393,232
+allocations per input. The FC-GMK audibility twin is one exception: on an exact
+16-byte FC-GMK recipe it adds an instance that runs that recipe's frames again
+(up to four more frame calls). Its frame calls and API operations are not
+counted in the per-input caps or in the reported metrics; its allocations are.
+The largest representative image is FC-GMK's 393,232
 bytes; the others are at most 98,320 bytes. These per-input caps are enforced independently of libFuzzer's finite
 campaign limits; neither is a hardware accuracy claim. Successful frames compare
 canonical state, defined frame metadata, all native pixels and only written

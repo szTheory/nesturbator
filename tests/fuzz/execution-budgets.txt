@@ -1,6 +1,9 @@
 # Numeric target caps are enforced by replay code even when the campaign runner
 # is not used. The image caps fit the FC-GMK recipe (256 KiB PRG, 128 KiB CHR);
 # the libFuzzer max_len values below are separate and bound only mutated inputs.
+# Exception: on an exact 16-byte FC-GMK recipe the muted audibility twin runs
+# before_frames + after_frames more frame calls. They and its API operations are
+# outside max_frame_calls and max_operations; its allocations are counted.
 execution.max_prg_bytes=262144
 execution.max_chr_bytes=131072
 execution.max_input_bytes=393232
