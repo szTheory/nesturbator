@@ -533,8 +533,8 @@ set(caller_shape_args
   "-DREMOVED_LIST=${SOURCE_DIR}/tests/accuracy/protected-removed.txt")
 
 # The entry compares with main according to the environment, so every control
-# sets or unsets both variables itself.
-set(no_ci_env ${CMAKE_COMMAND} -E env --unset=CI
+# sets or unsets all three variables itself.
+set(no_ci_env ${CMAKE_COMMAND} -E env --unset=CI --unset=GITHUB_EVENT_NAME
   --unset=NESTURBATOR_SCOREBOARD_BASELINE_REVISION)
 
 execute_process(
@@ -637,8 +637,9 @@ if(NOT rejection STREQUAL "protected removal file is missing or not a regular fi
 endif()
 
 # ---------------------------------------------------------------------------
-# Comparison with main through the production entry. ci and revision are set
-# as given, or left unset when empty. want is TRUE when the entry must succeed.
+# Comparison with main through the production entry. ci, revision and the
+# optional trailing GitHub event name are set as given, or left unset when empty
+# or absent. want is TRUE when the entry must succeed.
 # ---------------------------------------------------------------------------
 function(main_gate_run label ci revision list_file removed_file want fragment)
   set(env_command ${no_ci_env})
@@ -647,6 +648,9 @@ function(main_gate_run label ci revision list_file removed_file want fragment)
   endif()
   if(NOT revision STREQUAL "")
     list(APPEND env_command "NESTURBATOR_SCOREBOARD_BASELINE_REVISION=${revision}")
+  endif()
+  if(NOT "${ARGN}" STREQUAL "")
+    list(APPEND env_command "GITHUB_EVENT_NAME=${ARGN}")
   endif()
   set(args ${caller_shape_args})
   list(FILTER args EXCLUDE REGEX "^-D(PROTECTED_LIST|REMOVED_LIST|FULL_REPORT)=")
@@ -695,7 +699,17 @@ main_gate_run("dropped row" true "${head}" "${short_list}" "${no_removals}" FALS
   "main's protected row is missing: '${dropped_key}' ${dropped_byte}")
 main_gate_run("recorded removal" true "${head}" "${short_list}" "${recorded_removals}" TRUE
   "protected list checked against main")
+foreach(event IN ITEMS pull_request workflow_dispatch)
+  main_gate_run("dropped row on ${event}" true "${head}" "${short_list}" "${no_removals}" FALSE
+    "main's protected row is missing: '${dropped_key}' ${dropped_byte}" ${event})
+endforeach()
 set(tracked_list "${SOURCE_DIR}/tests/accuracy/protected-pass.txt")
+foreach(event IN ITEMS push schedule)
+  main_gate_run("dropped row on ${event}" true "${head}" "${short_list}" "${no_removals}" TRUE
+    "comparison with main skipped: a ${event} run" ${event})
+  main_gate_run("CI without a revision on ${event}" true "" "${tracked_list}" "${no_removals}" FALSE
+    "CI needs NESTURBATOR_SCOREBOARD_BASELINE_REVISION" ${event})
+endforeach()
 main_gate_run("CI without a revision" true "" "${tracked_list}" "${no_removals}" FALSE
   "CI needs NESTURBATOR_SCOREBOARD_BASELINE_REVISION")
 foreach(ci IN ITEMS "" false)

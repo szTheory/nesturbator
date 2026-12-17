@@ -263,12 +263,13 @@ test preset runs and, on the Linux x64 lane, requires it to equal the passes of 
 CI also fails if that lane produces no checked result. A change that newly passes
 a row adds its line in the same pull request.
 
-The same test compares the list with main's copy, with or without the full
-campaign. A row or result byte that main's list has may only go when
+On pull requests and manual runs, the same test also compares the list with
+main's copy, with or without the full campaign. Pushes to main and scheduled
+runs skip this comparison, because they test commits already on main. A row or result byte that main's list has may only go when
 [`tests/accuracy/protected-removed.txt`](tests/accuracy/protected-removed.txt)
 records the key, main's old byte and a reason, separated by tabs. Delete a
 record when its row passes again with that byte. CI fails without the main
-revision; a local run without it skips the comparison and says so.
+revision; a local run without it skips the comparison.
 
 The guard has limits. These checks accept a change that edits the checker, the
 workflow or the test registration together with a regression, and only review

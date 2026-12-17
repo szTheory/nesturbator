@@ -1330,7 +1330,10 @@ function(accuracycoin_candidate_entry)
     message(FATAL_ERROR "AccuracyCoin protected-pass list failed: ${protected_list_error}")
   endif()
 
-  # Compared in every lane, full campaign or not.
+  # Compared in every lane, full campaign or not. A push or scheduled run tests a
+  # commit already on main: main would be compared with itself, and an older
+  # commit would fail for rows main has gained since.
+  set(event "$ENV{GITHUB_EVENT_NAME}")
   set(revision "$ENV{NESTURBATOR_SCOREBOARD_BASELINE_REVISION}")
   if(revision STREQUAL "")
     set(ci "$ENV{CI}")
@@ -1340,6 +1343,9 @@ function(accuracycoin_candidate_entry)
     endif()
     message(STATUS
       "AccuracyCoin comparison with main skipped: NESTURBATOR_SCOREBOARD_BASELINE_REVISION is not set")
+  elseif(event STREQUAL "push" OR event STREQUAL "schedule")
+    message(STATUS
+      "AccuracyCoin comparison with main skipped: a ${event} run tests a commit already on main")
   else()
     string(LENGTH "${revision}" revision_length)
     if(NOT revision_length EQUAL 40 OR NOT revision MATCHES "^[0-9a-f]+$")
