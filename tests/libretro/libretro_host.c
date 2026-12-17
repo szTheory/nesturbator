@@ -4951,6 +4951,11 @@ static int refusal_mode(const char *module_path)
     }
     refuse_log_interface = false;
 
+    /* A load with no instance says so, and does not guess that memory ran out. */
+    p_deinit();
+    p_set_environment(env);
+    check_refusal(&game, 1u, "load failed: the core could not be created");
+
     p_deinit();
     module_close();
     CHECK_DONE();

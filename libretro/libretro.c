@@ -705,10 +705,10 @@ bool retro_load_game(const struct retro_game_info *game)
         report_refusal(NT_LOAD_FAILED, "no content data");
         return false;
     }
-    /* A NULL instance means retro_init could not create one. */
+    /* A NULL instance means retro_init was not called or could not create one. */
     replacement = inst != NULL ? create_machine() : NULL;
     if (replacement == NULL) {
-        report_refusal(NT_LOAD_FAILED, failure);
+        report_refusal(NT_LOAD_FAILED, "the core could not be created");
         return false;
     }
     if (game != NULL) {
