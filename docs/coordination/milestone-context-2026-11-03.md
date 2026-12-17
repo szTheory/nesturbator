@@ -359,3 +359,13 @@ owner-run library sweep. It plans no public API change and no frame or audio
 output change. LibFuturo's current milestone plans to move its experimental
 NES release package to v0.1.33 and to hold its source pin at v0.1.12; those
 remain LibFuturo's decisions. No Nesturbator provider gap is known.
+
+## v24 closeout
+
+Nesturbator v24 is complete in v0.1.36. It adds no public API or frame or audio
+output change. The libretro core reports the console picture shape and NES
+button names and gives a reason for a refused game; the runner gains
+`--audio-window`; `scripts/sweep.cmake` measures a game library. LibFuturo has
+moved its experimental NES release package to v0.1.35 and keeps its source
+route on v0.1.12. Any further move remains LibFuturo's. No Nesturbator provider
+gap is known. The next Nesturbator scope is not yet approved.
