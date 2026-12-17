@@ -7,8 +7,8 @@ automation, and a libretro adapter.
 
 <!-- x-release-please-start-version -->
 
-**Released version v0.1.36.**
-[Open the release downloads](https://github.com/szTheory/nesturbator/releases/tag/v0.1.36).
+**Released version v0.1.37.**
+[Open the release downloads](https://github.com/szTheory/nesturbator/releases/tag/v0.1.37).
 
 <!-- x-release-please-end -->
 
@@ -2409,7 +2409,7 @@ first sets the version; the second downloads and extracts:
 
 <!-- x-release-please-start-version -->
 ```sh
-NESTURBATOR_VERSION=0.1.36
+NESTURBATOR_VERSION=0.1.37
 mkdir -p ~/Library/Application\ Support/RetroArch && curl -fsSL "https://github.com/szTheory/nesturbator/releases/download/v$NESTURBATOR_VERSION/nesturbator-$NESTURBATOR_VERSION-libretro-macos-arm64.zip" | tar -xf - -C ~/Library/Application\ Support/RetroArch cores info
 ```
 <!-- x-release-please-end -->

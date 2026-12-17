@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.37](https://github.com/szTheory/nesturbator/compare/v0.1.36...v0.1.37) (2026-12-17)
+
+
+### Bug Fixes
+
+* build the library for wasm32 ([#151](https://github.com/szTheory/nesturbator/issues/151)) ([d1b6487](https://github.com/szTheory/nesturbator/commit/d1b6487bc1f2a0687ef344c3c72a93315f1e4f0c))
+
 ## [0.1.36](https://github.com/szTheory/nesturbator/compare/v0.1.35...v0.1.36) (2026-12-17)
 
 
