@@ -171,6 +171,10 @@ function(observe_failure target binary input control out_class out_operation out
   if(NOT "${control}" STREQUAL "")
     list(APPEND environment "NESTURBATOR_FUZZ_CONTROL=${control}")
   endif()
+  target_asan_options("${target}" asan_options)
+  if(NOT asan_options STREQUAL "")
+    list(APPEND environment "ASAN_OPTIONS=${asan_options}")
+  endif()
   execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${environment} "${binary}"
       "-timeout=${input_timeout}" "-max_len=${max_len}" "-rss_limit_mb=${rss_limit}" "${input}"
     RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT "${outer_timeout}")
@@ -301,6 +305,20 @@ function(classify_stop actual_runs run_limit elapsed_seconds time_limit out_reas
   set(${out_reason} "${reason}" PARENT_SCOPE)
 endfunction()
 
+# The FC-GMK recipe frees about 400 KiB of image per load, which the default ASan
+# quarantine keeps resident past the RSS limit. Every run of the execution target
+# needs this; a later option wins. Other targets get an empty string.
+function(target_asan_options target out_options)
+  set(options "")
+  if(target STREQUAL "execution")
+    set(options "quarantine_size_mb=32")
+    if(DEFINED ENV{ASAN_OPTIONS} AND NOT "$ENV{ASAN_OPTIONS}" STREQUAL "")
+      set(options "$ENV{ASAN_OPTIONS}:${options}")
+    endif()
+  endif()
+  set(${out_options} "${options}" PARENT_SCOPE)
+endfunction()
+
 function(minimize_failure target binary replay original reduced expected_acceptance expected_class
          expected_operation control log_dir out_error)
   require_positive_integer("campaign.${target}.runs" run_cap)
@@ -314,6 +332,10 @@ function(minimize_failure target binary replay original reduced expected_accepta
   set(environment "NESTURBATOR_FUZZ_TRACE_OPERATION=1")
   if(NOT "${control}" STREQUAL "")
     list(APPEND environment "NESTURBATOR_FUZZ_CONTROL=${control}")
+  endif()
+  target_asan_options("${target}" asan_options)
+  if(NOT asan_options STREQUAL "")
+    list(APPEND environment "ASAN_OPTIONS=${asan_options}")
   endif()
   execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${environment} "${binary}"
       "-minimize_crash=1" "-runs=${run_cap}" "-max_total_time=${total_time}"
@@ -385,6 +407,26 @@ if(MODE STREQUAL "self-test")
   endif()
   file(WRITE "${input}" "descriptor-only fixture")
   file(SHA256 "${input}" input_sha)
+  # Minimizing and replaying an execution finding need the campaign's ASan options. A
+  # script stands in for the fuzzer and records what it was given.
+  if(CMAKE_HOST_UNIX)
+    set(recorder "${fixtures}/record-asan-options")
+    file(WRITE "${recorder}" "#!/bin/sh\nprintf '%s' \"$ASAN_OPTIONS\" >\"$0.seen\"\nexit 1\n")
+    file(CHMOD "${recorder}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+    foreach(path IN ITEMS observe minimize)
+      file(REMOVE "${recorder}.seen")
+      if(path STREQUAL "observe")
+        observe_failure("execution" "${recorder}" "${input}" "" seen_class seen_operation seen_output)
+      else()
+        minimize_failure("execution" "${recorder}" "${recorder}" "${input}" "${fixtures}/unreduced"
+          "accepted" "none" "none" "" "${fixtures}/record-asan" seen_error)
+      endif()
+      file(READ "${recorder}.seen" seen_options)
+      if(NOT seen_options MATCHES "quarantine_size_mb=32$")
+        message(FATAL_ERROR "${path} ran the execution target without its ASan options: '${seen_options}'")
+      endif()
+    endforeach()
+  endif()
   file(REMOVE_RECURSE "${output_root}/artifacts/rom-loader" "${output_root}/reproducers/rom-loader"
     "${output_root}/artifacts/state-loader" "${output_root}/reproducers/state-loader")
 
@@ -866,13 +908,8 @@ foreach(target IN ITEMS rom-loader state-loader execution)
   list(APPEND fuzzer_command "-artifact_prefix=${artifact_relative}/" "${working_relative}")
   string(JOIN " " fuzzer_command_text ${fuzzer_command})
   set(run_environment "LC_ALL=C")
-  if(target STREQUAL "execution")
-    # The FC-GMK recipe frees about 400 KiB of image per load, which the default
-    # ASan quarantine keeps resident past the RSS limit. A later option wins.
-    set(asan_options "quarantine_size_mb=32")
-    if(DEFINED ENV{ASAN_OPTIONS} AND NOT "$ENV{ASAN_OPTIONS}" STREQUAL "")
-      set(asan_options "$ENV{ASAN_OPTIONS}:${asan_options}")
-    endif()
+  target_asan_options("${target}" asan_options)
+  if(NOT asan_options STREQUAL "")
     list(APPEND run_environment "ASAN_OPTIONS=${asan_options}")
     file(APPEND "${run_record}" "asan_options\t${asan_options}\n")
   endif()

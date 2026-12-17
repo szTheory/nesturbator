@@ -700,8 +700,8 @@ the same oracle must reject the different canonical states.
 state and execution targets with independently measured bounds. Dispatch mode
 `pilot` repeats the bounded measurement; `campaign` is the default and uses the
 selected limits. The execution target runs with ASan's
-`quarantine_size_mb=32`, so freed FC-GMK images do not count against its RSS
-limit for long. Exact run commands, work completed, sampled resources, source
+`quarantine_size_mb=32`, in the campaign and when a finding is minimized or
+replayed, so freed FC-GMK images do not count against its RSS limit for long. Exact run commands, work completed, sampled resources, source
 and corpus hashes, artifacts, findings and limitations are recorded in
 [`tests/fuzz/execution-measurements.md`](tests/fuzz/execution-measurements.md).
 
