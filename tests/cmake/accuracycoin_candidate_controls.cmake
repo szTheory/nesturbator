@@ -560,6 +560,83 @@ if(NOT full_error MATCHES "did not retain report.tsv")
 endif()
 
 # ---------------------------------------------------------------------------
+# Comparison with main, function level, on synthetic lists and removal files.
+# ---------------------------------------------------------------------------
+function(main_expect label main_name change_name removed_name expected)
+  candidate_write_lines(${main_name} "${WORK}/main-list.txt")
+  set(change_keys)
+  set(change_bytes)
+  foreach(line IN LISTS ${change_name})
+    string(REGEX REPLACE "${tab}.*" "" key "${line}")
+    string(REGEX REPLACE ".*${tab}" "" byte "${line}")
+    list(APPEND change_keys "${key}")
+    list(APPEND change_bytes "${byte}")
+  endforeach()
+  candidate_write_lines(${removed_name} "${WORK}/removed.txt")
+  accuracycoin_candidate_check_against_main("${WORK}/main-list.txt" "${change_keys}"
+    "${change_bytes}" "${WORK}/removed.txt" rejection)
+  if(NOT rejection STREQUAL expected)
+    message(FATAL_ERROR "${label}: expected '${expected}', got '${rejection}'")
+  endif()
+endfunction()
+
+set(key_a "accuracycoin/$93   SHA indirect,Y")
+set(key_b "accuracycoin/DMA + $4015 Read")
+set(row_a "${key_a}${tab}0x01")
+set(row_b "${key_b}${tab}0x05")
+set(row_b_changed "${key_b}${tab}0x09")
+set(both "${row_a}" "${row_b}")
+set(only_a "${row_a}")
+set(changed "${row_a}" "${row_b_changed}")
+set(comment_only "# nothing removed")
+set(record_b "${row_b}${tab}control reason")
+set(record_b_other "${row_b_changed}${tab}control reason")
+set(advice "; update the branch from main, or record key, tab, old byte, tab, reason in tests/accuracy/protected-removed.txt")
+set(missing_b "main's protected row is missing: '${key_b}' 0x05${advice}")
+set(contradicts_b "protected removal record contradicts the protected list, delete the record: '${key_b}' 0x05")
+
+main_expect("identical lists" both both comment_only "")
+main_expect("dropped row" both only_a comment_only "${missing_b}")
+main_expect("recorded removal" both only_a record_b "")
+main_expect("changed byte" both changed comment_only
+  "main's protected row changed result code: '${key_b}' main 0x05, here 0x09${advice}")
+main_expect("recorded byte change" both changed record_b "")
+main_expect("record with another byte" both only_a record_b_other "${missing_b}")
+main_expect("contradictory record, row on main" both both record_b "${contradicts_b}")
+main_expect("contradictory record, row not on main" only_a both record_b "${contradicts_b}")
+main_expect("record matching neither list" only_a only_a record_b "")
+# Written directly: a CMake list cannot carry this reason.
+file(WRITE "${WORK}/main-list.txt" "${row_a}\n${row_b}\n")
+file(WRITE "${WORK}/free-text-removed.txt"
+  "accuracycoin/Gone row${tab}0x01${tab}kept as [history; old\\\n${row_b}${tab}control reason\n")
+accuracycoin_candidate_check_against_main("${WORK}/main-list.txt" "${key_a}" "0x01"
+  "${WORK}/free-text-removed.txt" rejection)
+if(rejection)
+  message(FATAL_ERROR "free text swallowed the next record: ${rejection}")
+endif()
+foreach(reason IN ITEMS "" "   ")
+  set(record_blank "${row_b}${tab}${reason}")
+  main_expect("blank reason" both only_a record_blank
+    "protected removal record has no reason: ${key_b}")
+endforeach()
+set(record_short "${row_b}")
+main_expect("record missing a field" both only_a record_short
+  "protected removal row is malformed: ${row_b}")
+set(no_rows "")
+main_expect("empty main list" no_rows only_a comment_only
+  "main's protected list: protected list is empty")
+# A key scoreboard.txt does not know is still held against main.
+set(unknown_key "accuracycoin/Retired row")
+set(with_unknown "${row_a}" "${unknown_key}${tab}0x01")
+main_expect("key unknown to the scoreboard" with_unknown only_a comment_only
+  "main's protected row is missing: '${unknown_key}' 0x01${advice}")
+accuracycoin_candidate_check_against_main("${WORK}/main-list.txt" "${key_a}" "0x01"
+  "${WORK}/absent-removed.txt" rejection)
+if(NOT rejection STREQUAL "protected removal file is missing or not a regular file")
+  message(FATAL_ERROR "absent removal file: unexpected verdict '${rejection}'")
+endif()
+
+# ---------------------------------------------------------------------------
 # Comparison with main through the production entry. ci and revision are set
 # as given, or left unset when empty. want is TRUE when the entry must succeed.
 # ---------------------------------------------------------------------------
@@ -618,6 +695,18 @@ main_gate_run("dropped row" true "${head}" "${short_list}" "${no_removals}" FALS
   "main's protected row is missing: '${dropped_key}' ${dropped_byte}")
 main_gate_run("recorded removal" true "${head}" "${short_list}" "${recorded_removals}" TRUE
   "protected list checked against main")
+set(tracked_list "${SOURCE_DIR}/tests/accuracy/protected-pass.txt")
+main_gate_run("CI without a revision" true "" "${tracked_list}" "${no_removals}" FALSE
+  "CI needs NESTURBATOR_SCOREBOARD_BASELINE_REVISION")
+foreach(ci IN ITEMS "" false)
+  main_gate_run("local run without a revision" "${ci}" "" "${tracked_list}" "${no_removals}" TRUE
+    "comparison with main skipped")
+endforeach()
+main_gate_run("malformed revision" true "HEAD" "${tracked_list}" "${no_removals}" FALSE
+  "revision is not a full commit id")
+string(REPEAT "0" 40 absent_revision)
+main_gate_run("absent revision" true "${absent_revision}" "${tracked_list}" "${no_removals}" FALSE
+  "cannot read main's protected list")
 
 message(STATUS
   "AccuracyCoin candidate controls passed: history digests, binding closure, exact-source evidence, targets, protected union, non-target dispositions, protected-pass list, comparison with main and CTest caller shape")
