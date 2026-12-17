@@ -141,6 +141,10 @@ or building a subsystem.
    is Immediate/committed; future direction remains proposed. At closeout,
    archive the agreed direction with the milestone. Do not run another
    lifecycle command to perform this upkeep.
+   At every new milestone, without being asked, pick the strongest candidate
+   and pressure-test its scope with bounded parallel subagents (the discussion
+   policy) before discussion of its first phase. Cover scope, risks and blind
+   spots; leave phase design to discuss and plan.
 
 ## Private planning store
 
