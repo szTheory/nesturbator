@@ -41,7 +41,8 @@
 #define H_STATE_CRC 28u
 #define H_FRAME 32u
 #define H_TICKS 40u
-#define H_RESERVED 48u
+#define H_BOARD 48u
+#define H_RESERVED 49u
 
 /* PNG-style magic: a high-bit byte, "NTS", CR LF, DOS end of file, LF. A text-mode transfer that
    strips the high bit or rewrites line ends breaks it. */
@@ -493,7 +494,7 @@ static void ppu_io(struct nesturbator__sio *io, struct nesturbator *nes)
 
 static void mapper_io(struct nesturbator__sio *io, struct nesturbator *nes)
 {
-    /* id and submapper are the cartridge's identity, in the header: not repeated here. */
+    /* The mapper, submapper and board are in the header. */
     nesturbator__sio_u8(io, &nes->mapper.irq, 1u);
     /* The board registers, in struct field order; the page tables are rebuilt after APPLY. */
     nes->map.ops.state(&nes->mapper, io);
@@ -590,6 +591,7 @@ nesturbator_status nesturbator_save_state(const nesturbator *inst, void *buf, si
     put_le(b + H_ROM_CRC, inst->cart.rom_crc32, 4u);
     put_le(b + H_FRAME, inst->frame_number, 8u);
     put_le(b + H_TICKS, inst->ticks, 8u);
+    b[H_BOARD] = inst->mapper.board;
     memset(&io, 0, sizeof io);
     io.mode = NESTURBATOR__SIO_WRITE;
     io.w = b + STATE_HEADER_SIZE;
@@ -623,7 +625,7 @@ nesturbator_status nesturbator_load_state(nesturbator *inst, const void *buf, si
        reports the wrong game and not a wrong length. */
     if (inst->cart.bytes == NULL || get_le(b + H_MAPPER, 2u) != inst->mapper.id ||
         b[H_SUBMAPPER] != inst->mapper.submapper || b[H_REGION] != inst->cart.region ||
-        get_le(b + H_ROM_CRC, 4u) != inst->cart.rom_crc32)
+        b[H_BOARD] != inst->mapper.board || get_le(b + H_ROM_CRC, 4u) != inst->cart.rom_crc32)
         return NESTURBATOR_ERR_STATE_CARTRIDGE;
     if (size != nesturbator_state_size(inst) || get_le(b + H_TOTAL_SIZE, 4u) != size)
         return NESTURBATOR_ERR_STATE_SIZE;

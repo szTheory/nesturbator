@@ -80,7 +80,8 @@ static void print_usage(FILE *out)
 {
     fprintf(
         out,
-        "usage: nesturbator-run (--frames N | --movie FILE | --bench N) [--rom FILE] [--region "
+        "usage: nesturbator-run (--frames N | --movie FILE | --bench N) [--rom FILE] [--board "
+        "fc-gmk] [--region "
         "auto|ntsc|pal] [--info] [--hash-frame "
         "N]... "
         "[--hash-audio] [--dump-frame N:FILE]... [--save-dir DIR [--save-interval N]]\n"
@@ -102,6 +103,8 @@ static void print_usage(FILE *out)
         "time each\n"
         "  --rom FILE           load mapper 0, 1, 2, 3, 4 or 7; mapper 9/submapper 0, iNES 1 or "
         "NES 2.0\n"
+        "  --board fc-gmk       explicitly select the bounded NTSC mapper 69 profile; needs "
+        "--rom\n"
         "  --region MODE        select auto, ntsc or pal for content loads (default auto)\n"
         "  --info               print the active region and exact frame/audio rate fractions\n"
         "  --hash-frame N       print the SHA-256 of frame N (1 <= N <= --frames)\n"
@@ -269,6 +272,7 @@ typedef struct options {
     uint8_t *bench_state_buf;
     const char *movie_path;
     const char *rom_path;
+    enum nesturbator_board board;
     enum nesturbator_region_preference region_preference;
     int region_preference_set;
     int info;
@@ -427,6 +431,12 @@ static int parse_options(int argc, char **argv, options *o)
             if (value == NULL || value[0] == '\0')
                 return usage("--rom needs a file path");
             o->rom_path = value;
+        } else if (strcmp(arg, "--board") == 0) {
+            if (value == NULL || value[0] == '\0' || o->board != NESTURBATOR_BOARD_DEFAULT)
+                return usage("--board needs one value: fc-gmk");
+            if (strcmp(value, "fc-gmk") != 0)
+                return usage("--board must be fc-gmk");
+            o->board = NESTURBATOR_BOARD_FC_GMK;
         } else if (strcmp(arg, "--region") == 0) {
             if (value == NULL || o->region_preference_set != 0)
                 return usage("--region needs one value: auto, ntsc or pal");
@@ -547,6 +557,12 @@ static int parse_options(int argc, char **argv, options *o)
     }
     if (o->region_preference_set != 0 && o->rom_path == NULL)
         return usage("--region requires --rom");
+    if (o->board != NESTURBATOR_BOARD_DEFAULT && o->rom_path == NULL)
+        return usage("--board fc-gmk requires --rom");
+    if (o->board != NESTURBATOR_BOARD_DEFAULT &&
+        (o->accuracy_page != 0u || o->accuracy_observe_page != 0u || o->accuracy_inventory != 0 ||
+         o->accuracy_collect_dir != NULL))
+        return usage("--board cannot be combined with AccuracyCoin modes");
     if (o->region_preference == NESTURBATOR_REGION_PREFERENCE_PAL &&
         (o->accuracy_page != 0u || o->accuracy_observe_page != 0u || o->accuracy_inventory != 0 ||
          o->accuracy_collect_dir != NULL))
@@ -722,6 +738,16 @@ static void describe_rejection(const uint8_t *b, size_t len, int status)
     fprintf(stderr,
             "nesturbator-run: malformed or unsupported cartridge (status %d); supported "
             "mappers are 0, 1, 2, 3, 4, 7 and 9\n",
+            status);
+}
+
+/* The explicit FC-GMK profile has a narrower admission contract than the regional loader. */
+static void describe_fc_gmk_rejection(int status)
+{
+    fprintf(stderr,
+            "nesturbator-run: FC-GMK profile refused (status %d); expected NTSC mapper "
+            "69/submapper 0, 256 KiB PRG, 128 KiB CHR, and no trainer, battery, four-screen or "
+            "cartridge RAM\n",
             status);
 }
 
@@ -1119,10 +1145,16 @@ int main(int argc, char **argv)
         }
         if (opt.accuracy_page != 0u || opt.accuracy_observe_page != 0u)
             st = nesturbator_load_cartridge(inst, bytes, size);
+        else if (opt.board != NESTURBATOR_BOARD_DEFAULT)
+            st = nesturbator_load_cartridge_board(inst, bytes, size, opt.board,
+                                                  opt.region_preference);
         else
             st = nesturbator_load_cartridge_region(inst, bytes, size, opt.region_preference);
         if (st != NESTURBATOR_OK) {
-            describe_rejection(bytes, size, (int)st);
+            if (opt.board != NESTURBATOR_BOARD_DEFAULT)
+                describe_fc_gmk_rejection((int)st);
+            else
+                describe_rejection(bytes, size, (int)st);
             free(bytes);
             nesturbator_destroy(inst);
             nesturbator_movie_free(&movie);

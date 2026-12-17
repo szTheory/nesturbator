@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include "../check.h"
+#include "../fc_gmk_fixture.h"
 #include "../ines.h"
 #include "../mmc2_fixture.h"
 #include "../nmi_fixture.h"
@@ -194,8 +195,10 @@ static void RETRO_CALLCONV log_printf(enum retro_log_level level, const char *fm
 }
 
 static const char *host_region;
+static const char *host_board;
 static unsigned host_options_version;
 static unsigned region_options_v2_calls, region_variables_calls, region_queries;
+static unsigned board_queries;
 static bool refuse_pixel_format;
 
 static bool RETRO_CALLCONV env(unsigned cmd, void *data)
@@ -209,6 +212,13 @@ static bool RETRO_CALLCONV env(unsigned cmd, void *data)
         const struct retro_core_options_v2 *options = data;
         CHECK(strcmp(options->definitions[0].key, "nesturbator_region") == 0);
         CHECK(strcmp(options->definitions[0].default_value, "Auto") == 0);
+        CHECK(strcmp(options->definitions[1].key, "nesturbator_board") == 0);
+        CHECK(strcmp(options->definitions[1].default_value, "default") == 0);
+        CHECK(strcmp(options->definitions[1].values[0].label, "Default") == 0);
+        CHECK(strcmp(options->definitions[1].values[0].value, "default") == 0);
+        CHECK(strcmp(options->definitions[1].values[1].label, "FC-GMK") == 0);
+        CHECK(strcmp(options->definitions[1].values[1].value, "fc-gmk") == 0);
+        CHECK(strstr(options->definitions[1].info, "mapper 69") != NULL);
         region_options_v2_calls++;
         return true;
     }
@@ -216,16 +226,24 @@ static bool RETRO_CALLCONV env(unsigned cmd, void *data)
         const struct retro_variable *variables = data;
         CHECK(strcmp(variables[0].key, "nesturbator_region") == 0);
         CHECK(strstr(variables[0].value, "Auto|NTSC|PAL") != NULL);
+        CHECK(strcmp(variables[1].key, "nesturbator_board") == 0);
+        CHECK(strstr(variables[1].value, "default|fc-gmk") != NULL);
         region_variables_calls++;
         return true;
     }
     if (cmd == RETRO_ENVIRONMENT_GET_VARIABLE) {
         struct retro_variable *variable = data;
-        if (strcmp(variable->key, "nesturbator_region") != 0)
-            return false;
-        region_queries++;
-        variable->value = host_region;
-        return host_region != NULL;
+        if (strcmp(variable->key, "nesturbator_region") == 0) {
+            region_queries++;
+            variable->value = host_region;
+            return host_region != NULL;
+        }
+        if (strcmp(variable->key, "nesturbator_board") == 0) {
+            board_queries++;
+            variable->value = host_board;
+            return host_board != NULL;
+        }
+        return false;
     }
     if (cmd == RETRO_ENVIRONMENT_GET_LOG_INTERFACE) {
         if (data != NULL) {
@@ -4655,6 +4673,218 @@ static void check_runner_region_preference(const char *runner, const char *rom_p
     CHECK(remove(capture) == 0);
 }
 
+static bool fc_gmk_step_pair(nesturbator *direct, const uint32_t palette[512], size_t *audible)
+{
+    static uint16_t native[W * H];
+    static int16_t mono[AUDIO_CAPTURE_CAPACITY];
+    nesturbator_input input_state;
+    nesturbator_frame io;
+
+    memset(&input_state, 0, sizeof input_state);
+    input_state.size = (uint32_t)sizeof input_state;
+    CHECK_EQ_U64(nesturbator_set_input(direct, &input_state), NESTURBATOR_OK);
+    memset(&io, 0, sizeof io);
+    io.size = (uint32_t)sizeof io;
+    io.video = native;
+    io.video_pitch = W;
+    io.audio = mono;
+    io.audio_capacity = AUDIO_CAPTURE_CAPACITY;
+    CHECK_EQ_U64(nesturbator_run_frame(direct, &io), NESTURBATOR_OK);
+    CHECK(io.audio_count > 0u && io.audio_count <= AUDIO_CAPTURE_CAPACITY);
+    if (io.audio_count > AUDIO_CAPTURE_CAPACITY)
+        return false;
+
+    video_calls = 0;
+    batch_calls = 0;
+    batch_frames = 0u;
+    batch_nonzero = 0;
+    memset(frame, 0xa5, sizeof frame);
+    host_buttons[0] = 0u;
+    host_buttons[1] = 0u;
+    p_run();
+    CHECK_EQ_U64(video_calls, 1u);
+    CHECK(video_data_nonnull && video_width == W && video_height == H && video_pitch >= W * 4u);
+    CHECK(frame[0] == palette[FC_GMK_FIXTURE_FRAME_COLOR]);
+    for (size_t pixel = 0u; pixel < W * H; ++pixel) {
+        CHECK(frame[pixel] != UINT32_C(0xa5a5a5a5));
+        CHECK_EQ_HEX(frame[pixel], palette[native[pixel] & 0x01ffu]);
+    }
+    CHECK_EQ_U64(batch_calls, 1u);
+    CHECK_EQ_U64(batch_frames, io.audio_count);
+    CHECK(batch_nonzero > 0);
+    if (audible != NULL)
+        *audible += (size_t)batch_nonzero;
+    for (size_t sample_index = 0u; sample_index < io.audio_count; ++sample_index) {
+        CHECK_EQ_U64(batch_samples[2u * sample_index], mono[sample_index]);
+        CHECK_EQ_U64(batch_samples[2u * sample_index + 1u], mono[sample_index]);
+    }
+    return true;
+}
+
+static void fc_gmk_option_cycle(const char *module_path, unsigned options_version)
+{
+    static uint8_t image[FC_GMK_FIXTURE_IMAGE_SIZE];
+    static uint8_t invalid_image[FC_GMK_FIXTURE_IMAGE_SIZE];
+    static uint32_t palette[512];
+    struct retro_game_info game = {0};
+    struct retro_game_info invalid_game = {0};
+    nesturbator *direct = NULL;
+    nesturbator_config config;
+    uint8_t *snapshot = NULL;
+    uint8_t *module_state = NULL;
+    uint8_t *after_state = NULL;
+    size_t state_size = 0u;
+    size_t audible = 0u;
+    unsigned before_v2 = region_options_v2_calls;
+    unsigned before_legacy = region_variables_calls;
+    unsigned before_board_queries = board_queries;
+    int initialized = 0;
+    bool loaded = false;
+
+    CHECK(module_open(module_path));
+    if (module == NULL)
+        return;
+    resolve_all();
+    CHECK_EQ_U64(missing, 0u);
+    if (missing != 0u)
+        goto done;
+
+    host_options_version = options_version;
+    host_region = NULL;
+    host_board = "default";
+    p_set_environment(env);
+    if (options_version >= 2u)
+        CHECK_EQ_U64(region_options_v2_calls, before_v2 + 1u);
+    else
+        CHECK_EQ_U64(region_variables_calls, before_legacy + 1u);
+    p_init();
+    initialized = 1;
+    p_set_video_refresh(video);
+    p_set_audio_sample(sample);
+    p_set_audio_sample_batch(batch);
+    p_set_input_poll(on_poll);
+    p_set_input_state(input);
+
+    fc_gmk_fixture_make(image);
+    memcpy(invalid_image, image, sizeof image);
+    invalid_image[6] |= 0x04u; /* FC-GMK refuses trainer-bearing headers. */
+    game.data = image;
+    game.size = sizeof image;
+    CHECK(!p_load_game(&game)); /* Default must not infer the selected board. */
+    CHECK_EQ_U64(p_serialize_size(), 0u);
+
+    host_board = "fc-gmk";
+    CHECK(p_load_game(&game));
+    loaded = true;
+    CHECK_EQ_U64(board_queries, before_board_queries + 2u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_NTSC);
+    CHECK_EQ_U64(region_queries > 0u, 1u);
+
+    memset(&config, 0, sizeof config);
+    config.size = (uint32_t)sizeof config;
+    config.abi = NESTURBATOR_ABI_VERSION;
+    CHECK_EQ_U64(nesturbator_create(&config, &direct), NESTURBATOR_OK);
+    if (direct == NULL)
+        goto done;
+    CHECK_EQ_U64(nesturbator_load_cartridge_board(direct, image, sizeof image,
+                                                  NESTURBATOR_BOARD_FC_GMK,
+                                                  NESTURBATOR_REGION_PREFERENCE_AUTO),
+                 NESTURBATOR_OK);
+    nesturbator_get_palette(direct, palette, 512u);
+    state_size = p_serialize_size();
+    CHECK(state_size > 64u && state_size == nesturbator_state_size(direct));
+    if (state_size <= 64u || state_size != nesturbator_state_size(direct))
+        goto done;
+    snapshot = (uint8_t *)malloc(state_size);
+    module_state = (uint8_t *)malloc(state_size);
+    after_state = (uint8_t *)malloc(state_size);
+    CHECK(snapshot != NULL && module_state != NULL && after_state != NULL);
+    if (snapshot == NULL || module_state == NULL || after_state == NULL)
+        goto done;
+
+    /* Save a matching cutpoint, then compare the uninterrupted suffix and restored suffix. */
+    for (unsigned frame_index = 0u; frame_index < 2u; ++frame_index)
+        (void)fc_gmk_step_pair(direct, palette, &audible);
+    CHECK(p_serialize(module_state, state_size));
+    CHECK_EQ_U64(nesturbator_save_state(direct, snapshot, state_size), NESTURBATOR_OK);
+    CHECK(memcmp(module_state, snapshot, state_size) == 0);
+    memcpy(snapshot, module_state, state_size);
+    for (unsigned frame_index = 0u; frame_index < 3u; ++frame_index)
+        (void)fc_gmk_step_pair(direct, palette, &audible);
+    CHECK(p_serialize(after_state, state_size));
+    CHECK_EQ_U64(nesturbator_save_state(direct, module_state, state_size), NESTURBATOR_OK);
+    CHECK(memcmp(after_state, module_state, state_size) == 0);
+
+    /* A refused region and header replacement keep both the active machine and its bytes. */
+    CHECK(p_serialize(module_state, state_size));
+    host_region = "PAL";
+    CHECK(!p_load_game(&game));
+    host_region = NULL;
+    CHECK(p_serialize(after_state, state_size));
+    CHECK(memcmp(module_state, after_state, state_size) == 0);
+    invalid_game.data = invalid_image;
+    invalid_game.size = sizeof invalid_image;
+    CHECK(!p_load_game(&invalid_game));
+    CHECK(p_serialize(after_state, state_size));
+    CHECK(memcmp(module_state, after_state, state_size) == 0);
+
+    /* Restoring the saved cutpoint reproduces visible output, stereo PCM, and final state. */
+    CHECK(p_unserialize(snapshot, state_size));
+    CHECK_EQ_U64(nesturbator_load_state(direct, snapshot, state_size), NESTURBATOR_OK);
+    /* Both loaders have consumed the cutpoint; reuse its storage for the uninterrupted final
+       state so the replay is checked against both its native twin and its earlier continuation. */
+    memcpy(snapshot, after_state, state_size);
+    for (unsigned frame_index = 0u; frame_index < 3u; ++frame_index)
+        (void)fc_gmk_step_pair(direct, palette, &audible);
+    CHECK(p_serialize(after_state, state_size));
+    CHECK_EQ_U64(nesturbator_save_state(direct, module_state, state_size), NESTURBATOR_OK);
+    CHECK(memcmp(after_state, module_state, state_size) == 0);
+    CHECK(memcmp(after_state, snapshot, state_size) == 0);
+
+    /* Selection is load-scoped: changing to default does not affect reset, but reload refuses. */
+    host_board = "default";
+    unsigned query_count = board_queries;
+    p_reset();
+    CHECK_EQ_U64(board_queries, query_count);
+    CHECK_EQ_U64(nesturbator_reset(direct), NESTURBATOR_OK);
+    (void)fc_gmk_step_pair(direct, palette, &audible);
+    CHECK(p_serialize(module_state, state_size));
+    CHECK(!p_load_game(&game));
+    CHECK(p_serialize(after_state, state_size));
+    CHECK(memcmp(module_state, after_state, state_size) == 0);
+
+    /* Re-selecting FC-GMK takes effect on reload. */
+    host_board = "fc-gmk";
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(nesturbator_load_cartridge_board(direct, image, sizeof image,
+                                                  NESTURBATOR_BOARD_FC_GMK,
+                                                  NESTURBATOR_REGION_PREFERENCE_AUTO),
+                 NESTURBATOR_OK);
+    (void)fc_gmk_step_pair(direct, palette, &audible);
+    CHECK(audible > 0u);
+
+    /* No-content loading remains the existing test-card path and does not sample board options. */
+    query_count = board_queries;
+    CHECK(p_load_game(NULL));
+    CHECK_EQ_U64(board_queries, query_count);
+    CHECK_EQ_U64(p_serialize_size(), 0u);
+    nesturbator_unload_cartridge(direct);
+    p_run();
+    CHECK(video_data_nonnull && video_width == W && video_height == H);
+
+done:
+    free(snapshot);
+    free(module_state);
+    free(after_state);
+    nesturbator_destroy(direct);
+    if (initialized) {
+        if (loaded)
+            p_unload_game();
+        p_deinit();
+    }
+    module_close();
+}
+
 static void check_region_controls(const char *runner, const char *rom_path)
 {
     static uint8_t rom[16u + 2u * INES_PRG_BANK];
@@ -4979,6 +5209,12 @@ int main(int argc, char **argv)
     if (argc == 4 && strcmp(argv[1], "--cheats") == 0) {
         return cheats_mode(argv[2], argv[3]);
     }
+    if (argc == 3 && strcmp(argv[1], "--fc-gmk") == 0) {
+        fc_gmk_option_cycle(argv[2], 2u);
+        fc_gmk_option_cycle(argv[2], 1u);
+        printf("libretro.fc_gmk_fixture: options=v2+legacy fixture=NTSC-format13 reset=snapshot\n");
+        CHECK_DONE();
+    }
     if (argc >= 6 && strcmp(argv[1], "--rom-parity") == 0) {
         return rom_parity(argc, argv);
     }
@@ -4992,6 +5228,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: libretro.host --rom-parity <module> <rom> <frames> <ppm> "
                         "[--movie FILE] [--testcard PPM] [--sav-in FILE] [--sav-expect FILE]\n"
                         "       libretro.host --mmc2-parity <module> <runner> <workdir>\n"
+                        "       libretro.host --fc-gmk <module>\n"
                         "       libretro.host --cheats <module> <workdir>\n"
                         "       libretro.host --fixture-role-selftest\n"
                         "       libretro.host --serialize <module> <rom>...\n"

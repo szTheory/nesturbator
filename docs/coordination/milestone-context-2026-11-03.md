@@ -303,3 +303,31 @@ and its relocated-consumer and installed-player evidence covers generated
 NROM on that pin. LibFuturo owns any package refresh, profile selection,
 consumer and gameplay or persistence qualification. This feasibility review
 found no new Nesturbator provider requirement.
+
+## v22 milestone opening
+
+Nesturbator v22 implements one explicitly selected NTSC FC-GMK Sunsoft 5B
+profile using the completed Phase 49 evidence. Scope includes banking, IRQ,
+integer audio, native snapshot continuation and qualification across the
+library, runner and libretro. v0.1.30 supplies the released NTSC and PAL
+regression baseline.
+
+LibFuturo's macOS Core Wave 2 roadmap includes an opt-in co-build check for
+its existing experimental NES profile. Its provider configuration still pins
+receipt-backed Nesturbator v0.1.20, and its relocated-consumer and installed
+player evidence applies to generated NROM on that pin. The co-build roadmap
+asks whether the ordinary SDK and the exact NES package can be assembled
+together. LibFuturo owns the assembly check, any future package-pin change,
+and player qualification. If the assembly still conflicts, LibFuturo keeps
+the previously qualified NES build available. The current evidence identifies
+no Nesturbator provider change for that check.
+
+The v22 candidate exposes the FC-GMK profile through an explicit library
+board selection, the runner's `--board fc-gmk` flag, and libretro's
+**Cartridge board** option. Native snapshot format 13 binds the board and
+rejects older native snapshots. The provider's default NTSC load still
+uses the ordinary path. These changes address FC-GMK and its compatibility
+policy. LibFuturo's current work adds pinned Atari 2600 and ColecoVision
+providers, and its experimental NES package and generated-NROM evidence
+remain pinned to v0.1.20. Any decision to adopt the new NES package and
+qualify its installed player or saved progress remains with LibFuturo.

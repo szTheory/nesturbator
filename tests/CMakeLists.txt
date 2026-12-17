@@ -322,6 +322,33 @@ target_link_libraries(runner.nmi_fixture PRIVATE nesturbator::nesturbator)
 nesturbator_warnings(runner.nmi_fixture)
 target_compile_definitions(runner.nmi_fixture PRIVATE
   $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+
+add_executable(runner.fc_gmk_fixture runner/fc_gmk_fixture.c
+  ../runner/audio_hash.c ../runner/sha256.c)
+target_include_directories(runner.fc_gmk_fixture PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/runner)
+target_link_libraries(runner.fc_gmk_fixture PRIVATE nesturbator::nesturbator)
+target_compile_definitions(runner.fc_gmk_fixture PRIVATE
+  $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+nesturbator_warnings(runner.fc_gmk_fixture)
+set(fc_gmk_work ${CMAKE_CURRENT_BINARY_DIR}/runner-fc-gmk)
+set(fc_gmk_rom ${fc_gmk_work}/fixture.nes)
+file(MAKE_DIRECTORY "${fc_gmk_work}")
+add_test(NAME runner.fc_gmk_fixture COMMAND runner.fc_gmk_fixture write "${fc_gmk_rom}")
+set_tests_properties(runner.fc_gmk_fixture PROPERTIES FIXTURES_SETUP runner_fc_gmk TIMEOUT 30)
+foreach(case selection default usage refusal)
+  add_test(NAME runner.fc_gmk.${case}
+    COMMAND ${CMAKE_COMMAND}
+      "-DRUNNER=$<TARGET_FILE:nesturbator-run>"
+      "-DFIXTURE=$<TARGET_FILE:runner.fc_gmk_fixture>"
+      "-DROM=${fc_gmk_rom}"
+      "-DACCURACYCOIN_ROM=${PROJECT_SOURCE_DIR}/tests/roms/accuracycoin.nes"
+      "-DWORK=${fc_gmk_work}/${case}"
+      "-DCASE=${case}"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/runner_fc_gmk.cmake)
+  set_tests_properties(runner.fc_gmk.${case} PROPERTIES FIXTURES_REQUIRED runner_fc_gmk TIMEOUT 60)
+endforeach()
+
 function(runner_state_case case)
   add_test(NAME runner.state.${case}
     COMMAND ${CMAKE_COMMAND}
@@ -1817,6 +1844,10 @@ add_test(NAME libretro.host
     $<TARGET_FILE:nesturbator-run> ${CMAKE_CURRENT_BINARY_DIR}/nrom-tracer.nes)
 set_tests_properties(libretro.host PROPERTIES FIXTURES_REQUIRED testframe_ppm)
 
+add_test(NAME libretro.fc_gmk_fixture
+  COMMAND libretro.host --fc-gmk $<TARGET_FILE:nesturbator_libretro>)
+set_tests_properties(libretro.fc_gmk_fixture PROPERTIES TIMEOUT 30)
+
 # Exercise the owned MMC2 fixture through the public library, runner and actual module.
 set(NESTURBATOR_MMC2_PARITY_DIR ${CMAKE_CURRENT_BINARY_DIR}/libretro-mmc2-parity)
 file(MAKE_DIRECTORY ${NESTURBATOR_MMC2_PARITY_DIR})
@@ -2013,6 +2044,7 @@ add_executable(bus.unit cpu/test_bus.c
   ${PROJECT_SOURCE_DIR}/src/mapper_axrom.c
   ${PROJECT_SOURCE_DIR}/src/mapper_mmc3.c
   ${PROJECT_SOURCE_DIR}/src/mapper_mmc2.c
+  ${PROJECT_SOURCE_DIR}/src/mapper_fc_gmk.c
   ${PROJECT_SOURCE_DIR}/src/ppu.c)
 target_include_directories(bus.unit PRIVATE
   ${PROJECT_SOURCE_DIR}/src

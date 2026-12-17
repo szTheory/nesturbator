@@ -244,9 +244,9 @@ static void load_order(const struct fixture *fx, const uint8_t *rom, size_t rom_
     expect_load(t, s, fx->size, NESTURBATOR_ERR_STATE_CHECKSUM, "header_size, crc stale");
     /* 7: invalid, with the CRC recomputed. A header_size flip is INVALID, never FORMAT. */
     memcpy(s, fx->state, fx->size);
-    s[48] = 1u;
+    s[49] = 1u; /* byte 48 now carries the board identity */
     st_recrc(s, fx->size);
-    expect_load(t, s, fx->size, NESTURBATOR_ERR_STATE_INVALID, "reserved byte 48");
+    expect_load(t, s, fx->size, NESTURBATOR_ERR_STATE_INVALID, "reserved byte 49");
     memcpy(s, fx->state, fx->size);
     s[63] = 1u;
     st_recrc(s, fx->size);
@@ -455,7 +455,13 @@ static void ops_table(void)
     for (size_t i = 0u; i < 6u; ++i) {
         struct nesturbator__mapper_ops ops;
         memset(&ops, 0, sizeof ops);
-        CHECK(nesturbator__mapper_ops_for(ids[i], &ops) == 1);
+        CHECK(nesturbator__mapper_ops_for(ids[i], NESTURBATOR_BOARD_DEFAULT, &ops) == 1);
+        CHECK(ops.state != NULL);
+    }
+    {
+        struct nesturbator__mapper_ops ops;
+        memset(&ops, 0, sizeof ops);
+        CHECK(nesturbator__mapper_ops_for(69u, NESTURBATOR_BOARD_FC_GMK, &ops) == 1);
         CHECK(ops.state != NULL);
     }
 }
@@ -1161,6 +1167,255 @@ static void dmc_silence_reachable_continuation(const uint8_t *rom, size_t rom_si
     nesturbator_destroy(c);
 }
 
+#define FCGMK_STATE_IMAGE_SIZE (16u + 262144u + 131072u)
+#define FCGMK_STATE_TRACE_CAP 8192u
+
+static uint8_t fcgmk_state_image[FCGMK_STATE_IMAGE_SIZE];
+
+struct fcgmk_state_trace {
+    uint64_t cycle[FCGMK_STATE_TRACE_CAP];
+    int32_t level[FCGMK_STATE_TRACE_CAP];
+    uint32_t count;
+    uint8_t overflow;
+};
+
+struct fcgmk_state_frame {
+    uint16_t video[256u * 240u];
+    int16_t audio[1024u];
+    uint32_t audio_count;
+    uint64_t ticks;
+    uint64_t frame_number;
+};
+
+static void fcgmk_state_observe_transition(void *context, uint64_t cycle, int32_t level)
+{
+    struct fcgmk_state_trace *trace = context;
+    if (trace->count >= FCGMK_STATE_TRACE_CAP) {
+        trace->overflow = 1u;
+        return;
+    }
+    trace->cycle[trace->count] = cycle;
+    trace->level[trace->count] = level;
+    trace->count++;
+}
+
+static void fcgmk_state_build_image(void)
+{
+    memset(fcgmk_state_image, 0, sizeof fcgmk_state_image);
+    memcpy(fcgmk_state_image, "NES\032", 4u);
+    fcgmk_state_image[4] = 0x10u;
+    fcgmk_state_image[5] = 0x10u;
+    fcgmk_state_image[6] = 0x50u;
+    fcgmk_state_image[7] = 0x40u;
+    for (uint32_t bank = 0u; bank < 32u; ++bank) {
+        for (uint32_t offset = 0u; offset < 8192u; ++offset)
+            fcgmk_state_image[16u + bank * 8192u + offset] = (uint8_t)((bank << 3) | (offset & 7u));
+    }
+    for (uint32_t bank = 0u; bank < 128u; ++bank) {
+        for (uint32_t offset = 0u; offset < 1024u; ++offset)
+            fcgmk_state_image[16u + 262144u + bank * 1024u + offset] =
+                (uint8_t)((bank << 1) | (offset & 1u));
+    }
+
+    size_t fixed_bank = 16u + 31u * 8192u;
+    static const uint8_t loop[] = {0x4cu, 0x00u, 0xe0u}; /* JMP $E000 */
+    static const uint8_t irq_handler[] = {
+        0x78u,               /* SEI */
+        0xa9u, 0x0du,        /* LDA #$0D */
+        0x8du, 0x00u, 0x80u, /* STA $8000: select IRQ control */
+        0xa9u, 0x00u,        /* LDA #$00 */
+        0x8du, 0x00u, 0xa0u, /* STA $A000: acknowledge and disable */
+        0x40u,               /* RTI */
+    };
+    memcpy(fcgmk_state_image + fixed_bank, loop, sizeof loop);
+    memcpy(fcgmk_state_image + fixed_bank + 0x100u, irq_handler, sizeof irq_handler);
+    fcgmk_state_image[fixed_bank + 0x1ffau] = 0x00u;
+    fcgmk_state_image[fixed_bank + 0x1ffbu] = 0xe0u;
+    fcgmk_state_image[fixed_bank + 0x1ffcu] = 0x00u;
+    fcgmk_state_image[fixed_bank + 0x1ffdu] = 0xe0u;
+    fcgmk_state_image[fixed_bank + 0x1ffeu] = 0x00u;
+    fcgmk_state_image[fixed_bank + 0x1fffu] = 0xe1u;
+}
+
+static struct nesturbator *fcgmk_state_make_instance(void)
+{
+    nesturbator *inst = st_make_instance();
+    CHECK_EQ_U64(nesturbator_load_cartridge_board(inst, fcgmk_state_image, sizeof fcgmk_state_image,
+                                                  NESTURBATOR_BOARD_FC_GMK,
+                                                  NESTURBATOR_REGION_PREFERENCE_NTSC),
+                 NESTURBATOR_OK);
+    return (struct nesturbator *)inst;
+}
+
+static void fcgmk_state_psg_write(struct nesturbator *nes, uint8_t reg, uint8_t value)
+{
+    nesturbator__bus_write(nes, 0xc000u, reg);
+    nesturbator__bus_write(nes, 0xe000u, value);
+}
+
+static void fcgmk_state_render_frame(struct nesturbator *nes, uint16_t buttons,
+                                     struct fcgmk_state_frame *out)
+{
+    nesturbator_input in;
+    nesturbator_frame io;
+    memset(&in, 0, sizeof in);
+    in.size = (uint32_t)sizeof in;
+    in.buttons[0] = (uint8_t)buttons;
+    in.buttons[1] = (uint8_t)(buttons >> 8);
+    CHECK_EQ_U64(nesturbator_set_input((nesturbator *)nes, &in), NESTURBATOR_OK);
+    memset(&io, 0, sizeof io);
+    io.size = (uint32_t)sizeof io;
+    io.video = out->video;
+    io.video_pitch = 256u;
+    io.audio = out->audio;
+    io.audio_capacity = sizeof out->audio / sizeof out->audio[0];
+    CHECK_EQ_U64(nesturbator_run_frame((nesturbator *)nes, &io), NESTURBATOR_OK);
+    out->audio_count = io.audio_count;
+    out->ticks = io.ticks;
+    out->frame_number = io.frame_number;
+}
+
+static void fcgmk_state_stage_masked_irq(struct nesturbator *nes)
+{
+    /* Load a short down-count with output disabled, then arm it. The three
+       ordinary reads clock 2 -> 1 -> 0 -> $FFFF and assert the mapper IRQ. */
+    nesturbator__bus_write(nes, 0x8000u, 0x0eu);
+    nesturbator__bus_write(nes, 0xa000u, 2u);
+    nesturbator__bus_write(nes, 0x8000u, 0x0fu);
+    nesturbator__bus_write(nes, 0xa000u, 0u);
+    nesturbator__bus_write(nes, 0x8000u, 0x0du);
+    nesturbator__bus_write(nes, 0xa000u, 0x81u);
+    (void)nesturbator__bus_read(nes, 0x8000u);
+    (void)nesturbator__bus_read(nes, 0x8000u);
+    (void)nesturbator__bus_read(nes, 0x8000u);
+}
+
+static void fcgmk_state_unmask_enter_and_ack(struct nesturbator *nes)
+{
+    nes->cpu.p &= 0xfbu;
+    nesturbator__cpu_step(nes); /* The loop instruction accepts the captured IRQ. */
+    CHECK_EQ_U64(nes->cpu.irq_accepted, 1u);
+    nesturbator__cpu_step(nes); /* Seven production bus actions enter the IRQ vector. */
+    CHECK_EQ_HEX(nes->cpu.pc, 0xe100u);
+    CHECK_EQ_U64(nes->mapper.irq, 1u);
+    CHECK_EQ_U64(nes->cpu.entry_origin, NESTURBATOR_ENTRY_NONE);
+
+    /* The handler's SEI, command select, and data write acknowledge the line. */
+    for (unsigned instruction = 0u; instruction < 5u; ++instruction)
+        nesturbator__cpu_step(nes);
+    CHECK_EQ_U64(nes->mapper.irq, 0u);
+    CHECK_EQ_U64(nes->apu.frame_irq, 0u);
+    CHECK_EQ_U64(nes->apu.dmc.irq, 0u);
+    CHECK_EQ_U64(nes->cpu.irq_line, 0u);
+    nesturbator__cpu_step(nes); /* RTI restores the interrupted loop and I flag. */
+    CHECK_EQ_HEX(nes->cpu.pc, 0xe000u);
+    CHECK_EQ_U64(nes->cpu.p & 0x04u, 0u);
+}
+
+/* Phase 51: public state fork with live PSG dividers and filters, a mapper IRQ
+   hidden by I, byte-exact canonical resave, and identical IRQ/audio/video
+   continuation through the mapper's acknowledgement handler. */
+static void fcgmk_state_public_fork(void)
+{
+    static struct fcgmk_state_frame warm_frame, output_a, output_b;
+    struct nesturbator *a;
+    struct nesturbator *b;
+    struct fcgmk_state_trace trace_a, trace_b;
+    size_t size;
+    uint8_t *state;
+    uint8_t *resaved;
+    fcgmk_state_build_image();
+    a = fcgmk_state_make_instance();
+    b = fcgmk_state_make_instance();
+
+    /* Exercise period dividers, noise, and a rising envelope through normal
+       select/data bus writes before creating nonzero synth filter history.
+       Inhibit the unrelated frame-counter IRQ through its real register path. */
+    nesturbator__bus_write(a, 0x4017u, 0x40u);
+    fcgmk_state_psg_write(a, 0u, 45u);
+    fcgmk_state_psg_write(a, 1u, 0u);
+    fcgmk_state_psg_write(a, 2u, 77u);
+    fcgmk_state_psg_write(a, 3u, 0u);
+    fcgmk_state_psg_write(a, 4u, 119u);
+    fcgmk_state_psg_write(a, 5u, 0u);
+    fcgmk_state_psg_write(a, 6u, 5u);
+    fcgmk_state_psg_write(a, 7u, 0u);
+    fcgmk_state_psg_write(a, 8u, 12u);
+    fcgmk_state_psg_write(a, 9u, 8u);
+    fcgmk_state_psg_write(a, 10u, 0x10u);
+    fcgmk_state_psg_write(a, 11u, 3u);
+    fcgmk_state_psg_write(a, 12u, 0u);
+    fcgmk_state_psg_write(a, 13u, 0x0eu);
+    fcgmk_state_render_frame(a, st_buttons(1u), &warm_frame);
+    fcgmk_state_render_frame(a, st_buttons(2u), &warm_frame);
+
+    struct nesturbator__psg_5b *psg = &a->mapper.reg.fc_gmk.psg;
+    for (unsigned guard = 0u;
+         guard < 128u && (psg->tone_count[0] == 0u || psg->noise_count == 0u ||
+                          psg->envelope_subcycle == 0u || psg->envelope_level == 0u);
+         ++guard)
+        (void)nesturbator__bus_read(a, 0x8000u);
+    CHECK(psg->tone_count[0] != 0u);
+    CHECK(psg->noise_count != 0u);
+    CHECK(psg->envelope_subcycle != 0u);
+    CHECK(psg->envelope_level != 0u);
+    CHECK(a->synth.hp_output_q30[0] != 0);
+    CHECK(a->synth.lp_output_q30 != 0);
+
+    fcgmk_state_stage_masked_irq(a);
+    CHECK_EQ_U64(a->cpu.p & 0x04u, 0x04u);
+    CHECK_EQ_U64(a->mapper.irq, 1u);
+    CHECK_EQ_U64(a->cpu.irq_line, 1u);
+    CHECK_EQ_U64(a->cpu.irq_captured, 1u);
+    CHECK_EQ_U64(a->cpu.irq_accepted, 0u);
+    CHECK_EQ_U64(a->apu.frame_irq, 0u);
+    CHECK_EQ_U64(a->apu.dmc.irq, 0u);
+
+    size = nesturbator_state_size((nesturbator *)a);
+    CHECK(size > 64u);
+    state = (uint8_t *)malloc(size);
+    resaved = (uint8_t *)malloc(size);
+    CHECK(state != NULL && resaved != NULL);
+    if (state != NULL && resaved != NULL) {
+        CHECK_EQ_U64(nesturbator_save_state((nesturbator *)a, state, size), NESTURBATOR_OK);
+        CHECK_EQ_U64(nesturbator_state_size((nesturbator *)b), size);
+        CHECK_EQ_U64(nesturbator_load_state((nesturbator *)b, state, size), NESTURBATOR_OK);
+        CHECK_EQ_U64(nesturbator_save_state((nesturbator *)b, resaved, size), NESTURBATOR_OK);
+        CHECK(memcmp(state, resaved, size) == 0);
+
+        memset(&trace_a, 0, sizeof trace_a);
+        memset(&trace_b, 0, sizeof trace_b);
+        nesturbator__apu_set_transition_sink(a, fcgmk_state_observe_transition, &trace_a);
+        nesturbator__apu_set_transition_sink(b, fcgmk_state_observe_transition, &trace_b);
+        fcgmk_state_unmask_enter_and_ack(a);
+        fcgmk_state_unmask_enter_and_ack(b);
+        for (uint32_t frame = 0u; frame < 2u; ++frame) {
+            fcgmk_state_render_frame(a, st_buttons(3u + frame), &output_a);
+            fcgmk_state_render_frame(b, st_buttons(3u + frame), &output_b);
+            CHECK_EQ_U64(output_a.audio_count, output_b.audio_count);
+            CHECK_EQ_U64(output_a.ticks, output_b.ticks);
+            CHECK_EQ_U64(output_a.frame_number, output_b.frame_number);
+            CHECK(memcmp(output_a.video, output_b.video, sizeof output_a.video) == 0);
+            CHECK(memcmp(output_a.audio, output_b.audio,
+                         output_a.audio_count * sizeof output_a.audio[0]) == 0);
+            CHECK_EQ_U64(a->ticks, b->ticks);
+            CHECK_EQ_U64(a->cpu_cycle, b->cpu_cycle);
+        }
+        CHECK_EQ_U64(trace_a.overflow, 0u);
+        CHECK_EQ_U64(trace_b.overflow, 0u);
+        CHECK_EQ_U64(trace_a.count, trace_b.count);
+        CHECK(memcmp(trace_a.cycle, trace_b.cycle, trace_a.count * sizeof trace_a.cycle[0]) == 0);
+        CHECK(memcmp(trace_a.level, trace_b.level, trace_a.count * sizeof trace_a.level[0]) == 0);
+        CHECK_EQ_U64(nesturbator_save_state((nesturbator *)a, state, size), NESTURBATOR_OK);
+        CHECK_EQ_U64(nesturbator_save_state((nesturbator *)b, resaved, size), NESTURBATOR_OK);
+        CHECK(memcmp(state, resaved, size) == 0);
+    }
+    free(state);
+    free(resaved);
+    nesturbator_destroy((nesturbator *)a);
+    nesturbator_destroy((nesturbator *)b);
+}
+
 int main(int argc, char **argv)
 {
     uint8_t *rom = NULL;
@@ -1201,6 +1456,7 @@ int main(int argc, char **argv)
     dmc_abort_round_trip(rom, rom_size);
     dmc_abort_reachable_continuation(rom, rom_size);
     dmc_silence_reachable_continuation(rom, rom_size);
+    fcgmk_state_public_fork();
     free(rom);
     CHECK_DONE();
 }

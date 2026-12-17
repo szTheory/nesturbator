@@ -35,6 +35,8 @@ See [archive contents and installation](#downloads-and-archives) and
   `nesturbator_load_cartridge_region` with a PAL preference or Auto for an
   explicitly PAL image. See [regional cartridge admission](#regional-cartridge-admission)
   for metadata rules, preference conflicts, and Dendy refusal.
+- **Sunsoft 5B (FC-GMK)** is an explicit NTSC selection for the
+  [bounded mapper 69 cartridge profile](#sunsoft-5b-fc-gmk).
 
 The runner (`--region auto|ntsc|pal`) and RetroArch (**Region preference**)
 default to Auto. Auto follows single-region NES 2.0 metadata and selects NTSC
@@ -44,9 +46,9 @@ time it loads content.
 
 ## Save compatibility
 
-This release uses ABI 1, behavior revision 25, and native snapshot format 12.
-A snapshot must match the loaded ROM, mapper/submapper, and resolved region.
-The core refuses formats 1 through 11 and provides no converter. If you rely
+The current implementation uses ABI 1, behavior revision 26, and native snapshot format 13.
+A snapshot must match the loaded ROM, mapper/submapper, selected board and resolved region.
+The core refuses formats 1 through 12 and provides no converter. If you rely
 on an older snapshot, resume it with the version that wrote it and save
 in-game before upgrading, where the game supports battery saves.
 
@@ -1442,9 +1444,10 @@ valid for the same format version, ROM, board and resolved region, and it is byt
 every platform. The library does no file I/O and never allocates for a state;
 the host owns the buffer and decides where states live.
 
-The current state format is 12 and the behavior revision is 25. Format 12
-records PAL region identity and preserves queued PCM in playback order. The library
-refuses formats 1 through 11 and provides no converter. Format 11 added the pending
+The current state format is 13 and the behavior revision is 26. Format 13
+binds explicit board identity and stores the FC-GMK mapper registers, pending
+IRQ and full PSG state. Format 12 added PAL region identity and queued PCM in
+playback order. The library refuses formats 1 through 12. Format 11 added the pending
 `$2007` countdown and last fetch byte. Format 10 replaced
 the per-slot sprite arrays with eight packed sprite output units and adds the two
 fields `spr_skip` (the dot-340 skip pixel pending on line 0) and `corrupt` (the pending
@@ -1499,7 +1502,7 @@ continuation.
 
 Load checks in this order and reports the first failure: arguments, a length
 below the 64-byte header, the magic and format version, the cartridge identity
-(mapper, submapper, region and ROM CRC-32), the length against the state size
+(mapper, submapper, board, region and ROM CRC-32), the length against the state size
 and the header's total size, the CRC-32, and then the contents. A header size
 other than 64, a reserved byte other than zero and any field out of range are
 content checks and report `NESTURBATOR_ERR_STATE_INVALID`. So does a PPU
@@ -1518,12 +1521,13 @@ The header is 64 bytes, every multi-byte field little-endian:
 | 16 | 4 | behaviour revision of the saving library |
 | 20 | 2 | mapper id |
 | 22 | 1 | submapper |
-| 23 | 1 | region, 0 for NTSC |
+| 23 | 1 | region, 0 for NTSC and 1 for PAL |
 | 24 | 4 | ROM CRC-32 of the 16 header bytes, PRG ROM and CHR ROM |
 | 28 | 4 | state CRC-32 of every byte except these four |
 | 32 | 8 | frame number |
 | 40 | 8 | ticks |
-| 48 | 16 | reserved, zero |
+| 48 | 1 | board selection, 0 for default boards and 1 for FC-GMK |
+| 49 | 15 | reserved, zero |
 
 The machine fields, the whole PRG RAM (battery RAM included) and the 8 KiB CHR
 RAM (when the board has it) follow. The video frame buffer, caller's PCM output
@@ -1713,7 +1717,7 @@ Any other refusal (a supported mapper with a refused size, or a file shorter tha
 mappers.
 
 ```sh
-nesturbator-run --frames N [--rom FILE] [--region auto|ntsc|pal] [--info]
+nesturbator-run --frames N [--rom FILE] [--board fc-gmk] [--region auto|ntsc|pal] [--info]
                 [--hash-frame N]... [--hash-audio] [--dump-frame N:FILE]...
                 [--save-dir DIR [--save-interval N]]
                 [--state-at-frame N:FILE]... [--hash-state N]... [--load-state FILE]
@@ -1795,6 +1799,8 @@ nesturbator-run --version
   `nesturbator-run --version --bogus` prints the version, while
   `nesturbator-run --bogus --version` is a usage error with exit 2. It prints
   no ABI or behaviour revision.
+- `--board fc-gmk` explicitly selects the NTSC Sunsoft 5B profile and requires
+  `--rom`. It is unavailable in AccuracyCoin modes.
 - `--region auto|ntsc|pal` sets the preference when a ROM loads. Auto honors
   single-region NES 2.0 metadata and defaults legacy iNES and multi-region
   images to NTSC. Conflicting preferences and Dendy are refused. The libretro
@@ -1838,6 +1844,42 @@ nesturbator-run --version
   `nesturbator_reset` keeps the MMC1 registers and the battery RAM, because
   the cartridge sees no reset line.
 Supported NTSC MMC2: mapper 9, iNES 1 or NES 2.0 submapper 0; exactly 128 KiB PRG and CHR ROM; no trainer, RAM or four-screen.
+
+### Sunsoft 5B (FC-GMK)
+
+Supported NTSC FC-GMK requires explicit selection, mapper 69, clean iNES 1
+or NES 2 submapper 0, exactly 256 KiB PRG ROM and 128 KiB CHR ROM,
+and no trainer, battery, cartridge RAM or four-screen storage.
+
+Use `nesturbator_load_cartridge_board` with `NESTURBATOR_BOARD_FC_GMK` in C,
+`--board fc-gmk` in the runner, or set the **Cartridge board** core option to
+**FC-GMK** in RetroArch before loading content. The default loaders refuse
+mapper 69. For dual-region NES 2.0 images, also select NTSC explicitly. A failed
+load preserves the current cartridge.
+
+FC-GMK has three switchable 8 KiB PRG windows and a fixed final bank at
+`$E000-$FFFF`. The `$6000-$7FFF` window supplies read-only PRG when ROM is
+selected and open bus when absent RAM is selected. Eight 1 KiB CHR ROM banks
+and four CIRAM arrangements are switchable. Native snapshots bind the board
+and preserve mapper and PSG continuation.
+
+The FC-GMK IRQ counter counts completed CPU clocks, including DMA, JAM and
+reset. Writing command `$0D` acknowledges the mapper IRQ without clearing an
+APU IRQ. The counter advances before the write at a shared close edge, so a
+coincident acknowledge clears the wrap assertion before CPU sampling. Ordinary
+acknowledgement is based on [FME-7 cartridge measurements](https://sourceforge.net/p/fceultra/bugs/690/).
+The coincident-edge ordering and deterministic power-on defaults are emulator
+model choices. Soft reset keeps the mapper registers and clocks the counter
+through the seven reset cycles.
+
+The three 5B audio channels combine tone, shared noise and a shared envelope.
+The mapper commits the combined native and expansion level once per CPU clock
+after any register write at that boundary. The integer mix uses the measured
+relative level of a moderate 5B voice and applies a one-third gain to the
+combined FC-GMK signal before filtering. This leaves filter headroom and
+approximates the board's analog output. Its high-level compression and
+coupling are unmeasured by this model. The PSG starts silent, with tone outputs
+low and a nonzero noise seed, and keeps its phase across soft reset.
 
 - Mapper 9 (MMC2) uses one switchable 8 KiB PRG bank and three fixed final banks, four 4 KiB CHR selectors, and switchable horizontal/vertical mirroring. PPU reads in the selected FD/FE trigger rows return the old-bank byte before updating that half's latch. The initial FE latch and header-derived mirroring are deterministic project policy. The adopted full-row latch behavior is supported by a secondary reference; it is not silicon validation or a broad mapper/title claim.
 
@@ -2051,14 +2093,12 @@ callbacks are registered, only the batch callback receives audio.
 `libretro.host` checks both callback paths against direct core PCM without an
 audio device.
 
-One library instance lives from `retro_init` to `retro_deinit`. Each
-`retro_load_game` first calls `nesturbator_unload_cartridge`, and
-`retro_unload_game` calls it, so a reloaded game starts exactly as a fresh one.
-`libretro.host` loads, unloads and reloads content without `retro_deinit` and
-requires the same frames and audio each time, the test card after an unload,
-and a NULL save span after a double unload or a rejected image. The
-`core.cartridge` check compares an unloaded instance with a fresh one, field by
-field and frame by frame.
+On each content load, the adapter reads **Cartridge board** and **Region
+preference** independently. **Cartridge board** starts at **Default**. Choose
+**FC-GMK** before loading an image for that board. A successful load replaces
+the active game with a fresh instance. If a load fails, the active game and
+its save RAM stay available. Unloading returns to the test card and clears the
+save span. `libretro.host` checks these transitions through the loaded module.
 
 RetroArch's Reset (`retro_reset`) runs `nesturbator_reset()`, the console's
 soft reset, which keeps RAM and cartridge RAM; it does not unload or reload the

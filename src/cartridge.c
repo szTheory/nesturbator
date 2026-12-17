@@ -121,6 +121,8 @@ static int board_profile_ok(uint16_t mapper, uint8_t submapper, size_t prg_size,
         /* This port admits iNES 1 or NES 2-format mapper 9/submapper 0, with 128 KiB
            each of PRG and CHR ROM; all RAM forms are refused above. */
         return submapper == 0u && !chr_is_ram && prg_size == 131072u && chr_size == 131072u;
+    case 69u:
+        return submapper == 0u && !chr_is_ram && prg_size == 262144u && chr_size == 131072u;
     case 1u: {
         /* MMC1: 32 to 512 KiB of PRG (512 KiB only with 8 KiB of CHR), 8 to
            128 KiB of CHR ROM or 8 KiB of CHR RAM, and 0, 8, 16 or 32 KiB of
@@ -170,13 +172,15 @@ static int board_profile_ok(uint16_t mapper, uint8_t submapper, size_t prg_size,
 }
 
 static int validate_image(const uint8_t *image, size_t size, struct cartridge_layout *layout,
-                          int regional, enum nesturbator_region_preference preference)
+                          int regional, enum nesturbator_region_preference preference,
+                          enum nesturbator_board board)
 {
     size_t total;
     int nes2;
     uint16_t mapper;
     uint8_t submapper = 0u;
     struct nesturbator__mapper_ops probe;
+    const int fc_gmk = board == NESTURBATOR_BOARD_FC_GMK;
     const enum nesturbator_region requested = preference == NESTURBATOR_REGION_PREFERENCE_PAL
                                                   ? NESTURBATOR_REGION_PAL
                                                   : NESTURBATOR_REGION_NTSC;
@@ -187,7 +191,7 @@ static int validate_image(const uint8_t *image, size_t size, struct cartridge_la
     nes2 = (image[7] & 0x0cu) == 0x08u;
     if ((image[7] & 0x0cu) == 0x04u || (image[7] & 0x0cu) == 0x0cu)
         return 0;
-    if ((image[6] & 0x08u) != 0u || (image[7] & 0xf0u) != 0u)
+    if ((image[6] & 0x08u) != 0u || (!fc_gmk && (image[7] & 0xf0u) != 0u))
         return 0;
     layout->trainer_size = (image[6] & 4u) != 0u ? 512u : 0u;
     layout->chr_is_ram = 0;
@@ -198,6 +202,9 @@ static int validate_image(const uint8_t *image, size_t size, struct cartridge_la
         submapper = (uint8_t)(image[8] >> 4);
         if ((image[7] & 3u) != 0u || image[13] != 0u || image[14] != 0u || image[15] != 0u ||
             (regional ? (image[12] & 0xfcu) != 0u : image[12] != 0u))
+            return 0;
+        if (fc_gmk && (image[9] != 0u ||
+                       (image[12] == 2u && preference != NESTURBATOR_REGION_PREFERENCE_NTSC)))
             return 0;
         if (regional) {
             const uint8_t timing = image[12] & 3u;
@@ -230,7 +237,7 @@ static int validate_image(const uint8_t *image, size_t size, struct cartridge_la
         else if (chr_ram != 0u)
             return 0;
     } else {
-        if ((image[7] & 0xf3u) != 0u)
+        if ((image[7] & 3u) != 0u)
             return 0;
         for (size_t i = 8u; i < 16u; ++i)
             if (image[i] != 0u)
@@ -259,7 +266,9 @@ static int validate_image(const uint8_t *image, size_t size, struct cartridge_la
         }
     }
     layout->battery = (image[6] & 2u) != 0u;
-    if (mapper == 9u && layout->trainer_size != 0u)
+    if (fc_gmk && (mapper != 69u || layout->region != NESTURBATOR_REGION_NTSC))
+        return 0;
+    if ((mapper == 9u || mapper == 69u) && layout->trainer_size != 0u)
         return 0;
     if (!board_profile_ok(mapper, submapper, layout->prg_size, layout->chr_size, layout->chr_is_ram,
                           layout->ram_work, layout->ram_nv, layout->chr_nv, layout->battery))
@@ -272,7 +281,7 @@ static int validate_image(const uint8_t *image, size_t size, struct cartridge_la
         return 0;
     /* Probe the board switch before anything is allocated, so an image whose
        mapper has no board leaves the instance as it was (D-10). */
-    if (!nesturbator__mapper_ops_for(mapper, &probe))
+    if (!nesturbator__mapper_ops_for(mapper, (uint8_t)board, &probe))
         return 0;
     return 1;
 }
@@ -293,8 +302,14 @@ void nesturbator_unload_cartridge(nesturbator *inst)
 
 /* The only place a board is chosen; each board adds a case. validate_image
    probes it before allocating (D-10). */
-int nesturbator__mapper_ops_for(uint16_t id, struct nesturbator__mapper_ops *out)
+int nesturbator__mapper_ops_for(uint16_t id, uint8_t board, struct nesturbator__mapper_ops *out)
 {
+    if (board == NESTURBATOR_BOARD_FC_GMK && id == 69u) {
+        nesturbator__mapper_fc_gmk_ops(out);
+        return 1;
+    }
+    if (board != NESTURBATOR_BOARD_DEFAULT)
+        return 0;
     switch (id) {
     case 0u:
         nesturbator__mapper_nrom_ops(out);
@@ -327,7 +342,7 @@ int nesturbator__mapper_ops_for(uint16_t id, struct nesturbator__mapper_ops *out
 int nesturbator__mapper_load(struct nesturbator *nes)
 {
     memset(&nes->map, 0, sizeof nes->map);
-    if (!nesturbator__mapper_ops_for(nes->mapper.id, &nes->map.ops))
+    if (!nesturbator__mapper_ops_for(nes->mapper.id, nes->mapper.board, &nes->map.ops))
         return 0;
     nes->map.ops.init(nes);
     nes->map.ops.rebuild(nes);
@@ -336,20 +351,21 @@ int nesturbator__mapper_load(struct nesturbator *nes)
 
 static nesturbator_status load_cartridge(nesturbator *inst, const void *data, size_t size,
                                          enum nesturbator_region_preference preference,
-                                         int regional)
+                                         int regional, enum nesturbator_board board)
 {
     const uint8_t *image = (const uint8_t *)data;
     struct cartridge_layout layout;
     size_t offset, allocation_size, chr_ram_offset, ram_total;
     uint8_t *copy;
     if (inst == NULL || data == NULL ||
+        (board != NESTURBATOR_BOARD_DEFAULT && board != NESTURBATOR_BOARD_FC_GMK) ||
         (preference != NESTURBATOR_REGION_PREFERENCE_AUTO &&
          preference != NESTURBATOR_REGION_PREFERENCE_NTSC &&
          preference != NESTURBATOR_REGION_PREFERENCE_PAL)) {
         return NESTURBATOR_ERR_ARGUMENT;
     }
     memset(&layout, 0, sizeof layout);
-    if (!validate_image(image, size, &layout, regional, preference))
+    if (!validate_image(image, size, &layout, regional, preference, board))
         return NESTURBATOR_ERR_CARTRIDGE;
     offset = 16u + layout.trainer_size;
     allocation_size = size;
@@ -423,6 +439,7 @@ static nesturbator_status load_cartridge(nesturbator *inst, const void *data, si
     /* iNES: mapper number from flags 6 and 7; NES2: bits 8-11 in byte 8 and the
        submapper in its high nibble. The per-board profile decides what the validator accepts. */
     memset(&inst->mapper, 0, sizeof inst->mapper);
+    inst->mapper.board = (uint8_t)board;
     inst->mapper.id = (uint16_t)((image[6] >> 4) | (image[7] & 0xf0u));
     if ((image[7] & 0x0cu) == 0x08u) {
         inst->mapper.id = (uint16_t)(inst->mapper.id | ((image[8] & 0x0fu) << 8));
@@ -434,6 +451,11 @@ static nesturbator_status load_cartridge(nesturbator *inst, const void *data, si
         inst->mapper.reg.mmc2.mirror = (uint8_t)((image[6] & 1u) != 0u ? 0u : 1u);
         inst->mapper.reg.mmc2.latch[0] = 1u;
         inst->mapper.reg.mmc2.latch[1] = 1u;
+    } else if (board == NESTURBATOR_BOARD_FC_GMK) {
+        /* Deterministic 5B startup model. These are fresh-load defaults,
+           so mapper rebuild after state load must not apply them. */
+        inst->mapper.reg.fc_gmk.psg.noise_lfsr = 1u;
+        inst->mapper.reg.fc_gmk.psg.envelope_hold = 1u;
     }
     /* The ROM's identity for save states: the header, PRG ROM and CHR ROM, computed once from
        bytes that never change. The trainer only seeds RAM and CHR RAM starts zeroed, so neither
@@ -464,14 +486,22 @@ static nesturbator_status load_cartridge(nesturbator *inst, const void *data, si
 
 nesturbator_status nesturbator_load_cartridge(nesturbator *inst, const void *data, size_t size)
 {
-    return load_cartridge(inst, data, size, NESTURBATOR_REGION_PREFERENCE_AUTO, 0);
+    return load_cartridge(inst, data, size, NESTURBATOR_REGION_PREFERENCE_AUTO, 0,
+                          NESTURBATOR_BOARD_DEFAULT);
 }
 
 nesturbator_status nesturbator_load_cartridge_region(nesturbator *inst, const void *data,
                                                      size_t size,
                                                      enum nesturbator_region_preference preference)
 {
-    return load_cartridge(inst, data, size, preference, 1);
+    return load_cartridge(inst, data, size, preference, 1, NESTURBATOR_BOARD_DEFAULT);
+}
+
+nesturbator_status nesturbator_load_cartridge_board(nesturbator *inst, const void *data,
+                                                    size_t size, enum nesturbator_board board,
+                                                    enum nesturbator_region_preference preference)
+{
+    return load_cartridge(inst, data, size, preference, 1, board);
 }
 
 enum nesturbator_region nesturbator_get_region(const nesturbator *inst)

@@ -8,8 +8,8 @@
   },
   "compatibility": {
     "abi": 1,
-    "behaviour_revision": 25,
-    "state_format": 12
+    "behaviour_revision": 26,
+    "state_format": 13
   },
   "region": {
     "route": "ntsc-only-base-api",
