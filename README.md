@@ -2156,6 +2156,53 @@ approximates the board's analog output. Its high-level compression and
 coupling are unmeasured by this model. The PSG starts silent, with tone outputs
 low and a nonzero noise seed, and keeps its phase across soft reset.
 
+### Sweeping a game library
+
+`scripts/sweep.cmake` runs every `.nes` file under a folder, each in its own runner process,
+and counts how the titles behave. It needs CMake and a built or downloaded `nesturbator-run`:
+
+```sh
+cmake -DRUNNER=build/ci/runner/nesturbator-run -DLIBRARY=/path/to/games -P scripts/sweep.cmake
+```
+
+The `-D` variables come before `-P`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RUNNER` | required | The `nesturbator-run` program. |
+| `LIBRARY` | required | The folder to search, with its subfolders, for files ending in `.nes` in any letter case. |
+| `OUT` | `.local/sweep` in the repository | Where the results go. |
+| `FRAMES` | 1800 | Frames to run for each title. |
+| `WINDOW` | `61:FRAMES`, or `1:FRAMES` when `FRAMES` is under 61 | The frames `FIRST:LAST` whose audio decides silent or not, as for `--audio-window`. |
+| `TIMEOUT` | 60 | Seconds allowed for each title. |
+
+Each title has one of seven outcomes:
+
+- `ran non-silent` and `ran silent`: all frames ran, and the audio window was not or was silent.
+- `refused`: the cartridge was rejected. The report also counts these by reason.
+- `jammed`: the CPU hit a JAM opcode.
+- `timed out`: the run was still going after `TIMEOUT` seconds.
+- `crashed`: the runner ended abnormally.
+- `failed`: the runner could not read or run the title for a reason that is not a refusal.
+
+`OUT/report.txt` holds the settings and the counts. `OUT/titles.tsv` holds the outcome, the
+refusal reason and the path relative to `LIBRARY` of each title, separated by tabs. Titles
+appear only in the output folder, never on the console, so keep that folder private if the list
+of games is. An interrupted run leaves `report.txt` empty and `titles.tsv` partial, and it
+leaves `OUT/sweep-work` behind: remove that folder by hand before the next run.
+
+The library is only read. Battery saves go to a temporary folder under `OUT/sweep-work`, and
+the script refuses an `OUT` that is `LIBRARY` or inside it. An empty result, with no `.nes` file
+found, is an error.
+
+Limits:
+
+- Zipped files are not read.
+- Symbolic links to folders are not followed.
+- Only the default board is used, so mapper 69 titles are counted as refused.
+- Old-format (iNES 1) images run with NTSC timing.
+- On Windows, a title whose name is outside the ANSI code page may be counted as failed.
+
 ## The libretro core
 
 `libretro/` builds the core that libretro frontends such as RetroArch load.
