@@ -1766,12 +1766,22 @@ geometries, truncation, trailing bytes, and images larger than 64 MiB; the
 runner prints a diagnostic on stderr and exits 1 for rejected content. It names the
 reason: `nesturbator-run: four-screen cartridges are not supported`,
 `nesturbator-run: MMC6 (mapper 4, submapper 1) is not supported`,
-`nesturbator-run: mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk`, or
-`nesturbator-run: mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 7 and 9`.
-Any other refusal (a supported mapper with a refused size, or a file shorter than the
-16-byte header) gets the generic `malformed or unsupported cartridge` line naming the same seven
-mappers. With `--board fc-gmk` a refused cartridge gets the
-[FC-GMK profile](#sunsoft-5b-fc-gmk) line instead. A load that fails for a reason other than the
+`nesturbator-run: mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk`,
+`nesturbator-run: mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 7 and 9`,
+`nesturbator-run: unrecognised header format in flags 7`,
+`nesturbator-run: Dendy timing is not supported`,
+`nesturbator-run: region conflict: the header declares NTSC, the region preference is PAL` (or the
+reverse),
+`nesturbator-run: iNES 1 header sets console type or reserved bytes`,
+`nesturbator-run: mapper N is not supported with PAL timing` (only when the same image loads with
+NTSC timing; an NES 2.0 image with a submapper other than 0 reads
+`mapper N submapper S is not supported with PAL timing`), or
+`nesturbator-run: file length does not match the header sizes`.
+Anything that the header and the file size cannot establish, such as a supported mapper with a
+refused layout or a file shorter than the 16-byte header, gets the generic
+`malformed or unsupported cartridge` line naming the same seven mappers. With `--board fc-gmk` a
+refused cartridge with a readable header gets the [FC-GMK profile](#sunsoft-5b-fc-gmk) line
+instead, and one without it gets the generic line. A load that fails for a reason other than the
 cartridge prints `nesturbator-run: cannot load cartridge (status N)`.
 
 ```sh
@@ -1779,7 +1789,7 @@ nesturbator-run --frames N [--rom FILE] [--board fc-gmk] [--region auto|ntsc|pal
                 [--hash-frame N]... [--hash-audio] [--dump-frame N:FILE]...
                 [--save-dir DIR [--save-interval N]]
                 [--state-at-frame N:FILE]... [--hash-state N]... [--load-state FILE]
-                [--raise-after N[:SIG[:K]]]
+                [--audio-window FIRST:LAST] [--raise-after N[:SIG[:K]]]
 nesturbator-run --version
 ```
 
@@ -1794,7 +1804,7 @@ nesturbator-run --version
   `max`. `--bench` cannot be combined with `--frames` or `--movie` and needs `--rom`; any other
   misuse (0, above 1000000, given twice) exits 2. It also refuses `--accuracycoin-page`,
   `--raise-after`, `--dump-frame`, `--state-at-frame`, `--hash-state`, `--save-dir`,
-  `--save-interval` and `--load-state`, each with exit 2 and its own message, because file I/O and
+  `--save-interval`, `--load-state` and `--audio-window`, each with exit 2 and its own message, because file I/O and
   loaded starts would pollute the timing. Example stderr:
 
   ```
@@ -1812,6 +1822,14 @@ nesturbator-run --version
   timing the save and the load separately from the frame, so `frame_us` stays comparable. It adds
   the `save_us` and `load_us` lines after `frame_us`. A save or load failure exits 1. Standard
   output is unchanged.
+- `--audio-window FIRST:LAST` says whether a stretch of sound is silent. Frames are counted from
+  1 and both ends are included. After the run it adds one line, after the `--hash-audio` lines
+  when both are given: `audio frames FIRST-LAST silent` or `audio frames FIRST-LAST non-silent`.
+  Silent means every sample in the window is equal. The output filters decay after a sound
+  stops, so a window just after a sound can read non-silent. Without the option, output is
+  unchanged. LAST may not exceed the frame count (or the movie's), with `--load-state` FIRST
+  must come after the state's frame, and the option cannot be combined with `--bench` or an
+  AccuracyCoin mode; each of these exits 2.
 - `--raise-after N[:SIG[:K]]` is a test aid: after frame N the runner signals its own
   process K times (K defaults to 1) with SIG, so a stop lands at a known frame. SIG is `int`
   or `term` on POSIX (default `term`) and `int` or `break` on Windows (default `break`). It
@@ -2066,7 +2084,7 @@ On SIGTERM or SIGINT the runner finishes the current frame, writes the battery s
 
 On Linux and macOS the `runner.signal.*` tests send real SIGTERM and SIGINT from another process and require exit 0 within 2 s with the whole save and no temp file, and a second SIGTERM to end a runner that is blocked writing to a full pipe. They also show that a signal during loading leaves a load error's status in charge, and that a second SIGTERM ends a runner held inside its exit flush.
 
-A stopped run exits 1 when something requested was not produced: a `--hash-frame`, `--hash-state`, `--state-at-frame` or `--dump-frame` beyond the last finished frame, `--hash-audio`, or a movie that did not reach its end. The line after the stop line names the first such option on the command line, for example `nesturbator-run: not reached: --hash-frame 6`, and standard output gains nothing. A stopped run prints no audio hash, because it would cover a truncated run. A `--frames` count not reached is not a failure, so a launcher that runs open-ended (`--frames 4294967295 --save-dir DIR`, no hash or dump options) and stops it gets 0. A signal that arrives after the last frame changes nothing: the run is complete, exits 0 and prints its audio hash.
+A stopped run exits 1 when something requested was not produced: a `--hash-frame`, `--hash-state`, `--state-at-frame` or `--dump-frame` beyond the last finished frame, an `--audio-window` ending beyond it, `--hash-audio`, or a movie that did not reach its end. The line after the stop line names the first such option on the command line, for example `nesturbator-run: not reached: --hash-frame 6`, and standard output gains nothing. A stopped run prints no audio hash, because it would cover a truncated run. A `--frames` count not reached is not a failure, so a launcher that runs open-ended (`--frames 4294967295 --save-dir DIR`, no hash or dump options) and stops it gets 0. A signal that arrives after the last frame changes nothing: the run is complete, exits 0 and prints its audio hash.
 
 On Windows the runner handles Ctrl+C, Ctrl+Break and console close the same way. SIGTERM is not a Windows mechanism. A forced termination (TerminateProcess, taskkill /F, power loss) cannot be handled; the last committed .sav survives it. Logoff and shutdown are not handled. `--accuracycoin-page` installs no stop handlers. On Windows `runner.stop.win_handler` calls the console handler directly (Ctrl+C and Ctrl+Break handled once and declined after, logoff and shutdown declined, a close event held until the exit sequence is done or its cap passes), and `runner.stop.win_console` sends a real Ctrl+Break through the runner's own console and requires exit 0 with a whole save and no temp file.
 
@@ -2107,10 +2125,11 @@ load preserves the current cartridge.
 The **Cartridge board** option applies to every game loaded while it is set,
 and frontends often remember it per core. Set it back to **Default** before
 loading other games: with **FC-GMK** selected, any other cartridge is refused.
-When a refusal involves this option, the core logs one warning to the frontend
-log: with **FC-GMK** selected, for any refused cartridge (a refused mapper 69
-load also names the profile limits and the Region preference), and with
-**Default**, only for a mapper 69 header. A successful load logs nothing.
+Every refused load gives its reason, as described under
+[the libretro core](#the-libretro-core). With **FC-GMK** selected the reason
+names this option (a refused mapper 69 load also names the profile limits and
+the Region preference), and with **Default** a mapper 69 header gets a hint to
+try **FC-GMK**. A successful load logs nothing.
 
 FC-GMK has three switchable 8 KiB PRG windows and a fixed final bank at
 `$E000-$FFFF`. The `$6000-$7FFF` window supplies read-only PRG when ROM is
@@ -2137,6 +2156,61 @@ combined FC-GMK signal before filtering. This leaves filter headroom and
 approximates the board's analog output. Its high-level compression and
 coupling are unmeasured by this model. The PSG starts silent, with tone outputs
 low and a nonzero noise seed, and keeps its phase across soft reset.
+
+### Sweeping a game library
+
+`scripts/sweep.cmake` runs every `.nes` file under a folder, each in its own runner process,
+and counts how the titles behave. It needs CMake and a `nesturbator-run` that has
+`--audio-window`: one built from this source, or a download newer than 0.1.35. With an older one
+the script stops before writing anything.
+
+```sh
+cmake -DRUNNER=build/ci/runner/nesturbator-run -DLIBRARY=/path/to/games -P scripts/sweep.cmake
+```
+
+The `-D` variables come before `-P`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RUNNER` | required | The `nesturbator-run` program. |
+| `LIBRARY` | required | The folder to search, with its subfolders, for files ending in `.nes` in any letter case. Names starting `._` (macOS metadata) are skipped. |
+| `OUT` | `.local/sweep` in the repository | Where the results go. |
+| `FRAMES` | 1800 | Frames to run for each title. |
+| `WINDOW` | `61:FRAMES`, or `1:FRAMES` when `FRAMES` is under 61 | The frames `FIRST:LAST` whose audio decides silent or not, as for `--audio-window`. |
+| `TIMEOUT` | 60 | Seconds allowed for each title. |
+
+Each title has one of seven outcomes:
+
+- `ran non-silent` and `ran silent`: all frames ran, and the audio window was not or was silent.
+- `refused`: the cartridge was rejected. The report also counts these by reason.
+- `jammed`: the CPU hit a JAM opcode.
+- `timed out`: the run was still going after `TIMEOUT` seconds.
+- `crashed`: the runner ended abnormally.
+- `failed`: the runner could not read or run the title for a reason that is not a refusal.
+
+`OUT/report.txt` holds the settings and the counts. `OUT/titles.tsv` holds the outcome, the
+refusal reason and the path relative to `LIBRARY` of each title, separated by tabs (a tab or line
+break inside a name is written as a space). Titles
+appear only in the output folder, never on the console, so keep that folder private if the list
+of games is. An interrupted run leaves `report.txt` empty and `titles.tsv` partial, and it
+leaves `OUT/sweep-work` behind: remove that folder by hand before the next run.
+
+The library is only read. An `OUT/report.txt` or `OUT/titles.tsv` already there is removed and
+made again, so a link to a title is not written through. Battery saves go to a temporary folder
+under `OUT/sweep-work`, and the script refuses an `OUT` that is `LIBRARY` or inside it. An empty result, with no `.nes` file
+found, is an error.
+
+Limits:
+
+- No buttons are pressed, so a title that only makes a sound at start-up, or waits at a silent
+  menu, is counted `ran silent`. `-DWINDOW=1:1800` includes the first second.
+- Zipped files are not read.
+- Outside Windows, `RUNNER`, `LIBRARY` and `OUT` may not contain a backslash. File names under
+  `LIBRARY` may.
+- Symbolic links to folders are not followed.
+- Only the default board is used, so mapper 69 titles are counted as refused.
+- Old-format (iNES 1) images run with NTSC timing.
+- On Windows, a title whose name is outside the ANSI code page may be counted as failed.
 
 ## The libretro core
 
@@ -2173,6 +2247,21 @@ soft reset, which keeps RAM and cartridge RAM; it does not unload or reload the
 game. With no content it changes nothing. `libretro.host` compares the frames
 after a reset with those of a direct-API instance given the same frames, reset
 and frames.
+
+The picture is reported with the shape it has on a television, using the pixel
+aspect ratios on the [NESdev Overscan page](https://www.nesdev.org/wiki/Overscan):
+128:105 (about 1.219) for NTSC and 9440000:6384411 (about 1.479) for PAL. The
+frontend's own aspect setting can override it. The remap menu names the buttons
+Up, Down, Left, Right, Select, Start, B and A for both ports.
+
+When a load fails, the core logs one warning to the frontend log and sends the
+same text to the frontend as one on-screen message. A refused cartridge reads
+`nesturbator: cartridge refused:` followed by the reason the runner prints (the
+mapper 69 and FC-GMK hints name the **Cartridge board** option instead of
+`--board`). Other failures read `nesturbator: load failed:` followed by the
+reason. A frontend without the extended message call gets the older message
+call, and a frontend with neither still just sees the load fail. Whether the
+message is drawn after a failed load is up to the frontend.
 
 Game Genie 6- and 8-letter codes are accepted through the libretro cheat
 callbacks, with up to 16 active codes and unsupported codes refused with a

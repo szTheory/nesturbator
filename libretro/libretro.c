@@ -19,6 +19,7 @@
 #include "convert.h"
 #include "libretro.h"
 #include "nesturbator.h"
+#include "reject.h"
 
 #define NT_WIDTH 256u
 #define NT_HEIGHT 240u
@@ -310,8 +311,11 @@ void retro_get_system_info(struct retro_system_info *info)
 }
 
 /* L7642, L6247-6305: geometry and timing. The rates are exact fractions in
-   the core; dividing them here is the only floating point, and it stays in
-   the adapter. aspect_ratio 0 means width / height. */
+   the core; dividing them here and the two aspect ratios are the only floating
+   point, and it stays in the adapter. aspect_ratio is the shape of the whole
+   256x240 picture on a TV: the pixel aspect, 8:7 for NTSC and 2950000:2128137
+   for PAL (https://www.nesdev.org/wiki/Overscan), times 256/240. The region
+   changes only at load, so no geometry update is needed later. */
 void retro_get_system_av_info(struct retro_system_av_info *info)
 {
     nesturbator_info ni;
@@ -326,7 +330,9 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
     info->geometry.base_height = NT_HEIGHT;
     info->geometry.max_width = NT_WIDTH;
     info->geometry.max_height = NT_HEIGHT;
-    info->geometry.aspect_ratio = 0.0f;
+    info->geometry.aspect_ratio = nesturbator_get_region(inst) == NESTURBATOR_REGION_PAL
+                                      ? (float)(9440000.0 / 6384411.0)
+                                      : (float)(128.0 / 105.0);
     if (ni.fps_den != 0u) {
         info->timing.fps = (double)ni.fps_num / (double)ni.fps_den;
     }
@@ -622,41 +628,63 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code)
     cheat_rebuild();
 }
 
-/* The mapper number of an iNES or NES 2.0 header is 69 (Sunsoft FME-7/5B), read with the loader's
-   NES 2.0 rule. Source: https://www.nesdev.org/wiki/NES_2.0 and https://www.nesdev.org/wiki/INES */
-static bool is_mapper_69(const uint8_t *b, size_t len)
-{
-    uint32_t mapper;
+/* The names in the frontend's remap menu (libretro.h: SET_INPUT_DESCRIPTORS), matching the ids
+   retro_run reads. File scope because the strings must stay valid until the game is unloaded. */
+static const struct retro_input_descriptor input_descriptors[17] = {
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_UP, "Up"},
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_DOWN, "Down"},
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_LEFT, "Left"},
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_RIGHT, "Right"},
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_SELECT, "Select"},
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_START, "Start"},
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_B, "B"},
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_A, "A"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_UP, "Up"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_DOWN, "Down"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_LEFT, "Left"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_RIGHT, "Right"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_SELECT, "Select"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_START, "Start"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_B, "B"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_A, "A"},
+    {0u, 0u, 0u, 0u, NULL}};
 
-    if (len < 16u || b[0] != 'N' || b[1] != 'E' || b[2] != 'S' || b[3] != 0x1au)
-        return false;
-    mapper = (uint32_t)(b[6] >> 4) | (uint32_t)(b[7] & 0xf0u);
-    if ((b[7] & 0x0cu) == 0x08u)
-        mapper |= (uint32_t)(b[8] & 0x0fu) << 8;
-    return mapper == 69u;
-}
+#define NT_LOAD_FAILED "nesturbator: load failed: "
 
-/* Names the Cartridge board option when a refused cartridge depends on it. */
-static void log_board_refusal(const struct retro_game_info *game, enum nesturbator_board board)
+/* Tells the player why a load failed, in two independent ways: one WARN line in the frontend's
+   log and one on-screen message (libretro.h: GET_MESSAGE_INTERFACE_VERSION, SET_MESSAGE_EXT,
+   SET_MESSAGE for older frontends). A frontend with neither still just sees the load fail. */
+static void report_refusal(const char *prefix, const char *sentence)
 {
-    if (log_cb == NULL)
+    /* Static: a frontend should copy the string, but it costs nothing to keep it alive. */
+    static char text[256];
+    unsigned version = 0u;
+    struct retro_message_ext extended;
+    struct retro_message legacy;
+
+    (void)snprintf(text, sizeof text, "%s%s", prefix, sentence);
+    if (log_cb != NULL)
+        log_cb(RETRO_LOG_WARN, "%s\n", text);
+
+    memset(&extended, 0, sizeof extended);
+    extended.msg = text;
+    extended.duration = 5000u;
+    extended.priority = 3u;
+    extended.level = RETRO_LOG_ERROR;
+    extended.target = RETRO_MESSAGE_TARGET_OSD;
+    extended.type = RETRO_MESSAGE_TYPE_NOTIFICATION;
+    extended.progress = -1;
+    if (env_cb(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION, &version) && version >= 1u &&
+        env_cb(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &extended))
         return;
-    if (board == NESTURBATOR_BOARD_FC_GMK && is_mapper_69((const uint8_t *)game->data, game->size))
-        log_cb(RETRO_LOG_WARN, "nesturbator: cartridge refused: this mapper 69 load does not fit "
-                               "the FC-GMK profile (256 KiB PRG ROM, 128 KiB CHR ROM, no RAM, "
-                               "NTSC); check the cartridge and the Region preference\n");
-    else if (board == NESTURBATOR_BOARD_FC_GMK)
-        log_cb(RETRO_LOG_WARN,
-               "nesturbator: cartridge refused: the Cartridge board option FC-GMK "
-               "accepts only the NTSC FC-GMK profile (mapper 69); set it to Default "
-               "for other games\n");
-    else if (is_mapper_69((const uint8_t *)game->data, game->size))
-        log_cb(RETRO_LOG_WARN, "nesturbator: cartridge refused: this is mapper 69; set the core "
-                               "option Cartridge board to FC-GMK and reload\n");
+    legacy.msg = text;
+    legacy.frames = 300u;
+    (void)env_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &legacy);
 }
 
 /* L7761. Stage a replacement machine and its presentation buffer before
-   retiring the active game. A refused replacement keeps all adapter state. */
+   retiring the active game. A refused replacement keeps all adapter state and tells the player
+   why through report_refusal. */
 bool retro_load_game(const struct retro_game_info *game)
 {
     enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
@@ -667,21 +695,37 @@ bool retro_load_game(const struct retro_game_info *game)
     uint8_t *replacement_save = NULL;
     size_t replacement_save_size = 0u;
     size_t replacement_scratch_size;
+    const char *failure = "out of memory";
+    char detail[64];
 
-    if (game != NULL && (game->data == NULL || game->size == 0u))
+    /* Without an environment there is no frontend to tell. */
+    if (env_cb == NULL)
         return false;
-    if (inst == NULL || env_cb == NULL)
+    if (game != NULL && (game->data == NULL || game->size == 0u)) {
+        report_refusal(NT_LOAD_FAILED, "no content data");
         return false;
-    replacement = create_machine();
-    if (replacement == NULL)
+    }
+    /* A NULL instance means retro_init was not called or could not create one. */
+    replacement = inst != NULL ? create_machine() : NULL;
+    if (replacement == NULL) {
+        report_refusal(NT_LOAD_FAILED, "the core could not be created");
         return false;
+    }
     if (game != NULL) {
         region = load_region_preference();
         board = load_board_preference();
         nesturbator_status status =
             nesturbator_load_cartridge_board(replacement, game->data, game->size, board, region);
-        if (status == NESTURBATOR_ERR_CARTRIDGE)
-            log_board_refusal(game, board);
+        if (status == NESTURBATOR_ERR_CARTRIDGE) {
+            char reason[256];
+            nesturbator_host_reject_reason((const uint8_t *)game->data, game->size, board, region,
+                                           NESTURBATOR_HOST_LIBRETRO, reason, sizeof reason);
+            report_refusal("nesturbator: cartridge refused: ", reason);
+            failure = NULL; /* Already reported. */
+        } else if (status != NESTURBATOR_OK && status != NESTURBATOR_ERR_NO_MEMORY) {
+            (void)snprintf(detail, sizeof detail, "cannot load cartridge (status %d)", (int)status);
+            failure = detail;
+        }
         if (status != NESTURBATOR_OK)
             goto refuse;
     }
@@ -692,8 +736,10 @@ bool retro_load_game(const struct retro_game_info *game)
         if (replacement_scratch == NULL)
             goto refuse;
     }
-    if (!env_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format))
+    if (!env_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) {
+        failure = "the frontend does not support the XRGB8888 pixel format";
         goto refuse;
+    }
     if (game != NULL)
         (void)nesturbator_get_memory(replacement, NESTURBATOR_MEMORY_SAVE_RAM, &replacement_save,
                                      &replacement_save_size);
@@ -708,9 +754,13 @@ bool retro_load_game(const struct retro_game_info *game)
     save_size = replacement_save_size;
     nesturbator_get_palette(inst, palette, 512u);
     cheat_clear_all();
+    /* The environment call takes a non-const pointer; the frontend only reads it. */
+    (void)env_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void *)input_descriptors);
     return true;
 
 refuse:
+    if (failure != NULL)
+        report_refusal(NT_LOAD_FAILED, failure);
     free(replacement_scratch);
     nesturbator_destroy(replacement);
     return false;

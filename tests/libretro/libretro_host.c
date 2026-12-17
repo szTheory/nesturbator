@@ -201,6 +201,25 @@ static unsigned region_options_v2_calls, region_variables_calls, region_queries;
 static unsigned board_queries;
 static bool refuse_pixel_format;
 
+/* The frontend's message calls: what it offers and what the core sent. */
+static unsigned host_message_version; /* 0: the version query is unsupported */
+static bool refuse_messages;
+static bool refuse_log_interface;
+static unsigned message_ext_calls, message_calls, message_frames;
+static struct retro_message_ext message_ext;
+static char message_text[256];
+
+/* The NES button each joypad id drives, indexed by RETRO_DEVICE_ID_JOYPAD_*. */
+static const uint8_t button_bits[9] = {NESTURBATOR_BUTTON_B,      0u,
+                                       NESTURBATOR_BUTTON_SELECT, NESTURBATOR_BUTTON_START,
+                                       NESTURBATOR_BUTTON_UP,     NESTURBATOR_BUTTON_DOWN,
+                                       NESTURBATOR_BUTTON_LEFT,   NESTURBATOR_BUTTON_RIGHT,
+                                       NESTURBATOR_BUTTON_A};
+
+/* The remap menu names the core last sent, up to and including the terminator. */
+static unsigned descriptor_calls, descriptor_count;
+static struct retro_input_descriptor descriptors[32];
+
 static bool RETRO_CALLCONV env(unsigned cmd, void *data)
 {
     env_calls++;
@@ -245,7 +264,39 @@ static bool RETRO_CALLCONV env(unsigned cmd, void *data)
         }
         return false;
     }
+    if (cmd == RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS) {
+        const struct retro_input_descriptor *sent = data;
+        descriptor_calls++;
+        descriptor_count = 0u;
+        while (descriptor_count < 31u && sent[descriptor_count].description != NULL) {
+            descriptors[descriptor_count] = sent[descriptor_count];
+            descriptor_count++;
+        }
+        descriptors[descriptor_count] = sent[descriptor_count];
+        return true;
+    }
+    if (cmd == RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION) {
+        if (refuse_messages || host_message_version == 0u)
+            return false;
+        *(unsigned *)data = host_message_version;
+        return true;
+    }
+    if (cmd == RETRO_ENVIRONMENT_SET_MESSAGE_EXT) {
+        message_ext_calls++;
+        message_ext = *(const struct retro_message_ext *)data;
+        (void)snprintf(message_text, sizeof message_text, "%s", message_ext.msg);
+        return !refuse_messages;
+    }
+    if (cmd == RETRO_ENVIRONMENT_SET_MESSAGE) {
+        const struct retro_message *message = data;
+        message_calls++;
+        message_frames = message->frames;
+        (void)snprintf(message_text, sizeof message_text, "%s", message->msg);
+        return !refuse_messages;
+    }
     if (cmd == RETRO_ENVIRONMENT_GET_LOG_INTERFACE) {
+        if (refuse_log_interface)
+            return false;
         if (data != NULL) {
             ((struct retro_log_callback *)data)->log = log_printf;
         }
@@ -327,11 +378,6 @@ static void RETRO_CALLCONV on_poll(void)
 
 static int16_t RETRO_CALLCONV input(unsigned port, unsigned device, unsigned index, unsigned id)
 {
-    static const uint8_t button_bits[9] = {NESTURBATOR_BUTTON_B,      0u,
-                                           NESTURBATOR_BUTTON_SELECT, NESTURBATOR_BUTTON_START,
-                                           NESTURBATOR_BUTTON_UP,     NESTURBATOR_BUTTON_DOWN,
-                                           NESTURBATOR_BUTTON_LEFT,   NESTURBATOR_BUTTON_RIGHT,
-                                           NESTURBATOR_BUTTON_A};
     input_calls++;
     if (port > 1u || device != RETRO_DEVICE_JOYPAD || index != 0u || id >= 9u) {
         CHECK(0);
@@ -341,6 +387,49 @@ static int16_t RETRO_CALLCONV input(unsigned port, unsigned device, unsigned ind
 }
 
 static void compare_with_ppm(const char *path);
+
+/* One load sent one list: eight buttons on each of two ports, each named for the NES button its id
+   drives, then the terminator. */
+static void check_descriptors(unsigned calls_before)
+{
+    static const struct {
+        uint8_t bit;
+        const char *name;
+    } names[8] = {{NESTURBATOR_BUTTON_UP, "Up"},         {NESTURBATOR_BUTTON_DOWN, "Down"},
+                  {NESTURBATOR_BUTTON_LEFT, "Left"},     {NESTURBATOR_BUTTON_RIGHT, "Right"},
+                  {NESTURBATOR_BUTTON_SELECT, "Select"}, {NESTURBATOR_BUTTON_START, "Start"},
+                  {NESTURBATOR_BUTTON_B, "B"},           {NESTURBATOR_BUTTON_A, "A"}};
+    unsigned seen[2] = {0u, 0u};
+
+    CHECK_EQ_U64(descriptor_calls, calls_before + 1u);
+    CHECK_EQ_U64(descriptor_count, 16u);
+    CHECK(descriptors[descriptor_count].description == NULL);
+    for (unsigned n = 0u; n < descriptor_count; ++n) {
+        const struct retro_input_descriptor *d = &descriptors[n];
+        CHECK(d->port < 2u && d->id < 9u);
+        CHECK_EQ_U64(d->device, RETRO_DEVICE_JOYPAD);
+        CHECK_EQ_U64(d->index, 0u);
+        if (d->port >= 2u || d->id >= 9u)
+            continue;
+        for (unsigned button = 0u; button < 8u; ++button) {
+            if (names[button].bit == button_bits[d->id]) {
+                CHECK(strcmp(d->description, names[button].name) == 0);
+                seen[d->port] |= 1u << button;
+            }
+        }
+    }
+    CHECK_EQ_HEX(seen[0], 0xffu);
+    CHECK_EQ_HEX(seen[1], 0xffu);
+}
+
+/* The console's picture shape: the pixel ratio for the region times 256/240. */
+static void check_aspect(float aspect, unsigned region)
+{
+    const double expected = region == RETRO_REGION_PAL ? 9440000.0 / 6384411.0 : 128.0 / 105.0;
+    const double diff = (double)aspect - expected;
+
+    CHECK(diff < 0.000001 && diff > -0.000001);
+}
 
 static void check_input_frame_parity(unsigned char *image, size_t image_size, const char *runner,
                                      const char *rom_path, const char *ppm_path)
@@ -4736,6 +4825,142 @@ static void check_board_warning(const struct retro_game_info *game, const char *
     CHECK(strstr(log_message, third) != NULL);
 }
 
+/* One refused load: one WARN line and one message call, both carrying the reason. version 1
+   offers SET_MESSAGE_EXT; version 0 leaves only the older SET_MESSAGE. */
+static void check_refusal(const struct retro_game_info *game, unsigned version, const char *reason)
+{
+    int logs = log_calls;
+    unsigned extended = message_ext_calls;
+    unsigned legacy = message_calls;
+
+    host_message_version = version;
+    log_message[0] = '\0';
+    message_text[0] = '\0';
+    CHECK(!p_load_game(game));
+    CHECK_EQ_U64((uint64_t)(log_calls - logs), 1u);
+    CHECK_EQ_U64((uint64_t)log_level, (uint64_t)RETRO_LOG_WARN);
+    CHECK(strstr(log_message, reason) != NULL);
+    CHECK_EQ_U64(message_ext_calls - extended, version >= 1u ? 1u : 0u);
+    CHECK_EQ_U64(message_calls - legacy, version >= 1u ? 0u : 1u);
+    CHECK(strstr(message_text, reason) != NULL);
+    CHECK(strncmp(log_message, message_text, strlen(message_text)) == 0);
+    if (version >= 1u) {
+        CHECK_EQ_U64(message_ext.target, RETRO_MESSAGE_TARGET_OSD);
+        CHECK_EQ_U64(message_ext.type, RETRO_MESSAGE_TYPE_NOTIFICATION);
+        CHECK_EQ_U64(message_ext.level, RETRO_LOG_ERROR);
+        CHECK_EQ_U64(message_ext.duration, 5000u);
+        CHECK_EQ_U64(message_ext.priority, 3u);
+        CHECK(message_ext.progress == -1);
+    } else {
+        CHECK_EQ_U64(message_frames, 300u);
+    }
+}
+
+static int refusal_mode(const char *module_path)
+{
+    static uint8_t image[16u + INES_PRG_BANK + INES_CHR_BANK];
+    struct retro_game_info game = {0};
+    struct ines_spec spec = {0};
+
+    CHECK(module_open(module_path));
+    if (module == NULL)
+        CHECK_DONE();
+    resolve_all();
+    CHECK_EQ_U64(missing, 0u);
+    if (missing != 0u) {
+        module_close();
+        CHECK_DONE();
+    }
+    p_set_environment(env);
+    p_init();
+
+    spec.prg_16k = 1u;
+    spec.chr_8k = 1u;
+    game.data = image;
+    game.size = ines_build(image, sizeof image, &spec);
+    CHECK_EQ_U64(game.size, sizeof image);
+    image[6] |= 0x08u; /* four-screen */
+    check_refusal(&game, 1u, "four-screen");
+    check_refusal(&game, 0u, "four-screen");
+
+    /* Every message command refused: the load still just fails, and is still logged once. */
+    refuse_messages = true;
+    {
+        int logs = log_calls;
+        CHECK(!p_load_game(&game));
+        CHECK_EQ_U64((uint64_t)(log_calls - logs), 1u);
+    }
+    refuse_messages = false;
+
+    /* A header that conflicts with the Region preference. */
+    spec.nes2 = 1u;
+    game.size = ines_build(image, sizeof image, &spec);
+    host_region = "PAL";
+    check_refusal(&game, 1u, "region conflict");
+    host_region = NULL;
+
+    /* An iNES 1 header with a reserved byte in use. */
+    spec.nes2 = 0u;
+    game.size = ines_build(image, sizeof image, &spec);
+    image[12] = 1u;
+    check_refusal(&game, 1u, "console type or reserved bytes");
+
+    /* Mapper 9 loads with NTSC timing and not with PAL timing. */
+    {
+        static uint8_t mmc2[16u + 8u * INES_PRG_BANK + 16u * INES_CHR_BANK];
+        struct ines_spec nine = {0};
+        struct retro_game_info other = {0};
+
+        nine.mapper = 9u;
+        nine.prg_16k = 8u;
+        nine.chr_8k = 16u;
+        other.data = mmc2;
+        other.size = ines_build(mmc2, sizeof mmc2, &nine);
+        CHECK_EQ_U64(other.size, sizeof mmc2);
+        host_region = "PAL";
+        check_refusal(&other, 1u, "mapper 9 is not supported with PAL timing");
+        host_region = NULL;
+    }
+
+    /* Failures that are not about the cartridge. */
+    spec.nes2 = 0u;
+    game.size = ines_build(image, sizeof image, &spec);
+    refuse_pixel_format = true;
+    check_refusal(&game, 1u, "load failed: the frontend does not support the XRGB8888");
+    refuse_pixel_format = false;
+    game.size = 0u;
+    check_refusal(&game, 1u, "load failed: no content data");
+
+    /* No log interface: the load still fails and the message is still sent. */
+    p_deinit();
+    refuse_log_interface = true;
+    p_set_environment(env);
+    p_init();
+    game.size = ines_build(image, sizeof image, &spec);
+    image[6] |= 0x08u;
+    {
+        int logs = log_calls;
+        unsigned sent = message_ext_calls;
+
+        host_message_version = 1u;
+        message_text[0] = '\0';
+        CHECK(!p_load_game(&game));
+        CHECK_EQ_U64((uint64_t)(log_calls - logs), 0u);
+        CHECK_EQ_U64(message_ext_calls - sent, 1u);
+        CHECK(strstr(message_text, "four-screen") != NULL);
+    }
+    refuse_log_interface = false;
+
+    /* A load with no instance says so, and does not guess that memory ran out. */
+    p_deinit();
+    p_set_environment(env);
+    check_refusal(&game, 1u, "load failed: the core could not be created");
+
+    p_deinit();
+    module_close();
+    CHECK_DONE();
+}
+
 static void fc_gmk_option_cycle(const char *module_path, unsigned options_version)
 {
     static uint8_t image[FC_GMK_FIXTURE_IMAGE_SIZE];
@@ -4893,8 +5118,8 @@ static void fc_gmk_option_cycle(const char *module_path, unsigned options_versio
     p_run();
     CHECK(video_data_nonnull && video_width == W && video_height == H);
 
-    /* With the default board only a mapper 69 header is worth a warning. Mapper 5 is refused
-       quietly, as is NES 2.0 mapper 325, whose low byte alone reads as 69; NROM loads quietly. */
+    /* Every refusal names its reason: mapper 5 by number, and NES 2.0 mapper 325, whose low byte
+       alone reads as 69, with no Cartridge board hint. NROM loads quietly. */
     host_board = "default";
     {
         static uint8_t nrom[16u + 16384u + 8192u] = {'N', 'E', 'S', 0x1a, 1, 1};
@@ -4902,12 +5127,14 @@ static void fc_gmk_option_cycle(const char *module_path, unsigned options_versio
 
         other.data = nrom;
         other.size = sizeof nrom;
-        quiet = log_calls;
         nrom[6] = 0x50u;
-        CHECK(!p_load_game(&other));
+        check_board_warning(&other, "cartridge refused", "mapper 5 ", "not supported");
         nrom[7] = 0x48u;
         nrom[8] = 0x01u;
-        CHECK(!p_load_game(&other));
+        check_board_warning(&other, "cartridge refused", "mapper 325 ", "not supported");
+        CHECK(strstr(log_message, "Cartridge board") == NULL);
+        CHECK(strstr(log_message, "FC-GMK") == NULL);
+        quiet = log_calls;
         nrom[6] = 0u;
         nrom[7] = 0u;
         nrom[8] = 0u;
@@ -4951,7 +5178,9 @@ static void check_region_controls(const char *runner, const char *rom_path)
     }
     rom[12] = 2u;
     host_region = NULL;
+    unsigned sent = descriptor_calls;
     CHECK(p_load_game(&game));
+    check_descriptors(sent);
     CHECK_EQ_U64(p_get_region(), RETRO_REGION_NTSC);
     uint8_t *save = p_get_memory_data(RETRO_MEMORY_SAVE_RAM);
     CHECK(save != NULL);
@@ -5086,6 +5315,7 @@ static void check_loaded_rates(unsigned region)
     CHECK_EQ_U64(p_get_region(), region);
     CHECK(av.timing.fps > expected - 1e-9 && av.timing.fps < expected + 1e-9);
     CHECK(av.timing.sample_rate == 48000.0);
+    check_aspect(av.geometry.aspect_ratio, region);
 }
 
 static void check_pal_pcm_delivery(nesturbator *direct, nesturbator_frame *io)
@@ -5249,6 +5479,9 @@ int main(int argc, char **argv)
     if (argc == 5 && strcmp(argv[1], "--mmc2-parity") == 0) {
         return mmc2_parity(argv[2], argv[3], argv[4]);
     }
+    if (argc == 3 && strcmp(argv[1], "--refusal") == 0) {
+        return refusal_mode(argv[2]);
+    }
     if (argc == 4 && strcmp(argv[1], "--cheats") == 0) {
         return cheats_mode(argv[2], argv[3]);
     }
@@ -5273,6 +5506,7 @@ int main(int argc, char **argv)
                         "       libretro.host --mmc2-parity <module> <runner> <workdir>\n"
                         "       libretro.host --fc-gmk <module>\n"
                         "       libretro.host --cheats <module> <workdir>\n"
+                        "       libretro.host --refusal <module>\n"
                         "       libretro.host --fixture-role-selftest\n"
                         "       libretro.host --serialize <module> <rom>...\n"
                         "       libretro.host --runahead <module> [--short] <rom>...\n"
@@ -5391,7 +5625,11 @@ int main(int argc, char **argv)
 
     /* No content remains supported: the test card, in XRGB8888. */
     pixel_format_calls = 0;
-    CHECK(p_load_game(NULL));
+    {
+        unsigned sent = descriptor_calls;
+        CHECK(p_load_game(NULL));
+        check_descriptors(sent);
+    }
     CHECK_EQ_U64(pixel_format_calls, 1);
     CHECK_EQ_U64(pixel_format, RETRO_PIXEL_FORMAT_XRGB8888);
 
@@ -5401,6 +5639,7 @@ int main(int argc, char **argv)
     CHECK_EQ_U64(av.geometry.base_height, 240);
     CHECK_EQ_U64(av.geometry.max_width, 256);
     CHECK_EQ_U64(av.geometry.max_height, 240);
+    check_aspect(av.geometry.aspect_ratio, RETRO_REGION_NTSC);
     fps_diff = av.timing.fps - 39375000.0 / 655171.0;
     CHECK(fps_diff < 1e-9 && fps_diff > -1e-9);
     CHECK(av.timing.sample_rate == 48000.0);

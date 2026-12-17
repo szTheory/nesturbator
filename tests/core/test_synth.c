@@ -84,6 +84,146 @@ static void check_kernel_tables(void)
     CHECK(nesturbator__tnd_mix[15][15][127] <= 32767u);
 }
 
+/* HOST-04. Volume 0 adds nothing to the mix and the mixer never falls as a level rises. Each
+   table or channel reports one failure, not one per cell. */
+static void check_tnd_table_never_falls(void)
+{
+    int triangle = 1, noise = 1, dmc = 1;
+    for (unsigned t = 0u; t < 16u; t++) {
+        for (unsigned n = 0u; n < 16u; n++) {
+            for (unsigned d = 0u; d < 128u; d++) {
+                uint16_t here = nesturbator__tnd_mix[t][n][d];
+                if (t > 0u && here < nesturbator__tnd_mix[t - 1u][n][d])
+                    triangle = 0;
+                if (n > 0u && here < nesturbator__tnd_mix[t][n - 1u][d])
+                    noise = 0;
+                if (d > 0u && here < nesturbator__tnd_mix[t][n][d - 1u])
+                    dmc = 0;
+            }
+        }
+    }
+    CHECK(triangle);
+    CHECK(noise);
+    CHECK(dmc);
+}
+
+/* Pulse 1, pulse 2 and noise (channel 3) all sounding at constant volume 15, with the
+   triangle and DMC held at a level. */
+static void sound_apu_channels(struct nesturbator *nes)
+{
+    memset(&nes->apu, 0, sizeof nes->apu);
+    nes->apu.enabled = 0x0fu;
+    for (unsigned channel = 0u; channel < 2u; channel++) {
+        nes->apu.pulse[channel].reg[0] = 0xdfu; /* duty 3, constant volume 15 */
+        nes->apu.pulse[channel].timer = 0x100u;
+        nes->apu.pulse[channel].phase = 0u;
+        nes->apu.pulse[channel].length = 1u;
+    }
+    nes->apu.triangle.timer = 2u;
+    nes->apu.triangle.length = 1u;
+    nes->apu.triangle.linear = 1u;
+    nes->apu.noise.reg[0] = 0x1fu;
+    nes->apu.noise.length = 1u;
+    nes->apu.noise.lfsr = 0u;
+    nes->apu.dmc.output = 64u;
+}
+
+static void check_apu_volume(void)
+{
+    nesturbator *inst = make();
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return;
+    struct nesturbator *nes = (struct nesturbator *)inst;
+    static const unsigned channels[3] = {0u, 1u, 3u};
+    for (unsigned i = 0u; i < 3u; i++) {
+        unsigned channel = channels[i];
+        sound_apu_channels(nes);
+        CHECK(nesturbator__apu_channel_level(nes, channel) > 0u);
+        uint8_t *control = channel == 3u ? &nes->apu.noise.reg[0] : &nes->apu.pulse[channel].reg[0];
+        uint8_t *decay =
+            channel == 3u ? &nes->apu.noise.env_decay : &nes->apu.pulse[channel].env_decay;
+
+        nes->apu.enabled &= (uint8_t) ~(1u << channel);
+        uint16_t without = nesturbator__apu_mixed_level(nes);
+        nes->apu.enabled = 0x0fu;
+
+        /* Constant volume 0, whatever the envelope holds. */
+        *control = 0xd0u;
+        *decay = 15u;
+        CHECK_EQ_U64(nesturbator__apu_channel_level(nes, channel), 0u);
+        CHECK_EQ_U64(nesturbator__apu_mixed_level(nes), without);
+        /* Envelope mode with the decay level at 0. */
+        *control = 0xcfu;
+        *decay = 0u;
+        CHECK_EQ_U64(nesturbator__apu_channel_level(nes, channel), 0u);
+        CHECK_EQ_U64(nesturbator__apu_mixed_level(nes), without);
+
+        int never_falls = 1;
+        uint16_t previous = without;
+        for (unsigned volume = 0u; volume < 16u; volume++) {
+            *control = (uint8_t)(0xd0u | volume);
+            uint16_t level = nesturbator__apu_mixed_level(nes);
+            if (level < previous)
+                never_falls = 0;
+            previous = level;
+        }
+        CHECK(never_falls);
+        CHECK(previous > without);
+    }
+    nesturbator_destroy(inst);
+}
+
+/* The FC-GMK tone channels, with register 7 = 0x3F holding the tone and noise gates open. */
+static void check_fc_gmk_volume(void)
+{
+    nesturbator *inst = make();
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return;
+    struct nesturbator *nes = (struct nesturbator *)inst;
+    struct nesturbator__psg_5b *psg = &nes->mapper.reg.fc_gmk.psg;
+    memset(psg, 0, sizeof *psg);
+    psg->regs[7] = 0x3fu;
+    CHECK_EQ_U64(nesturbator__mapper_fc_gmk_audio_level(nes), 0u);
+
+    for (unsigned channel = 0u; channel < 3u; channel++) {
+        /* The other two channels keep sounding at volume 8. */
+        psg->regs[8] = psg->regs[9] = psg->regs[10] = 8u;
+        psg->regs[8u + channel] = 0u;
+        uint32_t without = nesturbator__mapper_fc_gmk_audio_level(nes);
+        CHECK(without > 0u);
+
+        int never_falls = 1;
+        uint32_t previous = without;
+        for (unsigned volume = 0u; volume < 16u; volume++) {
+            psg->regs[8u + channel] = (uint8_t)volume;
+            uint32_t level = nesturbator__mapper_fc_gmk_audio_level(nes);
+            if (level < previous)
+                never_falls = 0;
+            previous = level;
+        }
+        CHECK(never_falls);
+        CHECK(previous > without);
+
+        psg->regs[8u + channel] = 0x10u; /* envelope mode */
+        psg->envelope_level = 0u;
+        CHECK_EQ_U64(nesturbator__mapper_fc_gmk_audio_level(nes), without);
+        never_falls = 1;
+        previous = without;
+        for (unsigned envelope = 0u; envelope < 32u; envelope++) {
+            psg->envelope_level = (uint8_t)envelope;
+            uint32_t level = nesturbator__mapper_fc_gmk_audio_level(nes);
+            if (level < previous)
+                never_falls = 0;
+            previous = level;
+        }
+        CHECK(never_falls);
+        CHECK(previous > without);
+    }
+    nesturbator_destroy(inst);
+}
+
 static void check_integrator_round_trip(void)
 {
     nesturbator *inst = make();
@@ -252,6 +392,9 @@ static void check_dc_filter_and_frame_path(void)
 int main(void)
 {
     check_kernel_tables();
+    check_tnd_table_never_falls();
+    check_apu_volume();
+    check_fc_gmk_volume();
     check_integrator_round_trip();
     check_filters_and_chunked_drain();
     check_transition_observer_order();

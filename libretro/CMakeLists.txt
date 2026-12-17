@@ -4,7 +4,7 @@
 # in the export table.
 add_library(nesturbator_libretro MODULE libretro.c)
 target_include_directories(nesturbator_libretro PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(nesturbator_libretro PRIVATE nesturbator::nesturbator nesturbator_host)
+target_link_libraries(nesturbator_libretro PRIVATE nesturbator_host nesturbator::nesturbator)
 # No "lib" prefix: the frontend and the release name it nesturbator_libretro.
 # CMake gives a MODULE the suffix .so on macOS; RetroArch expects .dylib.
 set_target_properties(nesturbator_libretro PROPERTIES

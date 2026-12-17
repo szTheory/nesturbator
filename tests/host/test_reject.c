@@ -1,0 +1,229 @@
+/* HOST-02: for each refused image the loader answers NESTURBATOR_ERR_CARTRIDGE
+ * and the shared reason function gives the sentence a player should read. */
+#include <stdint.h>
+#include <string.h>
+
+#include "../check.h"
+#include "../ines.h"
+#include "nesturbator.h"
+#include "reject.h"
+
+#define LIST "supported mappers are 0, 1, 2, 3, 4, 7 and 9"
+#define GENERIC "malformed or unsupported cartridge (status 7); " LIST
+#define FLAGS7 "unrecognised header format in flags 7"
+#define DENDY "Dendy timing is not supported"
+#define CONFLICT_PAL "region conflict: the header declares NTSC, the region preference is PAL"
+#define CONFLICT_NTSC "region conflict: the header declares PAL, the region preference is NTSC"
+#define DIRTY "iNES 1 header sets console type or reserved bytes"
+#define PAL_9 "mapper 9 is not supported with PAL timing"
+#define LENGTH "file length does not match the header sizes"
+#define GMK_RUNNER                                                                                 \
+    "FC-GMK profile refused (status 7); expected NTSC mapper 69/submapper 0, 256 KiB PRG, "        \
+    "128 KiB CHR, and no trainer, battery, four-screen or cartridge RAM"
+#define GMK_69                                                                                     \
+    "this mapper 69 load does not fit the FC-GMK profile (256 KiB PRG ROM, 128 KiB CHR ROM, no "   \
+    "RAM, NTSC); check the cartridge and the Region preference"
+#define GMK_OTHER                                                                                  \
+    "the Cartridge board option FC-GMK accepts only the NTSC FC-GMK profile (mapper 69); set it "  \
+    "to Default for other games"
+
+#define AUTO NESTURBATOR_REGION_PREFERENCE_AUTO
+#define NTSC NESTURBATOR_REGION_PREFERENCE_NTSC
+#define PAL NESTURBATOR_REGION_PREFERENCE_PAL
+
+static uint8_t image[16u + INES_TRAINER_SIZE + 16u * INES_PRG_BANK + 16u * INES_CHR_BANK + 1u];
+static nesturbator *inst;
+
+static void row(int line, size_t size, enum nesturbator_board board,
+                enum nesturbator_region_preference preference, enum nesturbator_host_front front,
+                const char *expected)
+{
+    char reason[256];
+    int status = (int)nesturbator_load_cartridge_board(inst, image, size, board, preference);
+
+    memset(reason, 'x', sizeof reason);
+    nesturbator_host_reject_reason(image, size, board, preference, front, reason, sizeof reason);
+    if (status != NESTURBATOR_ERR_CARTRIDGE || strcmp(reason, expected) != 0 ||
+        strlen(reason) >= 200u) {
+        fprintf(stderr, "%s:%d: status %d, reason \"%s\", expected \"%s\"\n", __FILE__, line,
+                status, reason, expected);
+        check_failures++;
+    }
+}
+
+/* A default-board row; the sentence is the same on both fronts. */
+#define ROW(size, preference, expected)                                                            \
+    do {                                                                                           \
+        row(__LINE__, size, NESTURBATOR_BOARD_DEFAULT, preference, NESTURBATOR_HOST_RUNNER,        \
+            expected);                                                                             \
+        row(__LINE__, size, NESTURBATOR_BOARD_DEFAULT, preference, NESTURBATOR_HOST_LIBRETRO,      \
+            expected);                                                                             \
+    } while (0)
+
+/* An FC-GMK board row: each front has its own sentence. */
+#define GMK_ROW(size, preference, runner, libretro)                                                \
+    do {                                                                                           \
+        row(__LINE__, size, NESTURBATOR_BOARD_FC_GMK, preference, NESTURBATOR_HOST_RUNNER,         \
+            runner);                                                                               \
+        row(__LINE__, size, NESTURBATOR_BOARD_FC_GMK, preference, NESTURBATOR_HOST_LIBRETRO,       \
+            libretro);                                                                             \
+    } while (0)
+
+/* Builds into image and returns the size. */
+static size_t build(uint16_t mapper, uint8_t prg_16k, uint8_t chr_8k, uint8_t nes2)
+{
+    struct ines_spec spec = {0};
+    size_t size;
+
+    spec.mapper = mapper;
+    spec.prg_16k = prg_16k;
+    spec.chr_8k = chr_8k;
+    spec.nes2 = nes2;
+    memset(image, 0, sizeof image);
+    size = ines_build(image, sizeof image, &spec);
+    CHECK(size != 0u);
+    return size;
+}
+
+static size_t nrom(uint8_t nes2)
+{
+    return build(0u, 1u, 1u, nes2);
+}
+
+static void check_malformed(void)
+{
+    size_t size = nrom(0u);
+
+    ROW(15u, AUTO, GENERIC);
+    GMK_ROW(15u, AUTO, GENERIC, GENERIC);
+    image[0] = 'X';
+    ROW(size, AUTO, GENERIC);
+    GMK_ROW(size, AUTO, GENERIC, GENERIC);
+    image[0] = 'N';
+    image[7] = 0x04u;
+    ROW(size, AUTO, FLAGS7);
+    GMK_ROW(size, AUTO, GENERIC, GENERIC);
+    /* An unrecognised format is reported before anything read from the other flags. */
+    image[6] |= 0x08u;
+    image[7] = 0x0cu;
+    ROW(size, AUTO, FLAGS7);
+}
+
+static void check_boards(void)
+{
+    struct ines_spec spec = {0};
+    size_t size = nrom(0u);
+
+    image[6] |= 0x08u;
+    ROW(size, AUTO, "four-screen cartridges are not supported");
+    size = build(4u, 2u, 1u, 1u);
+    image[8] = 0x10u;
+    ROW(size, AUTO, "MMC6 (mapper 4, submapper 1) is not supported");
+    size = build(69u, 16u, 16u, 0u);
+    row(__LINE__, size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_HOST_RUNNER,
+        "mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk");
+    row(__LINE__, size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_HOST_LIBRETRO,
+        "this is mapper 69; it may load with the core option Cartridge board set to FC-GMK; change "
+        "it and reload");
+    size = build(5u, 1u, 1u, 0u);
+    ROW(size, AUTO, "mapper 5 is not supported; " LIST);
+
+    /* A listed mapper with a layout its board refuses stays generic. */
+    size = nrom(0u);
+    image[6] |= 0x02u;
+    ROW(size, AUTO, GENERIC);
+
+    spec.mapper = 69u;
+    spec.prg_16k = 16u;
+    spec.chr_8k = 16u;
+    {
+        static const uint8_t trainer[INES_TRAINER_SIZE] = {0};
+        spec.trainer = trainer;
+        size = ines_build(image, sizeof image, &spec);
+    }
+    CHECK(size != 0u);
+    GMK_ROW(size, AUTO, GMK_RUNNER, GMK_69);
+    size = nrom(0u);
+    GMK_ROW(size, AUTO, GMK_RUNNER, GMK_OTHER);
+}
+
+static void check_timing(void)
+{
+    size_t size = nrom(1u);
+
+    image[12] = 3u;
+    ROW(size, AUTO, DENDY);
+    image[12] = 0u;
+    ROW(size, PAL, CONFLICT_PAL);
+    image[12] = 1u;
+    ROW(size, NTSC, CONFLICT_NTSC);
+
+    size = nrom(0u);
+    image[9] = 1u;
+    ROW(size, AUTO, DIRTY);
+    image[9] = 0u;
+    image[15] = 1u;
+    ROW(size, AUTO, DIRTY);
+    image[15] = 0u;
+    image[7] |= 0x01u;
+    ROW(size, AUTO, DIRTY);
+
+    /* PAL timing is the reason only when the same image loads with NTSC timing. */
+    size = build(9u, 8u, 16u, 0u);
+    ROW(size, PAL, PAL_9);
+    size = build(9u, 8u, 16u, 1u);
+    image[12] = 1u;
+    ROW(size, AUTO, PAL_9);
+    image[12] = 2u;
+    ROW(size, PAL, PAL_9);
+    size = build(9u, 2u, 16u, 1u);
+    image[12] = 1u;
+    ROW(size, AUTO, GENERIC);
+    size = build(9u, 2u, 16u, 0u);
+    ROW(size, PAL, GENERIC);
+
+    /* When only the submapper is refused at PAL timing, the sentence names it. */
+    size = build(2u, 2u, 0u, 1u);
+    image[8] = 0x20u;
+    image[11] = 7u; /* 8 KiB of CHR RAM */
+    image[12] = 1u;
+    ROW(size, AUTO, "mapper 2 submapper 2 is not supported with PAL timing");
+    size = build(4u, 2u, 1u, 1u);
+    image[8] = 0x40u;
+    image[12] = 1u;
+    ROW(size, AUTO, "mapper 4 submapper 4 is not supported with PAL timing");
+}
+
+static void check_length(void)
+{
+    size_t size = nrom(0u);
+
+    ROW(size - 1u, AUTO, LENGTH);
+    ROW(size + 1u, AUTO, LENGTH);
+    size = nrom(1u);
+    ROW(size - 1u, AUTO, LENGTH);
+    /* NES 2.0 exponent-form sizes are not recomputed, so these stay generic. */
+    image[9] = 0x0fu;
+    ROW(size, AUTO, GENERIC);
+}
+
+int main(void)
+{
+    const nesturbator_config template_config = NESTURBATOR_CONFIG_INIT;
+    size_t size;
+
+    CHECK_EQ_U64(nesturbator_create(&template_config, &inst), NESTURBATOR_OK);
+    if (inst == NULL)
+        CHECK_DONE();
+    check_malformed();
+    check_boards();
+    check_timing();
+    check_length();
+    /* Positive control: the builder's plain NROM image loads. */
+    size = nrom(0u);
+    CHECK_EQ_U64(
+        nesturbator_load_cartridge_board(inst, image, size, NESTURBATOR_BOARD_DEFAULT, AUTO),
+        NESTURBATOR_OK);
+    nesturbator_destroy(inst);
+    CHECK_DONE();
+}

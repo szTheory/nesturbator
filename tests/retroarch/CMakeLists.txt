@@ -57,7 +57,7 @@ endif()
 # library and the host converter. nesteroids repeats frames in adjacent pairs, so a screenshot
 # can name two indices.
 add_executable(frame_index frame_index.c bmp_ppm.c ${PROJECT_SOURCE_DIR}/runner/clock.c)
-target_link_libraries(frame_index PRIVATE nesturbator nesturbator_host)
+target_link_libraries(frame_index PRIVATE nesturbator_host nesturbator)
 target_include_directories(frame_index PRIVATE ${PROJECT_SOURCE_DIR}/tests ${PROJECT_SOURCE_DIR}/src
   ${PROJECT_SOURCE_DIR}/runner)
 target_compile_definitions(frame_index PRIVATE

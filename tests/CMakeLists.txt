@@ -46,6 +46,29 @@ nesturbator_runner_test(NAME runner.hash_audio.silent
     "audio transitions sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     "audio pcm sha256 bfd6d535131a45e8a31340082147c4928edd44f2e05fe127081a1900b3cc0edc")
 
+# SWEEP-01: --audio-window says whether the PCM of a frame window is silent (every sample equal).
+# dabg.nes is silent for its first frames and sounds within 600, so 1:10 shows the range is honoured.
+nesturbator_runner_test(NAME runner.audio_window.testcard
+  ARGS --frames 1 --audio-window 1:1
+  EXIT 0 EXPECT "audio frames 1-1 silent")
+nesturbator_runner_test(NAME runner.audio_window.silent_rom
+  ARGS --rom ${PROJECT_SOURCE_DIR}/tests/roms/nesteroids.nes --frames 600 --audio-window 1:600
+  EXIT 0 EXPECT "audio frames 1-600 silent")
+nesturbator_runner_test(NAME runner.audio_window.sounding_rom
+  ARGS --rom ${PROJECT_SOURCE_DIR}/tests/roms/dabg.nes --frames 600 --audio-window 1:600
+  EXIT 0 EXPECT "audio frames 1-600 non-silent")
+nesturbator_runner_test(NAME runner.audio_window.narrow
+  ARGS --rom ${PROJECT_SOURCE_DIR}/tests/roms/dabg.nes --frames 600 --audio-window 1:10
+  EXIT 0 EXPECT "audio frames 1-10 silent")
+# The line follows the unchanged --hash-audio lines of runner.hash_audio.silent.
+nesturbator_runner_test(NAME runner.audio_window.after_hash
+  ARGS --frames 1 --hash-audio --audio-window 1:1
+  EXIT 0
+  EXPECT
+    "audio transitions sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    "audio pcm sha256 bfd6d535131a45e8a31340082147c4928edd44f2e05fe127081a1900b3cc0edc"
+    "audio frames 1-1 silent")
+
 # SND-04: a fixed-point FFT checks the five locked APU reference periods.
 add_executable(runner.spectral runner/test_spectral.c)
 target_link_libraries(runner.spectral PRIVATE nesturbator::nesturbator)
@@ -302,6 +325,57 @@ nesturbator_runner_test(NAME runner.usage.raise_after.accuracycoin
   ARGS --accuracycoin-page 2 --rom ${PROJECT_SOURCE_DIR}/tests/roms/none.nes --scoreboard s
   --raise-after 1 EXIT 2 EXPECT_ERR "--raise-after")
 
+# --audio-window limits, incompatible modes and stops. The usage text always names the option, so
+# each test matches the message itself.
+function(runner_audio_window_usage case message)
+  nesturbator_runner_test(NAME runner.audio_window.usage.${case}
+    ARGS ${ARGN} EXIT 2 IGNORE_STDOUT EXPECT_ERR "nesturbator-run: ${message}")
+endfunction()
+set(window_form "--audio-window needs FIRST:LAST with 1 <= FIRST <= LAST")
+runner_audio_window_usage(zero "${window_form}" --frames 2 --audio-window 0:1)
+runner_audio_window_usage(reversed "${window_form}" --frames 2 --audio-window 2:1)
+runner_audio_window_usage(no_colon "${window_form}" --frames 2 --audio-window 1)
+runner_audio_window_usage(no_last "${window_form}" --frames 2 --audio-window 1:)
+runner_audio_window_usage(twice "--audio-window may be specified once"
+  --frames 2 --audio-window 1:1 --audio-window 1:1)
+runner_audio_window_usage(beyond "--audio-window 3 is beyond the requested frame count"
+  --frames 2 --audio-window 1:3)
+set(window_rom ${PROJECT_SOURCE_DIR}/tests/roms/none.nes)
+runner_audio_window_usage(bench "--audio-window cannot be combined with --bench"
+  --rom ${window_rom} --bench 2 --audio-window 1:1)
+set(window_accuracy "--audio-window cannot be combined with AccuracyCoin modes")
+runner_audio_window_usage(accuracycoin_page "${window_accuracy}"
+  --accuracycoin-page 2 --rom ${window_rom} --scoreboard s --audio-window 1:1)
+runner_audio_window_usage(accuracycoin_inventory "${window_accuracy}"
+  --accuracycoin-inventory --rom ${window_rom} --audio-window 1:1)
+runner_audio_window_usage(accuracycoin_observe "${window_accuracy}"
+  --accuracycoin-observe 2 --rom ${window_rom} --frames 200 --accuracycoin-output d
+  --audio-window 1:1)
+runner_audio_window_usage(accuracycoin_collect "${window_accuracy}"
+  --accuracycoin-collect d --rom ${window_rom} --audio-window 1:1)
+# A stop before LAST misses the request; a stop at or after LAST still reports it.
+nesturbator_runner_test(NAME runner.audio_window.stop_before
+  ARGS --frames 3 --raise-after 1 --audio-window 1:2
+  EXIT 1 EXPECT_ERR "nesturbator-run: not reached: --audio-window 1:2")
+nesturbator_runner_test(NAME runner.audio_window.stop_after
+  ARGS --frames 3 --raise-after 2 --audio-window 1:2
+  EXIT 0 EXPECT "audio frames 1-2 silent")
+
+# SWEEP-02, SWEEP-03: the library sweep, on copies of tracked and generated images only.
+add_executable(runner.sweep_fixture runner/sweep_fixture.c)
+target_include_directories(runner.sweep_fixture PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+nesturbator_warnings(runner.sweep_fixture)
+target_compile_definitions(runner.sweep_fixture PRIVATE
+  $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+add_test(NAME runner.sweep
+  COMMAND ${CMAKE_COMMAND}
+    -DRUNNER=$<TARGET_FILE:nesturbator-run>
+    -DFIXTURE=$<TARGET_FILE:runner.sweep_fixture>
+    -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/sweep
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/sweep.cmake)
+set_tests_properties(runner.sweep PROPERTIES TIMEOUT 180)
+
 # RUN-01 (D-07, D-09 to D-11): --state-at-frame and --load-state. runner.state_mutate makes the
 # corrupt copies at test time (CMake cannot compute a CRC-32); no state file is committed. Each
 # runner.state.<case> runs in its own scratch directory, so the cases are safe under ctest -j.
@@ -384,6 +458,7 @@ runner_state_case(nmi_wrong_load)
 runner_state_case(range_frames)
 runner_state_case(range_hash_frame)
 runner_state_case(range_state)
+runner_state_case(range_audio_window)
 runner_state_case(every_frame)
 set_tests_properties(runner.save.mismatch runner.save.unwritable runner.state.reject_game
   PROPERTIES LABELS exit_status)
@@ -1494,6 +1569,12 @@ target_link_libraries(host.convert PRIVATE nesturbator_host)
 nesturbator_warnings(host.convert)
 add_test(NAME host.convert COMMAND host.convert)
 
+# HOST-02: the loader refuses each image and the shared reason function names why.
+add_executable(host.reject host/test_reject.c)
+target_link_libraries(host.reject PRIVATE nesturbator_host nesturbator::nesturbator)
+nesturbator_warnings(host.reject)
+add_test(NAME host.reject COMMAND host.reject)
+
 # D-11: the public header alone, as C17 and as C++, warnings as errors in
 # every preset. Building is the test; running only shows it linked.
 add_executable(header.c header/header_c.c)
@@ -1860,6 +1941,11 @@ set_tests_properties(libretro.host PROPERTIES FIXTURES_REQUIRED testframe_ppm)
 add_test(NAME libretro.fc_gmk_fixture
   COMMAND libretro.host --fc-gmk $<TARGET_FILE:nesturbator_libretro>)
 set_tests_properties(libretro.fc_gmk_fixture PROPERTIES TIMEOUT 30)
+
+# HOST-02: a refused load sends its reason as a message call and a log line.
+add_test(NAME libretro.refusal
+  COMMAND libretro.host --refusal $<TARGET_FILE:nesturbator_libretro>)
+set_tests_properties(libretro.refusal PROPERTIES TIMEOUT 30)
 
 # Exercise the owned MMC2 fixture through the public library, runner and actual module.
 set(NESTURBATOR_MMC2_PARITY_DIR ${CMAKE_CURRENT_BINARY_DIR}/libretro-mmc2-parity)

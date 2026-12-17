@@ -16,7 +16,7 @@ else()
 endif()
 
 add_executable(nesturbator-run main.c accuracycoin.c movie.c sha256.c audio_hash.c ppm.c save.c state_file.c stop.c clock.c bench.c)
-target_link_libraries(nesturbator-run PRIVATE nesturbator::nesturbator nesturbator_host)
+target_link_libraries(nesturbator-run PRIVATE nesturbator_host nesturbator::nesturbator)
 target_include_directories(nesturbator-run PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(nesturbator-run PRIVATE
   NESTURBATOR_SOURCE_REVISION="${NESTURBATOR_SOURCE_REVISION}"

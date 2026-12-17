@@ -1,7 +1,7 @@
 /* nesturbator-run: the headless runner.
  *
  *   nesturbator-run --frames N [--rom FILE] [--board fc-gmk] [--hash-frame N]... [--hash-audio]
- *                   [--dump-frame N:FILE]...
+ *                   [--audio-window FIRST:LAST] [--dump-frame N:FILE]...
  *   nesturbator-run --movie FILE [--rom FILE] [--board fc-gmk] [--hash-audio]
  *                   [--dump-frame N:FILE]...
  *   nesturbator-run --accuracycoin-page N --rom FILE --scoreboard FILE
@@ -25,6 +25,13 @@
  *
  * The hash is SHA-256 over the 256x240 native pixels as little-endian
  * uint16_t, row-major, top row first; never over the image (D-16).
+ *
+ * With --audio-window FIRST:LAST (1-based, inclusive) it prints one line after the run, after
+ * the audio hash lines: "audio frames FIRST-LAST silent" when every PCM sample of those frames is
+ * equal, else "audio frames FIRST-LAST non-silent". The output filters decay after a sound stops,
+ * so a window just after a sound can read non-silent. It cannot be combined with --bench or an
+ * AccuracyCoin mode; LAST may not exceed the frame count, and FIRST must come after a loaded
+ * state's frame.
  *
  * For each --dump-frame N:FILE it writes frame N to FILE as a binary PPM (P6),
  * 256x240, in the RGB of nesturbator_get_palette, converted by the loop the
@@ -51,7 +58,8 @@
  * after frame N (a test aid); SIG is int or term on POSIX (default term), int or break on Windows
  * (default break). --accuracycoin-page installs no stop handlers; a signal there has its default
  * action. A stop that missed a requested output (a --hash-frame, --hash-state, --state-at-frame
- * or --dump-frame beyond the last finished frame, --hash-audio, the end of a --movie) exits 1,
+ * or --dump-frame beyond the last finished frame, an --audio-window ending beyond it,
+ * --hash-audio, the end of a --movie) exits 1,
  * names the first such option on stderr after "not reached:" and prints no audio hash; a
  * --frames count not reached is not a failure. See runner/stop.h and the README section Stopping
  * the runner.
@@ -71,6 +79,7 @@
 #include "movie.h"
 #include "nesturbator.h"
 #include "ppm.h"
+#include "reject.h"
 #include "save.h"
 #include "sha256.h"
 #include "state_file.h"
@@ -90,7 +99,7 @@ static void print_usage(FILE *out)
         "[--hash-audio] [--dump-frame N:FILE]... [--save-dir DIR [--save-interval N]]\n"
         "                      [--state-at-frame N:FILE]... [--hash-state N]... "
         "[--load-state FILE]\n"
-        "                      [--raise-after N[:SIG[:K]]]\n"
+        "                      [--audio-window FIRST:LAST] [--raise-after N[:SIG[:K]]]\n"
         "       nesturbator-run --accuracycoin-page N --rom FILE --scoreboard FILE\n"
         "       nesturbator-run --accuracycoin-inventory --rom FILE\n"
         "       nesturbator-run --accuracycoin-observe PAGE --rom FILE --frames N "
@@ -112,6 +121,8 @@ static void print_usage(FILE *out)
         "  --info               print the active region and exact frame/audio rate fractions\n"
         "  --hash-frame N       print the SHA-256 of frame N (1 <= N <= --frames)\n"
         "  --hash-audio         print SHA-256 of canonical transitions and signed PCM\n"
+        "  --audio-window FIRST:LAST  print silent or non-silent for the audio of frames FIRST "
+        "to LAST; silent means every sample in the window is equal\n"
         "  --dump-frame N:FILE  write frame N to FILE as a binary PPM (P6)\n"
         "  --save-dir DIR       load and keep DIR/<rom name>.sav (needs --rom)\n"
         "  --save-interval N    with --save-dir, also write a changed save every N frames\n"
@@ -307,6 +318,10 @@ typedef struct options {
     int movie_argi;
     const char *load_state_path;
     int hash_audio;
+    /* --audio-window, 1-based and inclusive; last 0 means not requested. */
+    uint32_t audio_window_first;
+    uint32_t audio_window_last;
+    int audio_window_argi;
     int show_version;
     int show_help;
     const char *save_dir;
@@ -498,6 +513,16 @@ static int parse_options(int argc, char **argv, options *o)
             if (!parse_count(value, &n) || n > 1000000u)
                 return usage("--bench needs one whole number from 1 to 1000000");
             o->bench_frames = n;
+        } else if (strcmp(arg, "--audio-window") == 0) {
+            const char *colon = value != NULL ? strchr(value, ':') : NULL;
+            if (o->audio_window_last != 0u)
+                return usage("--audio-window may be specified once");
+            if (colon == NULL ||
+                !parse_count_n(value, (size_t)(colon - value), &o->audio_window_first) ||
+                !parse_count(colon + 1, &o->audio_window_last) ||
+                o->audio_window_first > o->audio_window_last)
+                return usage("--audio-window needs FIRST:LAST with 1 <= FIRST <= LAST");
+            o->audio_window_argi = i - 2;
         } else if (strcmp(arg, "--movie") == 0) {
             if (value == NULL || value[0] == '\0' || o->movie_path != NULL)
                 return usage("--movie needs one file path");
@@ -570,6 +595,10 @@ static int parse_options(int argc, char **argv, options *o)
         (o->accuracy_page != 0u || o->accuracy_observe_page != 0u || o->accuracy_inventory != 0 ||
          o->accuracy_collect_dir != NULL))
         return usage("AccuracyCoin requires NTSC timing");
+    if (o->audio_window_last != 0u &&
+        (o->accuracy_page != 0u || o->accuracy_observe_page != 0u || o->accuracy_inventory != 0 ||
+         o->accuracy_collect_dir != NULL))
+        return usage("--audio-window cannot be combined with AccuracyCoin modes");
     if (o->bench_state != 0 && o->bench_frames == 0u)
         return usage("--bench-state requires --bench");
     if (o->bench_frames != 0u) {
@@ -594,6 +623,8 @@ static int parse_options(int argc, char **argv, options *o)
             return usage("--bench cannot be combined with --save-interval");
         if (o->load_state_path != NULL)
             return usage("--bench cannot be combined with --load-state");
+        if (o->audio_window_last != 0u)
+            return usage("--audio-window cannot be combined with --bench");
         o->frames = o->bench_frames;
     }
     if (o->info != 0 && (o->accuracy_page != 0u || o->accuracy_observe_page != 0u ||
@@ -706,57 +737,6 @@ static int listed(const uint32_t *list, uint32_t count, uint32_t f)
         }
     }
     return 0;
-}
-
-/* Prints why a cartridge was refused (D-15). Reads only the 16 header bytes the caller already
- * holds, with the loader's NES 2.0 bit rule ((b[7] & 0x0c) == 0x08) for mapper and submapper.
- * Source: https://www.nesdev.org/wiki/NES_2.0 and https://www.nesdev.org/wiki/INES */
-static void describe_rejection(const uint8_t *b, size_t len, int status)
-{
-    if (len >= 16u && b[0] == 'N' && b[1] == 'E' && b[2] == 'S' && b[3] == 0x1au) {
-        int nes2 = (b[7] & 0x0cu) == 0x08u;
-        uint32_t mapper = (uint32_t)(b[6] >> 4) | (uint32_t)(b[7] & 0xf0u);
-        uint32_t sub = 0u;
-        if (nes2) {
-            mapper |= (uint32_t)(b[8] & 0x0fu) << 8;
-            sub = (uint32_t)(b[8] >> 4);
-        }
-        if ((b[6] & 0x08u) != 0u) {
-            fprintf(stderr, "nesturbator-run: four-screen cartridges are not supported\n");
-            return;
-        }
-        if (mapper == 4u && sub == 1u) {
-            fprintf(stderr, "nesturbator-run: MMC6 (mapper 4, submapper 1) is not supported\n");
-            return;
-        }
-        if (mapper == 69u) {
-            fprintf(stderr, "nesturbator-run: mapper 69 is not supported by default; for the NTSC "
-                            "FC-GMK profile use --board fc-gmk\n");
-            return;
-        }
-        if (mapper != 0u && mapper != 1u && mapper != 2u && mapper != 3u && mapper != 4u &&
-            mapper != 7u && mapper != 9u) {
-            fprintf(stderr,
-                    "nesturbator-run: mapper %u is not supported; supported mappers are 0, 1, 2, "
-                    "3, 4, 7 and 9\n",
-                    (unsigned)mapper);
-            return;
-        }
-    }
-    fprintf(stderr,
-            "nesturbator-run: malformed or unsupported cartridge (status %d); supported "
-            "mappers are 0, 1, 2, 3, 4, 7 and 9\n",
-            status);
-}
-
-/* The explicit FC-GMK profile has a narrower admission contract than the regional loader. */
-static void describe_fc_gmk_rejection(int status)
-{
-    fprintf(stderr,
-            "nesturbator-run: FC-GMK profile refused (status %d); expected NTSC mapper "
-            "69/submapper 0, 256 KiB PRG, 128 KiB CHR, and no trainer, battery, four-screen or "
-            "cartridge RAM\n",
-            status);
 }
 
 /* The word for a rejected state (D-07), by nesturbator_status 8 to 12. */
@@ -875,6 +855,11 @@ static int check_frame_limits(const options *o)
     char why[160];
     if (o->raise_after_set != 0 && o->raise_after_frame > o->frames)
         return usage("--raise-after N is beyond --frames");
+    if (o->audio_window_last > o->frames) {
+        snprintf(why, sizeof why, "--audio-window %lu is beyond the requested frame count",
+                 (unsigned long)o->audio_window_last);
+        return usage(why);
+    }
     for (uint32_t k = 0; k < o->hash_count + o->dump_count; k++) {
         int is_hash = k < o->hash_count;
         uint32_t n = is_hash ? o->hash_frames[k] : o->dump_frames[k - o->hash_count];
@@ -909,6 +894,11 @@ static int check_ranges(const options *o, uint64_t k_frame)
     if (o->frames < k_frame) {
         snprintf(why, sizeof why, "--frames %lu is before the loaded state's frame %lu",
                  (unsigned long)o->frames, (unsigned long)k_frame);
+        return usage(why);
+    }
+    if (o->audio_window_last != 0u && o->audio_window_first <= k_frame) {
+        snprintf(why, sizeof why, "--audio-window %lu is not after the loaded state's frame %lu",
+                 (unsigned long)o->audio_window_first, (unsigned long)k_frame);
         return usage(why);
     }
     for (uint32_t k = 0; k < o->hash_count + o->dump_count; k++) {
@@ -968,6 +958,9 @@ static int report_unmet(const options *o, uint64_t done_frame)
             UNMET_PICK(o->dump_argi[k], "--dump-frame %lu:%s", (unsigned long)o->dump_frames[k],
                        o->dump_paths[k]);
     }
+    if (o->audio_window_last > done_frame)
+        UNMET_PICK(o->audio_window_argi, "--audio-window %lu:%lu",
+                   (unsigned long)o->audio_window_first, (unsigned long)o->audio_window_last);
     if (o->hash_audio != 0)
         UNMET_PICK(o->hash_audio_argi, "--hash-audio");
     if (o->movie_path != NULL && done_frame < o->frames)
@@ -1025,6 +1018,10 @@ int main(int argc, char **argv)
     uint64_t done_frame;
     int stopped = 0;
     int status;
+    /* --audio-window: the window's first sample, and whether all others equal it. */
+    int16_t window_sample = 0;
+    int window_started = 0;
+    int window_silent = 1;
 
     memset(&opt, 0, sizeof opt);
     memset(&accuracy_directory, 0, sizeof accuracy_directory);
@@ -1161,10 +1158,13 @@ int main(int argc, char **argv)
         if (st != NESTURBATOR_OK) {
             if (st != NESTURBATOR_ERR_CARTRIDGE)
                 fprintf(stderr, "nesturbator-run: cannot load cartridge (status %d)\n", (int)st);
-            else if (opt.board != NESTURBATOR_BOARD_DEFAULT)
-                describe_fc_gmk_rejection((int)st);
-            else
-                describe_rejection(bytes, size, (int)st);
+            else {
+                /* Why a cartridge was refused (D-15). */
+                char reason[256];
+                nesturbator_host_reject_reason(bytes, size, opt.board, opt.region_preference,
+                                               NESTURBATOR_HOST_RUNNER, reason, sizeof reason);
+                fprintf(stderr, "nesturbator-run: %s\n", reason);
+            }
             free(bytes);
             nesturbator_destroy(inst);
             nesturbator_movie_free(&movie);
@@ -1357,6 +1357,16 @@ int main(int argc, char **argv)
         cur_ticks = io.ticks;
         if (opt.hash_audio != 0)
             nesturbator_run_audio_hash_pcm(&audio_hash, audio, io.audio_count);
+        if (f >= opt.audio_window_first && f <= opt.audio_window_last) {
+            for (uint32_t k = 0; k < io.audio_count; k++) {
+                if (window_started == 0) {
+                    window_sample = audio[k];
+                    window_started = 1;
+                } else if (audio[k] != window_sample) {
+                    window_silent = 0;
+                }
+            }
+        }
         if ((opt.movie_path != NULL || listed(opt.hash_frames, opt.hash_count, f))) {
             char hex[65];
             hash_frame(video, hex);
@@ -1439,6 +1449,10 @@ int main(int argc, char **argv)
     } else if (status == 0 && opt.hash_audio != 0) {
         print_audio_hash(&audio_hash);
     }
+    if (status == RUNNER_EXIT_DONE && opt.audio_window_last != 0u &&
+        done_frame >= opt.audio_window_last)
+        printf("audio frames %lu-%lu %s\n", (unsigned long)opt.audio_window_first,
+               (unsigned long)opt.audio_window_last, window_silent != 0 ? "silent" : "non-silent");
     nesturbator_run_stop_done();
 
     free(save.shadow);
