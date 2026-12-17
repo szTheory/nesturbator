@@ -626,6 +626,8 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code)
 /* Tells the player why a load failed, in two independent ways: one WARN line in the frontend's
    log and one on-screen message (libretro.h: GET_MESSAGE_INTERFACE_VERSION, SET_MESSAGE_EXT,
    SET_MESSAGE for older frontends). A frontend with neither still just sees the load fail. */
+#define NT_LOAD_FAILED "nesturbator: load failed: "
+
 static void report_refusal(const char *prefix, const char *sentence)
 {
     /* Static: a frontend should copy the string, but it costs nothing to keep it alive. */
@@ -655,7 +657,8 @@ static void report_refusal(const char *prefix, const char *sentence)
 }
 
 /* L7761. Stage a replacement machine and its presentation buffer before
-   retiring the active game. A refused replacement keeps all adapter state. */
+   retiring the active game. A refused replacement keeps all adapter state and tells the player
+   why through report_refusal. */
 bool retro_load_game(const struct retro_game_info *game)
 {
     enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
@@ -666,14 +669,22 @@ bool retro_load_game(const struct retro_game_info *game)
     uint8_t *replacement_save = NULL;
     size_t replacement_save_size = 0u;
     size_t replacement_scratch_size;
+    const char *failure = "out of memory";
+    char detail[64];
 
-    if (game != NULL && (game->data == NULL || game->size == 0u))
+    /* Without an environment there is no frontend to tell. */
+    if (env_cb == NULL)
         return false;
-    if (inst == NULL || env_cb == NULL)
+    if (game != NULL && (game->data == NULL || game->size == 0u)) {
+        report_refusal(NT_LOAD_FAILED, "no content data");
         return false;
-    replacement = create_machine();
-    if (replacement == NULL)
+    }
+    /* A NULL instance means retro_init could not create one. */
+    replacement = inst != NULL ? create_machine() : NULL;
+    if (replacement == NULL) {
+        report_refusal(NT_LOAD_FAILED, failure);
         return false;
+    }
     if (game != NULL) {
         region = load_region_preference();
         board = load_board_preference();
@@ -684,6 +695,10 @@ bool retro_load_game(const struct retro_game_info *game)
             nesturbator_host_reject_reason((const uint8_t *)game->data, game->size, board, region,
                                            NESTURBATOR_HOST_LIBRETRO, reason, sizeof reason);
             report_refusal("nesturbator: cartridge refused: ", reason);
+            failure = NULL; /* Already reported. */
+        } else if (status != NESTURBATOR_OK && status != NESTURBATOR_ERR_NO_MEMORY) {
+            (void)snprintf(detail, sizeof detail, "cannot load cartridge (status %d)", (int)status);
+            failure = detail;
         }
         if (status != NESTURBATOR_OK)
             goto refuse;
@@ -695,8 +710,10 @@ bool retro_load_game(const struct retro_game_info *game)
         if (replacement_scratch == NULL)
             goto refuse;
     }
-    if (!env_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format))
+    if (!env_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) {
+        failure = "the frontend does not support the XRGB8888 pixel format";
         goto refuse;
+    }
     if (game != NULL)
         (void)nesturbator_get_memory(replacement, NESTURBATOR_MEMORY_SAVE_RAM, &replacement_save,
                                      &replacement_save_size);
@@ -714,6 +731,8 @@ bool retro_load_game(const struct retro_game_info *game)
     return true;
 
 refuse:
+    if (failure != NULL)
+        report_refusal(NT_LOAD_FAILED, failure);
     free(replacement_scratch);
     nesturbator_destroy(replacement);
     return false;

@@ -1494,6 +1494,12 @@ target_link_libraries(host.convert PRIVATE nesturbator_host)
 nesturbator_warnings(host.convert)
 add_test(NAME host.convert COMMAND host.convert)
 
+# HOST-02: the loader refuses each image and the shared reason function names why.
+add_executable(host.reject host/test_reject.c)
+target_link_libraries(host.reject PRIVATE nesturbator_host nesturbator::nesturbator)
+nesturbator_warnings(host.reject)
+add_test(NAME host.reject COMMAND host.reject)
+
 # D-11: the public header alone, as C17 and as C++, warnings as errors in
 # every preset. Building is the test; running only shows it linked.
 add_executable(header.c header/header_c.c)

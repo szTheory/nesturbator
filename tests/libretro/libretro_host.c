@@ -4832,6 +4832,65 @@ static int refusal_mode(const char *module_path)
     }
     refuse_messages = false;
 
+    /* A header that conflicts with the Region preference. */
+    spec.nes2 = 1u;
+    game.size = ines_build(image, sizeof image, &spec);
+    host_region = "PAL";
+    check_refusal(&game, 1u, "region conflict");
+    host_region = NULL;
+
+    /* An iNES 1 header with a reserved byte in use. */
+    spec.nes2 = 0u;
+    game.size = ines_build(image, sizeof image, &spec);
+    image[12] = 1u;
+    check_refusal(&game, 1u, "console type or reserved bytes");
+
+    /* Mapper 9 loads with NTSC timing and not with PAL timing. */
+    {
+        static uint8_t mmc2[16u + 8u * INES_PRG_BANK + 16u * INES_CHR_BANK];
+        struct ines_spec nine = {0};
+        struct retro_game_info other = {0};
+
+        nine.mapper = 9u;
+        nine.prg_16k = 8u;
+        nine.chr_8k = 16u;
+        other.data = mmc2;
+        other.size = ines_build(mmc2, sizeof mmc2, &nine);
+        CHECK_EQ_U64(other.size, sizeof mmc2);
+        host_region = "PAL";
+        check_refusal(&other, 1u, "mapper 9 is not supported with PAL timing");
+        host_region = NULL;
+    }
+
+    /* Failures that are not about the cartridge. */
+    spec.nes2 = 0u;
+    game.size = ines_build(image, sizeof image, &spec);
+    refuse_pixel_format = true;
+    check_refusal(&game, 1u, "load failed: the frontend does not support the XRGB8888");
+    refuse_pixel_format = false;
+    game.size = 0u;
+    check_refusal(&game, 1u, "load failed: no content data");
+
+    /* No log interface: the load still fails and the message is still sent. */
+    p_deinit();
+    refuse_log_interface = true;
+    p_set_environment(env);
+    p_init();
+    game.size = ines_build(image, sizeof image, &spec);
+    image[6] |= 0x08u;
+    {
+        int logs = log_calls;
+        unsigned sent = message_ext_calls;
+
+        host_message_version = 1u;
+        message_text[0] = '\0';
+        CHECK(!p_load_game(&game));
+        CHECK_EQ_U64((uint64_t)(log_calls - logs), 0u);
+        CHECK_EQ_U64(message_ext_calls - sent, 1u);
+        CHECK(strstr(message_text, "four-screen") != NULL);
+    }
+    refuse_log_interface = false;
+
     p_deinit();
     module_close();
     CHECK_DONE();
