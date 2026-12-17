@@ -2160,7 +2160,9 @@ low and a nonzero noise seed, and keeps its phase across soft reset.
 ### Sweeping a game library
 
 `scripts/sweep.cmake` runs every `.nes` file under a folder, each in its own runner process,
-and counts how the titles behave. It needs CMake and a built or downloaded `nesturbator-run`:
+and counts how the titles behave. It needs CMake and a `nesturbator-run` that has
+`--audio-window`: one built from this source, or a download newer than 0.1.35. With an older one
+the script stops before writing anything.
 
 ```sh
 cmake -DRUNNER=build/ci/runner/nesturbator-run -DLIBRARY=/path/to/games -P scripts/sweep.cmake

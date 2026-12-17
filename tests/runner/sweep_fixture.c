@@ -6,6 +6,9 @@
  *   sweep_fixture pal FILE   writes a mapper 4, submapper 4 image with PAL timing, which the
  *                            loader refuses for its submapper
  *   sweep_fixture --version  answers as a runner does, so that this program can stand in for one
+ *   sweep_fixture --frames 1 --audio-window 1:1
+ *                            answers the sweep's probe as a runner does; with SWEEP_FIXTURE_OLD
+ *                            set in the environment it exits 2, as a runner without the option
  *   sweep_fixture ...        anything else aborts: a runner that crashes
  */
 #include <stdio.h>
@@ -54,6 +57,12 @@ int main(int argc, char **argv)
         return write_image(argv[2], 1);
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
         puts("nesturbator-run 0.0.0");
+        return 0;
+    }
+    if (argc == 5 && strcmp(argv[1], "--frames") == 0 && strcmp(argv[3], "--audio-window") == 0) {
+        if (getenv("SWEEP_FIXTURE_OLD") != NULL)
+            return 2;
+        puts("audio frames 1-1 silent");
         return 0;
     }
 #ifdef _MSC_VER

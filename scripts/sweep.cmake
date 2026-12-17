@@ -116,6 +116,13 @@ execute_process(COMMAND "${runner}" --version
 if(NOT rc STREQUAL "0" OR NOT version MATCHES "^nesturbator-run ")
   message(FATAL_ERROR "sweep: RUNNER is not nesturbator-run (--version gave ${rc}): ${runner}")
 endif()
+# An older runner answers --version but exits 2 on --audio-window, which would count every title
+# as failed. Without --rom it runs the built-in test card, so this needs no title.
+execute_process(COMMAND "${runner}" --frames 1 --audio-window 1:1
+  TIMEOUT 60 OUTPUT_VARIABLE probe ERROR_VARIABLE probe_err RESULT_VARIABLE rc)
+if(NOT rc STREQUAL "0" OR NOT probe MATCHES "audio frames 1-1 ")
+  message(FATAL_ERROR "sweep: RUNNER cannot do --audio-window, use a newer one: ${runner}")
+endif()
 
 # File names may hold the characters CMake lists are made of. A semicolon separates two results
 # only when the library path follows it; every other semicolon and every bracket is hidden while
