@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.32](https://github.com/szTheory/nesturbator/compare/v0.1.31...v0.1.32) (2026-12-17)
+
+
+### Bug Fixes
+
+* refuse impossible FC-GMK save states and check pushes quickly ([#135](https://github.com/szTheory/nesturbator/issues/135)) ([a6bcca1](https://github.com/szTheory/nesturbator/commit/a6bcca1621f8d00a77d180aa534d76e78b82f946))
+
 ## [0.1.31](https://github.com/szTheory/nesturbator/compare/v0.1.30...v0.1.31) (2026-12-17)
 
 
