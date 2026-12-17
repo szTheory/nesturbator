@@ -1515,7 +1515,9 @@ other than 64, a reserved byte other than zero and any field out of range are
 content checks and report `NESTURBATOR_ERR_STATE_INVALID`. So does a PPU
 position ahead of the header's tick count or one whole frame or more behind it,
 and so does a tick count above 2^62 (counters near 2^64 would wrap and never finish),
-which keeps the first frame after a load to about one frame of work.
+which keeps the first frame after a load to about one frame of work. An FC-GMK
+state with its IRQ pending and IRQ control other than `0x81` (counter enable and
+output) is refused the same way, because the board cannot raise that IRQ.
 
 The header is 64 bytes, every multi-byte field little-endian:
 
