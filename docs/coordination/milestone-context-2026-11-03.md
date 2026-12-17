@@ -350,3 +350,12 @@ or frame and audio output change. LibFuturo's current milestone plans a later
 refresh of its v0.1.20 NES pin. That refresh, its battery-save check and player
 qualification remain LibFuturo's. No Nesturbator provider gap is known. The
 next Nesturbator scope is not yet approved.
+
+## v24 milestone opening
+
+Nesturbator v24 tightens its accuracy gate, corrects the libretro picture
+aspect ratio, adds a refusal message and controller button names, and adds an
+owner-run library sweep. It plans no public API change and no frame or audio
+output change. LibFuturo's current milestone plans to move its experimental
+NES release package to v0.1.33 and to hold its source pin at v0.1.12; those
+remain LibFuturo's decisions. No Nesturbator provider gap is known.
