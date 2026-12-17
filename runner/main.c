@@ -1,7 +1,7 @@
 /* nesturbator-run: the headless runner.
  *
  *   nesturbator-run --frames N [--rom FILE] [--board fc-gmk] [--hash-frame N]... [--hash-audio]
- *                   [--dump-frame N:FILE]...
+ *                   [--audio-window FIRST:LAST] [--dump-frame N:FILE]...
  *   nesturbator-run --movie FILE [--rom FILE] [--board fc-gmk] [--hash-audio]
  *                   [--dump-frame N:FILE]...
  *   nesturbator-run --accuracycoin-page N --rom FILE --scoreboard FILE
@@ -25,6 +25,11 @@
  *
  * The hash is SHA-256 over the 256x240 native pixels as little-endian
  * uint16_t, row-major, top row first; never over the image (D-16).
+ *
+ * With --audio-window FIRST:LAST (1-based, inclusive) it prints one line after the run, after
+ * the audio hash lines: "audio frames FIRST-LAST silent" when every PCM sample of those frames is
+ * equal, else "audio frames FIRST-LAST non-silent". The output filters decay after a sound stops,
+ * so a window just after a sound can read non-silent.
  *
  * For each --dump-frame N:FILE it writes frame N to FILE as a binary PPM (P6),
  * 256x240, in the RGB of nesturbator_get_palette, converted by the loop the
@@ -91,7 +96,7 @@ static void print_usage(FILE *out)
         "[--hash-audio] [--dump-frame N:FILE]... [--save-dir DIR [--save-interval N]]\n"
         "                      [--state-at-frame N:FILE]... [--hash-state N]... "
         "[--load-state FILE]\n"
-        "                      [--raise-after N[:SIG[:K]]]\n"
+        "                      [--audio-window FIRST:LAST] [--raise-after N[:SIG[:K]]]\n"
         "       nesturbator-run --accuracycoin-page N --rom FILE --scoreboard FILE\n"
         "       nesturbator-run --accuracycoin-inventory --rom FILE\n"
         "       nesturbator-run --accuracycoin-observe PAGE --rom FILE --frames N "
@@ -113,6 +118,8 @@ static void print_usage(FILE *out)
         "  --info               print the active region and exact frame/audio rate fractions\n"
         "  --hash-frame N       print the SHA-256 of frame N (1 <= N <= --frames)\n"
         "  --hash-audio         print SHA-256 of canonical transitions and signed PCM\n"
+        "  --audio-window FIRST:LAST  print silent or non-silent for the audio of frames FIRST "
+        "to LAST; silent means every sample in the window is equal\n"
         "  --dump-frame N:FILE  write frame N to FILE as a binary PPM (P6)\n"
         "  --save-dir DIR       load and keep DIR/<rom name>.sav (needs --rom)\n"
         "  --save-interval N    with --save-dir, also write a changed save every N frames\n"
@@ -308,6 +315,9 @@ typedef struct options {
     int movie_argi;
     const char *load_state_path;
     int hash_audio;
+    /* --audio-window, 1-based and inclusive; last 0 means not requested. */
+    uint32_t audio_window_first;
+    uint32_t audio_window_last;
     int show_version;
     int show_help;
     const char *save_dir;
@@ -499,6 +509,15 @@ static int parse_options(int argc, char **argv, options *o)
             if (!parse_count(value, &n) || n > 1000000u)
                 return usage("--bench needs one whole number from 1 to 1000000");
             o->bench_frames = n;
+        } else if (strcmp(arg, "--audio-window") == 0) {
+            const char *colon = value != NULL ? strchr(value, ':') : NULL;
+            if (o->audio_window_last != 0u)
+                return usage("--audio-window may be specified once");
+            if (colon == NULL ||
+                !parse_count_n(value, (size_t)(colon - value), &o->audio_window_first) ||
+                !parse_count(colon + 1, &o->audio_window_last) ||
+                o->audio_window_first > o->audio_window_last)
+                return usage("--audio-window needs FIRST:LAST with 1 <= FIRST <= LAST");
         } else if (strcmp(arg, "--movie") == 0) {
             if (value == NULL || value[0] == '\0' || o->movie_path != NULL)
                 return usage("--movie needs one file path");
@@ -975,6 +994,10 @@ int main(int argc, char **argv)
     uint64_t done_frame;
     int stopped = 0;
     int status;
+    /* --audio-window: the window's first sample, and whether all others equal it. */
+    int16_t window_sample = 0;
+    int window_started = 0;
+    int window_silent = 1;
 
     memset(&opt, 0, sizeof opt);
     memset(&accuracy_directory, 0, sizeof accuracy_directory);
@@ -1310,6 +1333,16 @@ int main(int argc, char **argv)
         cur_ticks = io.ticks;
         if (opt.hash_audio != 0)
             nesturbator_run_audio_hash_pcm(&audio_hash, audio, io.audio_count);
+        if (f >= opt.audio_window_first && f <= opt.audio_window_last) {
+            for (uint32_t k = 0; k < io.audio_count; k++) {
+                if (window_started == 0) {
+                    window_sample = audio[k];
+                    window_started = 1;
+                } else if (audio[k] != window_sample) {
+                    window_silent = 0;
+                }
+            }
+        }
         if ((opt.movie_path != NULL || listed(opt.hash_frames, opt.hash_count, f))) {
             char hex[65];
             hash_frame(video, hex);
@@ -1392,6 +1425,10 @@ int main(int argc, char **argv)
     } else if (status == 0 && opt.hash_audio != 0) {
         print_audio_hash(&audio_hash);
     }
+    if (status == RUNNER_EXIT_DONE && opt.audio_window_last != 0u &&
+        done_frame >= opt.audio_window_last)
+        printf("audio frames %lu-%lu %s\n", (unsigned long)opt.audio_window_first,
+               (unsigned long)opt.audio_window_last, window_silent != 0 ? "silent" : "non-silent");
     nesturbator_run_stop_done();
 
     free(save.shadow);

@@ -46,6 +46,29 @@ nesturbator_runner_test(NAME runner.hash_audio.silent
     "audio transitions sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     "audio pcm sha256 bfd6d535131a45e8a31340082147c4928edd44f2e05fe127081a1900b3cc0edc")
 
+# SWEEP-01: --audio-window says whether the PCM of a frame window is silent (every sample equal).
+# dabg.nes is silent for its first frames and sounds within 600, so 1:10 shows the range is honoured.
+nesturbator_runner_test(NAME runner.audio_window.testcard
+  ARGS --frames 1 --audio-window 1:1
+  EXIT 0 EXPECT "audio frames 1-1 silent")
+nesturbator_runner_test(NAME runner.audio_window.silent_rom
+  ARGS --rom ${PROJECT_SOURCE_DIR}/tests/roms/nesteroids.nes --frames 600 --audio-window 1:600
+  EXIT 0 EXPECT "audio frames 1-600 silent")
+nesturbator_runner_test(NAME runner.audio_window.sounding_rom
+  ARGS --rom ${PROJECT_SOURCE_DIR}/tests/roms/dabg.nes --frames 600 --audio-window 1:600
+  EXIT 0 EXPECT "audio frames 1-600 non-silent")
+nesturbator_runner_test(NAME runner.audio_window.narrow
+  ARGS --rom ${PROJECT_SOURCE_DIR}/tests/roms/dabg.nes --frames 600 --audio-window 1:10
+  EXIT 0 EXPECT "audio frames 1-10 silent")
+# The line follows the unchanged --hash-audio lines of runner.hash_audio.silent.
+nesturbator_runner_test(NAME runner.audio_window.after_hash
+  ARGS --frames 1 --hash-audio --audio-window 1:1
+  EXIT 0
+  EXPECT
+    "audio transitions sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    "audio pcm sha256 bfd6d535131a45e8a31340082147c4928edd44f2e05fe127081a1900b3cc0edc"
+    "audio frames 1-1 silent")
+
 # SND-04: a fixed-point FFT checks the five locked APU reference periods.
 add_executable(runner.spectral runner/test_spectral.c)
 target_link_libraries(runner.spectral PRIVATE nesturbator::nesturbator)

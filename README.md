@@ -1788,7 +1788,7 @@ nesturbator-run --frames N [--rom FILE] [--board fc-gmk] [--region auto|ntsc|pal
                 [--hash-frame N]... [--hash-audio] [--dump-frame N:FILE]...
                 [--save-dir DIR [--save-interval N]]
                 [--state-at-frame N:FILE]... [--hash-state N]... [--load-state FILE]
-                [--raise-after N[:SIG[:K]]]
+                [--audio-window FIRST:LAST] [--raise-after N[:SIG[:K]]]
 nesturbator-run --version
 ```
 
@@ -1821,6 +1821,12 @@ nesturbator-run --version
   timing the save and the load separately from the frame, so `frame_us` stays comparable. It adds
   the `save_us` and `load_us` lines after `frame_us`. A save or load failure exits 1. Standard
   output is unchanged.
+- `--audio-window FIRST:LAST` says whether a stretch of sound is silent. Frames are counted from
+  1 and both ends are included. After the run it adds one line, after the `--hash-audio` lines
+  when both are given: `audio frames FIRST-LAST silent` or `audio frames FIRST-LAST non-silent`.
+  Silent means every sample in the window is equal. The output filters decay after a sound
+  stops, so a window just after a sound can read non-silent. Without the option, output is
+  unchanged.
 - `--raise-after N[:SIG[:K]]` is a test aid: after frame N the runner signals its own
   process K times (K defaults to 1) with SIG, so a stop lands at a known frame. SIG is `int`
   or `term` on POSIX (default `term`) and `int` or `break` on Windows (default `break`). It
