@@ -716,8 +716,8 @@ foreach(index RANGE 0 2)
   if(target_count EQUAL 0)
     message(FATAL_ERROR "required ${target} source corpus is empty")
   endif()
-  if(target STREQUAL "execution" AND NOT target_count EQUAL 8)
-    message(FATAL_ERROR "execution corpus must contain all eight qualified descriptors; found ${target_count}")
+  if(target STREQUAL "execution" AND NOT target_count EQUAL 9)
+    message(FATAL_ERROR "execution corpus must contain all nine qualified descriptors; found ${target_count}")
   endif()
   string(APPEND source_manifest "${target_manifest}")
   math(EXPR source_corpus_count "${source_corpus_count} + ${target_count}")
@@ -786,7 +786,7 @@ execute_process(COMMAND "${execution_replay}" --check-seeds ${execution_seeds}
 if(NOT seed_check_result EQUAL 0)
   file(WRITE "${output_root}/logs/execution-seed-check.stdout" "${seed_check_out}")
   file(WRITE "${output_root}/logs/execution-seed-check.stderr" "${seed_check_err}")
-  message(FATAL_ERROR "Linux build did not qualify all eight execution descriptors")
+  message(FATAL_ERROR "Linux build did not qualify all nine execution descriptors")
 endif()
 file(WRITE "${output_root}/execution-seeds.tsv"
   "path\tsha256\taccepted\tmapper\tsubmapper\tframes\tframe_ok\tframe_jam\tapi_operations\tlast_operation\tpeak_allocation_bytes\tmax_state_bytes\tguest_ticks\tstop_status\n")
@@ -865,8 +865,19 @@ foreach(target IN ITEMS rom-loader state-loader execution)
   file(RELATIVE_PATH artifact_relative "${source_root}" "${artifact_dir}")
   list(APPEND fuzzer_command "-artifact_prefix=${artifact_relative}/" "${working_relative}")
   string(JOIN " " fuzzer_command_text ${fuzzer_command})
+  set(run_environment "LC_ALL=C")
+  if(target STREQUAL "execution")
+    # The FC-GMK recipe frees about 400 KiB of image per load, which the default
+    # ASan quarantine keeps resident past the RSS limit. A later option wins.
+    set(asan_options "quarantine_size_mb=32")
+    if(DEFINED ENV{ASAN_OPTIONS} AND NOT "$ENV{ASAN_OPTIONS}" STREQUAL "")
+      set(asan_options "$ENV{ASAN_OPTIONS}:${asan_options}")
+    endif()
+    list(APPEND run_environment "ASAN_OPTIONS=${asan_options}")
+    file(APPEND "${run_record}" "asan_options\t${asan_options}\n")
+  endif()
   file(APPEND "${run_record}" "command\t${time_program} -f 'outer_elapsed_seconds=%e peak_rss_kb=%M' ${binary_relative} ${fuzzer_command_text}\n")
-  execute_process(COMMAND "${CMAKE_COMMAND}" -E env "LC_ALL=C" "${time_program}"
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${run_environment} "${time_program}"
       -f "outer_elapsed_seconds=%e peak_rss_kb=%M" "${binary}" ${fuzzer_command}
     WORKING_DIRECTORY "${source_root}"
     RESULT_VARIABLE run_result OUTPUT_VARIABLE run_out ERROR_VARIABLE run_err

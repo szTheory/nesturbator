@@ -645,30 +645,36 @@ and save back to the loaded bytes with the library's behaviour revision.
 lines) and every `valid-*` seed to load. The same source builds as the libFuzzer
 target `fuzz.state.libfuzzer` when `NESTURBATOR_LIBFUZZER` is on.
 
-`fuzz.execution.regress` replays eight versioned 16-byte recipes in
-`tests/fuzz/corpus_execution`: NROM, MMC1, UxROM, CNROM, MMC3, AxROM, an
-ordinary loop and JAM. Recipes are descriptors, not ROMs. The test target
-builds each accepted image in memory, runs a non-JAM guest program for the six
+`fuzz.execution.regress` replays nine versioned 16-byte recipes in
+`tests/fuzz/corpus_execution`: NROM, MMC1, UxROM, CNROM, MMC3, AxROM, FC-GMK,
+an ordinary loop and JAM. Recipes are descriptors, not ROMs. The test target
+builds each accepted image in memory, runs a non-JAM guest program for the seven
 mapper families and loop, observes mapper-specific PRG, CHR or nametable
 effects, then saves and restores a continuation into a fresh instance. A
 different mapper runs between the source and restored frame calls to check
 deterministic instance isolation. The JAM recipe separately checks its stop
-result without reading partial frame output. The separately replayable recipe
+result without reading partial frame output. The FC-GMK recipe is loaded by
+explicit board selection and runs its own program, which drives the board's banks,
+cycle IRQ and Sunsoft 5B channels. Its IRQ handler counts interrupts, and the
+count must rise both before the save point and after it. A twin that writes the
+three 5B volumes as zero, with otherwise identical code and timing, must produce
+a different audio hash in both phases. The separately replayable recipe
 format also accepts arbitrary trailing bytes as raw PRG/CHR variation, bounded
 by the selected profile's image capacity and the caps in
-`tests/fuzz/execution-budgets.txt` (128 KiB PRG, 32 KiB CHR and their generated
-image); all eight checked-in descriptors remain exact and compact.
+`tests/fuzz/execution-budgets.txt` (256 KiB PRG, 128 KiB CHR and generated
+images of at most 393,232 bytes); all nine checked-in descriptors remain exact
+and compact.
 
 The bounded harness allows a 256 KiB serialized state, at most two frames on
 each continuation side, six total frame calls including one different-board
 interleave, 128 public-API operations, and 2 MiB of combined harness/library
-allocations per input. The selected representative images are at most 98,320
-bytes. These per-input caps are enforced independently of libFuzzer's finite
+allocations per input. The largest representative image is FC-GMK's 393,232
+bytes; the others are at most 98,320 bytes. These per-input caps are enforced independently of libFuzzer's finite
 campaign limits; neither is a hardware accuracy claim. Successful frames compare
 canonical state, defined frame metadata, all native pixels and only written
 audio samples. JAM compares stop status and canonical state without reading
-partial frame output. `fuzz.execution.seeds` checks all eight exact seed
-identities, the six mapper families' useful bank effects, and loop/JAM outcomes.
+partial frame output. `fuzz.execution.seeds` checks all nine exact seed
+identities, the seven mapper families' useful bank effects, and loop/JAM outcomes.
 `fuzz.execution.controls` sends valid and broken
 continuations through the same verdict, including suppressed execution, skipped
 restore, wrong saved origin and shared-instance interference. It also checks
@@ -693,7 +699,9 @@ the same oracle must reject the different canonical states.
 `NESTURBATOR_LIBFUZZER` is enabled. The Linux nightly campaign runs the ROM,
 state and execution targets with independently measured bounds. Dispatch mode
 `pilot` repeats the bounded measurement; `campaign` is the default and uses the
-selected limits. Exact run commands, work completed, sampled resources, source
+selected limits. The execution target runs with ASan's
+`quarantine_size_mb=32`, so freed FC-GMK images do not count against its RSS
+limit for long. Exact run commands, work completed, sampled resources, source
 and corpus hashes, artifacts, findings and limitations are recorded in
 [`tests/fuzz/execution-measurements.md`](tests/fuzz/execution-measurements.md).
 
