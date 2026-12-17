@@ -628,9 +628,6 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code)
     cheat_rebuild();
 }
 
-/* Tells the player why a load failed, in two independent ways: one WARN line in the frontend's
-   log and one on-screen message (libretro.h: GET_MESSAGE_INTERFACE_VERSION, SET_MESSAGE_EXT,
-   SET_MESSAGE for older frontends). A frontend with neither still just sees the load fail. */
 /* The names in the frontend's remap menu (libretro.h: SET_INPUT_DESCRIPTORS), matching the ids
    retro_run reads. File scope because the strings must stay valid until the game is unloaded. */
 static const struct retro_input_descriptor input_descriptors[17] = {
@@ -654,6 +651,9 @@ static const struct retro_input_descriptor input_descriptors[17] = {
 
 #define NT_LOAD_FAILED "nesturbator: load failed: "
 
+/* Tells the player why a load failed, in two independent ways: one WARN line in the frontend's
+   log and one on-screen message (libretro.h: GET_MESSAGE_INTERFACE_VERSION, SET_MESSAGE_EXT,
+   SET_MESSAGE for older frontends). A frontend with neither still just sees the load fail. */
 static void report_refusal(const char *prefix, const char *sentence)
 {
     /* Static: a frontend should copy the string, but it costs nothing to keep it alive. */
