@@ -120,7 +120,7 @@ git checkout -q main
 
 # git quotes these names even with core.quotePath=false, so the scan cannot
 # look them up and must refuse the commit.
-for name in 'x"y.nes' 'b\c.bin'; do
+for name in 'x"y.nes' 'b\d.bin'; do
   branch quoted
   printf 'NES\032\000\n' >"$name"
   git add -- "$name"
@@ -132,6 +132,20 @@ for name in 'x"y.nes' 'b\c.bin'; do
   git checkout -q main
   git branch -q -D quoted
 done
+
+# A file added while resolving a merge is in no single-parent diff.
+branch merge-side
+add_file side.txt 'side' 'test: side'
+branch merged
+add_file ours.txt 'ours' 'test: ours'
+git -c core.hooksPath=/dev/null merge -q --no-ff --no-commit merge-side >/dev/null 2>&1
+printf 'a\000b\n' >evil.bin
+git add evil.bin
+commit -m 'test: merge'
+push merged
+rejected 'binary file added by a merge commit' refs/heads/merged \
+  'binary file not in manifest: evil.bin (in history)'
+git checkout -q main
 
 # The tags point at main, which is on origin: only the tag object is new.
 git tag -a bad-message -m "seen at $home by $mail" main

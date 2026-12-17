@@ -722,7 +722,7 @@ with non-ASCII bytes is scanned, and it reports a file it cannot read rather
 than passing it. It runs in the C locale, so text that is not UTF-8 is still
 scanned. The pre-push hook runs `scripts/hygiene.sh --push`, which scans the
 commits of the pushed refs that are not already on origin, including each
-commit's message, and the message and tagger of each annotated tag being
+commit's message and the binary files a merge adds, and the message and tagger of each annotated tag being
 pushed (through tags of tags, and even when the tagged commit is already on
 origin). In messages the noreply address of the AI co-author trailer is
 allowed as well. The hook fails when it cannot scan, for example on an unknown

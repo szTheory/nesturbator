@@ -191,8 +191,9 @@ scan_commit() {
   else
     found 'cannot scan' "message of $c"
   fi
-  # --numstat shows a binary file's line counts as "-".
-  numstat=$(git diff-tree -r --root --no-commit-id --numstat "$c") ||
+  # --numstat shows a binary file's line counts as "-". Without -m a merge
+  # commit prints nothing; with it, one diff per parent.
+  numstat=$(git diff-tree -r -m --root --no-commit-id --numstat "$c") ||
     found 'cannot scan' "changes of $c"
   names=$(git ls-tree -r --name-only "$c") || found 'cannot scan' "files of $c"
   # git still C-quotes a name holding a quote, backslash or control character.
@@ -205,7 +206,7 @@ scan_commit() {
   IFS='
 '
   set -f
-  for b in $(printf '%s\n' "$numstat" | awk -F '\t' '$1 == "-" && $2 == "-" { print $3 }'); do
+  for b in $(printf '%s\n' "$numstat" | awk -F '\t' '$1 == "-" && $2 == "-" && !seen[$3]++ { print $3 }'); do
     [ "$b" = "$SELF" ] && continue
     # A submodule entry is a commit, not a file; skip it.
     if [ "$(git cat-file -t "$c:$b" 2>/dev/null)" = commit ]; then continue; fi
