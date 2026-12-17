@@ -791,6 +791,699 @@ static void check_pal_board_pcm_matrix(void)
     }
 }
 
+/* Phase 50 FC-GMK bus fixtures use generated marker bytes described by the
+   Phase 49 fixture specification. */
+#define FCGMK_TEST_IMAGE_SIZE (16u + 262144u + 131072u)
+static uint8_t fcgmk_test_image[FCGMK_TEST_IMAGE_SIZE];
+
+static struct nesturbator *make_fcgmk(void)
+{
+    nesturbator_config cfg;
+    nesturbator *inst = NULL;
+    memset(fcgmk_test_image, 0, sizeof fcgmk_test_image);
+    memcpy(fcgmk_test_image, "NES\032", 4u);
+    fcgmk_test_image[4] = 0x10u;
+    fcgmk_test_image[5] = 0x10u;
+    fcgmk_test_image[6] = 0x50u;
+    fcgmk_test_image[7] = 0x40u;
+    for (uint32_t bank = 0u; bank < 32u; ++bank) {
+        for (uint32_t offset = 0u; offset < 8192u; ++offset) {
+            fcgmk_test_image[16u + bank * 8192u + offset] = (uint8_t)((bank << 3) | (offset & 7u));
+        }
+    }
+    for (uint32_t bank = 0u; bank < 128u; ++bank) {
+        for (uint32_t offset = 0u; offset < 1024u; ++offset) {
+            fcgmk_test_image[16u + 262144u + bank * 1024u + offset] =
+                (uint8_t)((bank << 1) | (offset & 1u));
+        }
+    }
+    /* The fixed last bank supplies a valid deterministic reset vector. */
+    fcgmk_test_image[16u + 31u * 8192u + 0x1ffcu] = 0x00u;
+    fcgmk_test_image[16u + 31u * 8192u + 0x1ffdu] = 0x80u;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.size = (uint32_t)sizeof cfg;
+    cfg.abi = NESTURBATOR_ABI_VERSION;
+    CHECK_EQ_U64(nesturbator_create(&cfg, &inst), NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_load_cartridge_board(inst, fcgmk_test_image, sizeof fcgmk_test_image,
+                                                  NESTURBATOR_BOARD_FC_GMK,
+                                                  NESTURBATOR_REGION_PREFERENCE_NTSC),
+                 NESTURBATOR_OK);
+    return (struct nesturbator *)inst;
+}
+
+static void fcgmk_psg_write(struct nesturbator *nes, uint16_t select_addr, uint8_t select,
+                            uint16_t data_addr, uint8_t value)
+{
+    nesturbator__bus_write(nes, select_addr, select);
+    nesturbator__bus_write(nes, data_addr, value);
+}
+
+static void check_fcgmk_psg_ports_and_masks(void)
+{
+    struct nesturbator *nes = make_fcgmk();
+    CHECK(nes != NULL);
+    if (nes == NULL)
+        return;
+
+    static const uint8_t prg_before[] = {0x00u, 0x07u, 0x00u, 0x07u, 0xf8u, 0xffu};
+    static const uint16_t prg_addr[] = {0x8000u, 0x9fffu, 0xa000u, 0xbfffu, 0xe000u, 0xffffu};
+    for (unsigned i = 0u; i < sizeof prg_addr / sizeof prg_addr[0]; ++i)
+        CHECK_EQ_HEX(nesturbator__bus_read(nes, prg_addr[i]), prg_before[i]);
+
+    /* Select and data ports mirror across their full 8 KiB ranges. */
+    fcgmk_psg_write(nes, 0xdfffu, 0x00u, 0xffffu, 0x34u);
+    CHECK_EQ_HEX(nes->mapper.reg.fc_gmk.psg.regs[0], 0x34u);
+    for (uint8_t channel = 0u; channel < 3u; ++channel) {
+        uint8_t low_reg = (uint8_t)(channel * 2u);
+        fcgmk_psg_write(nes, 0xc123u, (uint8_t)(low_reg + 1u), 0xe456u, 0xf2u);
+        fcgmk_psg_write(nes, 0xcabcu, low_reg, 0xfedcu, 0x34u);
+        CHECK_EQ_HEX(nes->mapper.reg.fc_gmk.psg.regs[low_reg], 0x34u);
+        CHECK_EQ_HEX(nes->mapper.reg.fc_gmk.psg.regs[low_reg + 1u], 0x02u);
+    }
+    fcgmk_psg_write(nes, 0xc000u, 0x06u, 0xe000u, 0xffu);
+    fcgmk_psg_write(nes, 0xc000u, 0x07u, 0xe000u, 0xffu);
+    for (uint8_t reg = 0x08u; reg <= 0x0au; ++reg)
+        fcgmk_psg_write(nes, 0xc000u, reg, 0xe000u, 0xffu);
+    fcgmk_psg_write(nes, 0xc000u, 0x0du, 0xe000u, 0xffu);
+    CHECK_EQ_HEX(nes->mapper.reg.fc_gmk.psg.regs[0x06u], 0x1fu);
+    CHECK_EQ_HEX(nes->mapper.reg.fc_gmk.psg.regs[0x07u], 0x3fu);
+    CHECK_EQ_HEX(nes->mapper.reg.fc_gmk.psg.regs[0x08u], 0x1fu);
+    CHECK_EQ_HEX(nes->mapper.reg.fc_gmk.psg.regs[0x09u], 0x1fu);
+    CHECK_EQ_HEX(nes->mapper.reg.fc_gmk.psg.regs[0x0au], 0x1fu);
+    CHECK_EQ_HEX(nes->mapper.reg.fc_gmk.psg.regs[0x0du], 0x0fu);
+
+    uint8_t before_inhibit = nes->mapper.reg.fc_gmk.psg.regs[1];
+    fcgmk_psg_write(nes, 0xc765u, 0x31u, 0xeabcu, 0x55u);
+    CHECK_EQ_HEX(nes->mapper.reg.fc_gmk.psg.regs[1], before_inhibit);
+    uint8_t before_reserved[14];
+    memcpy(before_reserved, nes->mapper.reg.fc_gmk.psg.regs, sizeof before_reserved);
+    fcgmk_psg_write(nes, 0xd000u, 0x0eu, 0xffffu, 0x5au);
+    fcgmk_psg_write(nes, 0xd000u, 0x0fu, 0xffffu, 0xa5u);
+    CHECK(memcmp(before_reserved, nes->mapper.reg.fc_gmk.psg.regs, sizeof before_reserved) == 0);
+
+    for (unsigned i = 0u; i < sizeof prg_addr / sizeof prg_addr[0]; ++i)
+        CHECK_EQ_HEX(nesturbator__bus_read(nes, prg_addr[i]), prg_before[i]);
+    nesturbator_destroy((nesturbator *)nes);
+}
+
+static void fcgmk_align_clock(struct nesturbator *nes, uint64_t modulus)
+{
+    while (nes->cpu_cycle % modulus != 0u)
+        (void)nesturbator__bus_read(nes, 0x0000u);
+}
+
+static void fcgmk_irq_write(struct nesturbator *nes, uint8_t command, uint8_t value);
+static void fcgmk_irq_load_counter(struct nesturbator *nes, uint16_t value);
+
+static void check_fcgmk_psg_tones_and_period_shortening(void)
+{
+    for (uint8_t channel = 0u; channel < 3u; ++channel) {
+        for (uint8_t period = 0u; period <= 2u; ++period) {
+            struct nesturbator *nes = make_fcgmk();
+            CHECK(nes != NULL);
+            if (nes == NULL)
+                continue;
+            uint8_t low_reg = (uint8_t)(channel * 2u);
+            fcgmk_psg_write(nes, 0xc000u, low_reg, 0xe000u, period);
+            fcgmk_psg_write(nes, 0xc000u, (uint8_t)(low_reg + 1u), 0xe000u, 0u);
+            fcgmk_psg_write(nes, 0xc000u, 0x07u, 0xe000u, 0x38u);
+            fcgmk_psg_write(nes, 0xc000u, (uint8_t)(0x08u + channel), 0xe000u, 0u);
+            fcgmk_align_clock(nes, 16u);
+            nes->mapper.reg.fc_gmk.psg.tone_count[channel] = 0u;
+            nes->mapper.reg.fc_gmk.psg.tone_outputs &= (uint8_t) ~(1u << channel);
+            uint32_t half_wave = 16u * (period < 2u ? 1u : period);
+            for (uint32_t clock = 1u; clock <= 2u * half_wave; ++clock) {
+                (void)nesturbator__bus_read(nes, 0x0000u);
+                const uint8_t output =
+                    (uint8_t)((nes->mapper.reg.fc_gmk.psg.tone_outputs >> channel) & 1u);
+                if (clock < half_wave)
+                    CHECK_EQ_U64(output, 0u);
+                else if (clock < 2u * half_wave)
+                    CHECK_EQ_U64(output, 1u);
+                else
+                    CHECK_EQ_U64(output, 0u);
+            }
+            nesturbator_destroy((nesturbator *)nes);
+        }
+    }
+
+    struct nesturbator *shortened = make_fcgmk();
+    CHECK(shortened != NULL);
+    if (shortened != NULL) {
+        fcgmk_psg_write(shortened, 0xc000u, 0u, 0xe000u, 4u);
+        fcgmk_psg_write(shortened, 0xc000u, 1u, 0xe000u, 0u);
+        fcgmk_align_clock(shortened, 16u);
+        shortened->mapper.reg.fc_gmk.psg.tone_count[0] = 0u;
+        shortened->mapper.reg.fc_gmk.psg.tone_outputs &= 0xfeu;
+        for (unsigned clock = 0u; clock < 48u; ++clock)
+            (void)nesturbator__bus_read(shortened, 0u);
+        CHECK_EQ_U64(shortened->mapper.reg.fc_gmk.psg.tone_count[0], 3u);
+        CHECK_EQ_U64(shortened->mapper.reg.fc_gmk.psg.tone_outputs & 1u, 0u);
+        fcgmk_psg_write(shortened, 0xc000u, 0u, 0xe000u, 2u);
+        CHECK_EQ_U64(shortened->mapper.reg.fc_gmk.psg.tone_count[0], 3u);
+        for (unsigned clock = 0u; clock < 13u; ++clock)
+            (void)nesturbator__bus_read(shortened, 0u);
+        CHECK_EQ_U64(shortened->mapper.reg.fc_gmk.psg.tone_count[0], 3u);
+        CHECK_EQ_U64(shortened->mapper.reg.fc_gmk.psg.tone_outputs & 1u, 0u);
+        (void)nesturbator__bus_read(shortened, 0u);
+        CHECK_EQ_U64(shortened->mapper.reg.fc_gmk.psg.tone_count[0], 0u);
+        CHECK_EQ_U64(shortened->mapper.reg.fc_gmk.psg.tone_outputs & 1u, 1u);
+        nesturbator_destroy((nesturbator *)shortened);
+    }
+}
+
+static void check_fcgmk_psg_noise_envelope_and_reset(void)
+{
+    struct nesturbator *fresh = make_fcgmk();
+    CHECK(fresh != NULL);
+    if (fresh != NULL) {
+        const struct nesturbator__psg_5b *psg = &fresh->mapper.reg.fc_gmk.psg;
+        CHECK_EQ_U64(psg->noise_lfsr, 1u);
+        CHECK_EQ_U64(psg->tone_outputs, 0u);
+        CHECK_EQ_U64(psg->tone_count[0], 0u);
+        CHECK_EQ_U64(psg->tone_count[1], 0u);
+        CHECK_EQ_U64(psg->tone_count[2], 0u);
+        CHECK_EQ_U64(psg->envelope_level, 0u);
+        CHECK_EQ_U64(psg->envelope_hold, 1u);
+        for (unsigned reg = 0u; reg < sizeof psg->regs; ++reg)
+            CHECK_EQ_U64(psg->regs[reg], 0u);
+        nesturbator_destroy((nesturbator *)fresh);
+    }
+
+    static const uint32_t lfsr_steps[] = {1u, 2u, 4u, 8u, 16u, 32u, 64u, 128u, 256u};
+    static const struct {
+        uint32_t step;
+        uint32_t lfsr;
+    } feedback_steps[] = {{13u, 0x02000u}, {14u, 0x04001u}, {16u, 0x10004u}, {17u, 0x00009u}};
+    struct nesturbator *noise = make_fcgmk();
+    CHECK(noise != NULL);
+    if (noise != NULL) {
+        fcgmk_psg_write(noise, 0xc000u, 0x06u, 0xe000u, 0u);
+        fcgmk_psg_write(noise, 0xc000u, 0x07u, 0xe000u, 0x3fu);
+        fcgmk_align_clock(noise, 32u);
+        noise->mapper.reg.fc_gmk.psg.noise_count = 0u;
+        noise->mapper.reg.fc_gmk.psg.noise_lfsr = 1u;
+        CHECK_EQ_U64(noise->mapper.reg.fc_gmk.psg.noise_lfsr, lfsr_steps[0]);
+        for (uint32_t step = 1u; step <= 17u; ++step) {
+            for (unsigned clock = 0u; clock < 32u; ++clock)
+                (void)nesturbator__bus_read(noise, 0u);
+            if (step <= 8u)
+                CHECK_EQ_U64(noise->mapper.reg.fc_gmk.psg.noise_lfsr, lfsr_steps[step]);
+            for (unsigned i = 0u; i < sizeof feedback_steps / sizeof feedback_steps[0]; ++i) {
+                if (feedback_steps[i].step == step)
+                    CHECK_EQ_U64(noise->mapper.reg.fc_gmk.psg.noise_lfsr, feedback_steps[i].lfsr);
+            }
+        }
+        nesturbator_destroy((nesturbator *)noise);
+    }
+
+    for (uint8_t period_value = 0u; period_value < 3u; ++period_value) {
+        struct nesturbator *nes = make_fcgmk();
+        CHECK(nes != NULL);
+        if (nes == NULL)
+            continue;
+        fcgmk_psg_write(nes, 0xc000u, 0x06u, 0xe000u, period_value);
+        fcgmk_psg_write(nes, 0xc000u, 0x07u, 0xe000u, 0x3fu);
+        fcgmk_align_clock(nes, 32u);
+        nes->mapper.reg.fc_gmk.psg.noise_count = 0u;
+        nes->mapper.reg.fc_gmk.psg.noise_lfsr = 1u;
+        uint32_t first_shift = 32u * (period_value < 2u ? 1u : period_value);
+        for (uint32_t clock = 1u; clock <= first_shift; ++clock) {
+            (void)nesturbator__bus_read(nes, 0u);
+            if (clock < first_shift)
+                CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.noise_lfsr, 1u);
+        }
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.noise_lfsr, 2u);
+        nesturbator_destroy((nesturbator *)nes);
+    }
+
+    /* The explicit event hook can visit successive divider edges without
+       spending four million bus cycles on the recurrence period. */
+    struct nesturbator *period = make_fcgmk();
+    CHECK(period != NULL);
+    if (period != NULL) {
+        for (uint32_t step = 0u; step < 131071u; ++step)
+            period->map.ops.cpu_clock(period, 31u + (uint64_t)step * 32u);
+        CHECK_EQ_U64(period->mapper.reg.fc_gmk.psg.noise_lfsr, 1u);
+        nesturbator_destroy((nesturbator *)period);
+    }
+
+    static const uint8_t final_level[16] = {0u,  0u, 0u, 0u,  0u, 0u,  0u,  0u,
+                                            31u, 0u, 0u, 31u, 0u, 31u, 31u, 0u};
+    static const uint8_t final_up[16] = {0u, 0u, 0u, 0u, 1u, 1u, 1u, 1u,
+                                         0u, 0u, 1u, 0u, 1u, 1u, 0u, 1u};
+    static const uint8_t final_hold[16] = {1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u,
+                                           0u, 1u, 0u, 1u, 0u, 1u, 0u, 1u};
+    for (uint8_t shape = 0u; shape < 16u; ++shape) {
+        struct nesturbator *nes = make_fcgmk();
+        CHECK(nes != NULL);
+        if (nes == NULL)
+            continue;
+        fcgmk_psg_write(nes, 0xc000u, 0x0bu, 0xe000u, 1u);
+        fcgmk_psg_write(nes, 0xc000u, 0x0cu, 0xe000u, 0u);
+        fcgmk_psg_write(nes, 0xc000u, 0x0du, 0xe000u, shape);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.envelope_level, (shape & 4u) != 0u ? 0u : 31u);
+        for (unsigned clock = 0u; clock < 32u * 16u; ++clock)
+            (void)nesturbator__bus_read(nes, 0u);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.envelope_level, final_level[shape]);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.envelope_up, final_up[shape]);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.envelope_hold, final_hold[shape]);
+        fcgmk_psg_write(nes, 0xc000u, 0x0du, 0xe000u, shape);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.envelope_subcycle, 0u);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.envelope_count, 0u);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.envelope_level, (shape & 4u) != 0u ? 0u : 31u);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.envelope_up, (shape >> 2) & 1u);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.envelope_hold, 0u);
+        nesturbator_destroy((nesturbator *)nes);
+    }
+
+    for (uint8_t period_value = 0u; period_value < 3u; ++period_value) {
+        struct nesturbator *nes = make_fcgmk();
+        CHECK(nes != NULL);
+        if (nes == NULL)
+            continue;
+        fcgmk_psg_write(nes, 0xc000u, 0x0bu, 0xe000u, period_value);
+        fcgmk_psg_write(nes, 0xc000u, 0x0cu, 0xe000u, 0u);
+        fcgmk_psg_write(nes, 0xc000u, 0x0du, 0xe000u, 4u);
+        for (unsigned clock = 0u; clock < 16u; ++clock)
+            (void)nesturbator__bus_read(nes, 0u);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.envelope_level, period_value < 2u ? 1u : 0u);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.envelope_count, period_value < 2u ? 0u : 1u);
+        for (unsigned clock = 0u; clock < 16u; ++clock)
+            (void)nesturbator__bus_read(nes, 0u);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.envelope_level, period_value < 2u ? 2u : 1u);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.psg.envelope_count, 0u);
+        nesturbator_destroy((nesturbator *)nes);
+    }
+
+    /* Seven warm-reset bus clocks cross one selected tone, noise and envelope
+       edge. The mapper bank, registers and IRQ countdown survive reset. */
+    struct nesturbator *reset = make_fcgmk();
+    CHECK(reset != NULL);
+    if (reset != NULL) {
+        fcgmk_irq_write(reset, 0x09u, 5u);
+        fcgmk_irq_load_counter(reset, 100u);
+        fcgmk_irq_write(reset, 0x0du, 0x80u);
+        struct nesturbator__psg_5b *psg = &reset->mapper.reg.fc_gmk.psg;
+        psg->regs[0] = 2u;
+        psg->regs[6] = 1u;
+        psg->regs[11] = 1u;
+        psg->regs[13] = 4u;
+        psg->tone_count[0] = 1u;
+        psg->tone_outputs = 0u;
+        psg->noise_count = 1u;
+        psg->noise_lfsr = 1u;
+        psg->envelope_subcycle = 9u;
+        psg->envelope_count = 0u;
+        psg->envelope_level = 0u;
+        psg->envelope_up = 1u;
+        psg->envelope_hold = 0u;
+        reset->cpu_cycle = 25u;
+        uint64_t before = reset->cpu_cycle;
+        CHECK_EQ_U64(nesturbator_reset((nesturbator *)reset), NESTURBATOR_OK);
+        CHECK_EQ_U64(reset->cpu_cycle - before, 7u);
+        CHECK_EQ_U64(reset->mapper.reg.fc_gmk.prg[0], 5u);
+        CHECK_EQ_U64(reset->mapper.reg.fc_gmk.irq_control, 0x80u);
+        CHECK_EQ_U64(reset->mapper.reg.fc_gmk.irq_counter, 93u);
+        CHECK_EQ_U64(psg->tone_outputs & 1u, 1u);
+        CHECK_EQ_U64(psg->tone_count[0], 0u);
+        CHECK_EQ_U64(psg->noise_count, 0u);
+        CHECK_EQ_U64(psg->noise_lfsr, 2u);
+        CHECK_EQ_U64(psg->envelope_subcycle, 0u);
+        CHECK_EQ_U64(psg->envelope_level, 1u);
+        CHECK_EQ_U64(reset->mapper.reg.fc_gmk.psg.regs[0], 2u);
+        nesturbator_destroy((nesturbator *)reset);
+    }
+}
+
+static void check_fcgmk_prg_chr_and_nametable_maps(void)
+{
+    struct nesturbator *nes = make_fcgmk();
+    CHECK(nes != NULL);
+    if (nes == NULL)
+        return;
+
+    CHECK_EQ_U64(nes->mapper.reg.fc_gmk.command, 0u);
+    CHECK_EQ_U64(nes->mapper.reg.fc_gmk.irq_counter, 0u);
+    CHECK_EQ_U64(nes->mapper.reg.fc_gmk.irq_control, 0u);
+    CHECK_EQ_U64(nes->mapper.irq, 0u);
+    CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0x8000u), 0x00u);
+    CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0xa000u), 0x00u);
+    CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0xc000u), 0x00u);
+    CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0xe000u), 0xf8u);
+    static const uint8_t vertical[4] = {0u, 1u, 0u, 1u};
+    CHECK(memcmp(nes->map.nt, vertical, sizeof vertical) == 0);
+
+    /* F-TRACE-01 and F-PRG-01: seed command 9/A/B with 5/6/7. */
+    nesturbator__bus_write(nes, 0x8abcu, 0xf9u);
+    nesturbator__bus_write(nes, 0xa765u, 0xe5u);
+    nesturbator__bus_write(nes, 0x9fffu, 0xfau);
+    nesturbator__bus_write(nes, 0xbfffu, 0xe6u);
+    nesturbator__bus_write(nes, 0x8000u, 0xfbu);
+    nesturbator__bus_write(nes, 0xa000u, 0xe7u);
+    CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x8000u), 0x28u);
+    CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x9fffu), 0x2fu);
+    CHECK_EQ_HEX(nesturbator__bus_read(nes, 0xa000u), 0x30u);
+    CHECK_EQ_HEX(nesturbator__bus_read(nes, 0xbfffu), 0x37u);
+    CHECK_EQ_HEX(nesturbator__bus_read(nes, 0xc000u), 0x38u);
+    CHECK_EQ_HEX(nesturbator__bus_read(nes, 0xdfffu), 0x3fu);
+    CHECK_EQ_HEX(nesturbator__bus_read(nes, 0xe000u), 0xf8u);
+    CHECK_EQ_HEX(nesturbator__bus_read(nes, 0xffffu), 0xffu);
+
+    /* F-CHR-01: every 1 KiB selector has a distinct marker and ROM writes are
+       discarded. High selector bits are masked to the 128 physical banks. */
+    for (uint8_t bank = 0u; bank < 8u; ++bank) {
+        nesturbator__bus_write(nes, (bank & 1u) != 0u ? 0x8000u : 0x9fffu, bank);
+        nesturbator__bus_write(nes, (bank & 1u) != 0u ? 0xa000u : 0xbfffu, (uint8_t)(0x85u + bank));
+    }
+    for (uint16_t bank = 0u; bank < 8u; ++bank) {
+        CHECK_EQ_HEX(nesturbator__ppu_read(nes, (uint16_t)(bank * 1024u)),
+                     (uint8_t)(((5u + bank) << 1) & 0xffu));
+        CHECK_EQ_HEX(nesturbator__ppu_read(nes, (uint16_t)(bank * 1024u + 1023u)),
+                     (uint8_t)((((5u + bank) << 1) | 1u) & 0xffu));
+    }
+    nesturbator__ppu_write(nes, 0x0000u, 0xccu);
+    nesturbator__ppu_write(nes, 0x1fffu, 0xddu);
+    CHECK_EQ_HEX(nesturbator__ppu_read(nes, 0x0000u), 0x0au);
+    CHECK_EQ_HEX(nesturbator__ppu_read(nes, 0x1fffu), 0x19u);
+
+    /* F-RAM-01: bit 7 does not affect ROM or supply absent RAM. */
+    nesturbator__bus_write(nes, 0x8000u, 0x08u);
+    static const uint8_t ram_enable[] = {0u, 0x80u};
+    for (unsigned i = 0u; i < sizeof ram_enable; ++i) {
+        nesturbator__bus_write(nes, 0xa000u, (uint8_t)(0x05u | ram_enable[i]));
+        CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x6000u), 0x28u);
+        CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x7fffu), 0x2fu);
+        nesturbator__bus_write(nes, 0x6000u, 0x77u);
+        CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x6000u), 0x28u);
+
+        nesturbator__bus_write(nes, 0xa000u, (uint8_t)(0x45u | ram_enable[i]));
+        nes->bus.open_bus = 0xa5u;
+        CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x6000u), 0xa5u);
+        nes->bus.open_bus = 0x5au;
+        CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x7fffu), 0x5au);
+        nesturbator__bus_write(nes, 0x6000u, 0x77u);
+        CHECK_EQ_HEX(nesturbator__bus_read(nes, 0xe000u), 0xf8u);
+        CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x6000u), 0xf8u);
+        CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x7fffu), 0xf8u);
+    }
+
+    /* F-NT-01. Reset each physical CIRAM page before each alias pattern. */
+    static const uint8_t controls[4] = {0xfcu, 0xfdu, 0xfeu, 0xffu};
+    static const uint8_t pages[4][4] = {
+        {0u, 1u, 0u, 1u}, {0u, 0u, 1u, 1u}, {0u, 0u, 0u, 0u}, {1u, 1u, 1u, 1u}};
+    static const uint8_t expected[4][4] = {{0x11u, 0x22u, 0x11u, 0x22u},
+                                           {0x22u, 0x22u, 0x5au, 0x5au},
+                                           {0x22u, 0x22u, 0x22u, 0x22u},
+                                           {0x22u, 0x22u, 0x22u, 0x22u}};
+    for (unsigned mode = 0u; mode < 4u; ++mode) {
+        nes->ppu.nametable[0] = 0xa5u;
+        nes->ppu.nametable[0x400u] = 0x5au;
+        nesturbator__bus_write(nes, 0x8000u, 0x0cu);
+        nesturbator__bus_write(nes, 0xa000u, controls[mode]);
+        for (unsigned table = 0u; table < 4u; ++table) {
+            CHECK_EQ_HEX(nesturbator__ppu_read(nes, (uint16_t)(0x2000u + table * 0x400u)),
+                         pages[mode][table] == 0u ? 0xa5u : 0x5au);
+        }
+        nesturbator__ppu_write(nes, 0x2000u, 0x11u);
+        nesturbator__ppu_write(nes, 0x2400u, 0x22u);
+        CHECK_EQ_HEX(nesturbator__ppu_read(nes, 0x2000u), expected[mode][0]);
+        CHECK_EQ_HEX(nesturbator__ppu_read(nes, 0x2400u), expected[mode][1]);
+        CHECK_EQ_HEX(nesturbator__ppu_read(nes, 0x2800u), expected[mode][2]);
+        CHECK_EQ_HEX(nesturbator__ppu_read(nes, 0x2c00u), expected[mode][3]);
+    }
+    nesturbator_destroy((nesturbator *)nes);
+}
+
+static void fcgmk_irq_write(struct nesturbator *nes, uint8_t command, uint8_t value)
+{
+    nesturbator__bus_write(nes, 0x8000u, command);
+    nesturbator__bus_write(nes, 0xa000u, value);
+}
+
+static void fcgmk_irq_load_counter(struct nesturbator *nes, uint16_t value)
+{
+    fcgmk_irq_write(nes, 0x0eu, (uint8_t)value);
+    fcgmk_irq_write(nes, 0x0fu, (uint8_t)(value >> 8));
+}
+
+static void check_fcgmk_irq_n_plus_one_and_enable_bits(void)
+{
+    static const uint16_t starts[] = {0x0000u, 0x0001u, 0x0002u, 0x0100u};
+    for (unsigned sample = 0u; sample < sizeof starts / sizeof starts[0]; ++sample) {
+        struct nesturbator *nes = make_fcgmk();
+        CHECK(nes != NULL);
+        if (nes == NULL)
+            continue;
+        const uint16_t start = starts[sample];
+        fcgmk_irq_load_counter(nes, start);
+        fcgmk_irq_write(nes, 0x0du, 0x81u);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.irq_counter, start);
+        CHECK_EQ_U64(nes->mapper.irq, 0u);
+        for (uint32_t tick = 1u; tick <= (uint32_t)start + 1u; ++tick) {
+            (void)nesturbator__bus_read(nes, 0x0000u);
+            if (tick <= start) {
+                CHECK_EQ_U64(nes->mapper.reg.fc_gmk.irq_counter, start - tick);
+                CHECK_EQ_U64(nes->mapper.irq, 0u);
+                CHECK_EQ_U64(nes->cpu.irq_captured, 0u);
+            } else {
+                CHECK_EQ_U64(nes->mapper.reg.fc_gmk.irq_counter, UINT16_MAX);
+                CHECK_EQ_U64(nes->mapper.irq, 1u);
+                CHECK_EQ_U64(nes->cpu.irq_line, 1u);
+                CHECK_EQ_U64(nes->cpu.irq_captured, 1u);
+            }
+        }
+        nesturbator_destroy((nesturbator *)nes);
+    }
+
+    static const struct {
+        uint8_t control;
+        uint16_t counter;
+        uint8_t irq;
+    } modes[] = {{0x00u, 0x0000u, 0u},
+                 {0x01u, 0x0000u, 0u},
+                 {0x80u, UINT16_MAX, 0u},
+                 {0x81u, UINT16_MAX, 1u}};
+    for (unsigned mode = 0u; mode < sizeof modes / sizeof modes[0]; ++mode) {
+        struct nesturbator *nes = make_fcgmk();
+        CHECK(nes != NULL);
+        if (nes == NULL)
+            continue;
+        fcgmk_irq_load_counter(nes, 0u);
+        fcgmk_irq_write(nes, 0x0du, modes[mode].control);
+        (void)nesturbator__bus_read(nes, 0x0000u);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.irq_counter, modes[mode].counter);
+        CHECK_EQ_U64(nes->mapper.irq, modes[mode].irq);
+        CHECK_EQ_U64(nes->cpu.irq_line, modes[mode].irq);
+        nesturbator_destroy((nesturbator *)nes);
+    }
+}
+
+static void check_fcgmk_irq_acknowledgement_order(void)
+{
+    static const uint8_t controls[] = {0x00u, 0x01u, 0x80u, 0x81u};
+    for (unsigned i = 0u; i < sizeof controls / sizeof controls[0]; ++i) {
+        struct nesturbator *nes = make_fcgmk();
+        CHECK(nes != NULL);
+        if (nes == NULL)
+            continue;
+        fcgmk_irq_load_counter(nes, 0u);
+        fcgmk_irq_write(nes, 0x0du, 0x81u);
+        (void)nesturbator__bus_read(nes, 0x0000u);
+        CHECK_EQ_U64(nes->mapper.irq, 1u);
+        fcgmk_irq_write(nes, 0x0eu, 0x34u);
+        fcgmk_irq_write(nes, 0x0fu, 0x12u);
+        fcgmk_irq_write(nes, 0x0cu, 0x02u);
+        CHECK_EQ_U64(nes->mapper.irq, 1u);
+        CHECK_EQ_U64(nes->cpu.irq_line, 1u);
+        fcgmk_irq_write(nes, 0x0du, controls[i]);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.irq_control, controls[i]);
+        CHECK_EQ_U64(nes->mapper.irq, 0u);
+        CHECK_EQ_U64(nes->cpu.irq_line, 0u);
+        CHECK_EQ_U64(nes->cpu.irq_captured, 0u);
+        nesturbator_destroy((nesturbator *)nes);
+    }
+
+    /* The counter wraps during the data write's own close. Its following D
+       write effect acknowledges before the close-edge sample. */
+    struct nesturbator *same_close = make_fcgmk();
+    CHECK(same_close != NULL);
+    if (same_close != NULL) {
+        fcgmk_irq_load_counter(same_close, 1u);
+        fcgmk_irq_write(same_close, 0x0du, 0x81u);
+        nesturbator__bus_write(same_close, 0x8000u, 0x0du);
+        CHECK_EQ_U64(same_close->mapper.reg.fc_gmk.irq_counter, 0u);
+        nesturbator__bus_write(same_close, 0xa000u, 0x81u);
+        CHECK_EQ_U64(same_close->mapper.reg.fc_gmk.irq_counter, UINT16_MAX);
+        CHECK_EQ_U64(same_close->mapper.irq, 0u);
+        CHECK_EQ_U64(same_close->cpu.irq_line, 0u);
+        CHECK_EQ_U64(same_close->cpu.irq_captured, 0u);
+        nesturbator_destroy((nesturbator *)same_close);
+    }
+
+    /* Mapper acknowledge cannot clear a separately asserted APU source. */
+    struct nesturbator *apu = make_fcgmk();
+    CHECK(apu != NULL);
+    if (apu != NULL) {
+        fcgmk_irq_load_counter(apu, 0u);
+        fcgmk_irq_write(apu, 0x0du, 0x81u);
+        (void)nesturbator__bus_read(apu, 0x0000u);
+        apu->apu.frame_irq = 1u;
+        nesturbator__irq_update(apu);
+        CHECK_EQ_U64(apu->cpu.irq_line, 1u);
+        fcgmk_irq_write(apu, 0x0du, 0x00u);
+        CHECK_EQ_U64(apu->mapper.irq, 0u);
+        CHECK_EQ_U64(apu->apu.frame_irq, 1u);
+        CHECK_EQ_U64(apu->cpu.irq_line, 1u);
+        CHECK_EQ_U64(apu->cpu.irq_captured, 1u);
+        nesturbator_destroy((nesturbator *)apu);
+    }
+}
+
+static void fcgmk_irq_install_cpu_program(struct nesturbator *nes, uint8_t cli)
+{
+    for (unsigned offset = 0u; offset < 16u; ++offset)
+        nes->cart.prg[offset] = 0xeau;
+    if (cli != 0u)
+        nes->cart.prg[1] = 0x58u;
+    nes->cart.prg[31u * 8192u + 0x1ffeu] = 0x34u;
+    nes->cart.prg[31u * 8192u + 0x1fffu] = 0x12u;
+    nes->cpu.pc = 0x8000u;
+}
+
+static void check_fcgmk_irq_dma_and_reset_clocks(void)
+{
+    struct nesturbator *dma = make_fcgmk();
+    CHECK(dma != NULL);
+    if (dma != NULL) {
+        fcgmk_irq_install_cpu_program(dma, 0u);
+        dma->cpu.p = 0x20u;
+        fcgmk_irq_load_counter(dma, 200u);
+        fcgmk_irq_write(dma, 0x0du, 0x81u);
+        nesturbator__bus_write(dma, 0x4014u, 0x00u);
+        uint16_t before_counter = dma->mapper.reg.fc_gmk.irq_counter;
+        uint64_t before_cycle = dma->cpu_cycle;
+        nesturbator__cpu_step(dma);
+        uint64_t dma_and_resumed_cycles = dma->cpu_cycle - before_cycle;
+        CHECK(dma_and_resumed_cycles == 515u || dma_and_resumed_cycles == 516u);
+        CHECK_EQ_U64(dma->mapper.reg.fc_gmk.irq_counter,
+                     (uint16_t)(before_counter - dma_and_resumed_cycles));
+        CHECK_EQ_U64(dma->mapper.irq, 1u);
+        CHECK_EQ_U64(dma->cpu.irq_line, 1u);
+        CHECK_EQ_U64(dma->cpu.irq_captured, 1u);
+        CHECK_EQ_U64(dma->cpu.poll_latch, 1u);
+        CHECK_EQ_U64(dma->cpu.irq_accepted, 1u);
+        CHECK_EQ_HEX(dma->cpu.pc, 0x8001u);
+        uint64_t entry_start = dma->cpu_cycle;
+        nesturbator__cpu_step(dma);
+        CHECK_EQ_U64(dma->cpu_cycle - entry_start, 7u);
+        CHECK_EQ_HEX(dma->cpu.pc, 0x1234u);
+        nesturbator_destroy((nesturbator *)dma);
+    }
+
+    struct nesturbator *reset = make_fcgmk();
+    CHECK(reset != NULL);
+    if (reset != NULL) {
+        /* Run JAM from selected bank 5 to prove mapper state survives reset. */
+        reset->cart.prg[5u * 8192u] = 0x02u;
+        fcgmk_irq_write(reset, 0x09u, 0x05u);
+        CHECK_EQ_HEX(nesturbator__bus_read(reset, 0x8000u), 0x02u);
+        fcgmk_irq_load_counter(reset, 200u);
+        fcgmk_irq_write(reset, 0x0du, 0x80u);
+        reset->cpu.pc = 0x8000u;
+        reset->cpu.p = 0x20u;
+        uint64_t jam_start = reset->cpu_cycle;
+        nesturbator__cpu_step(reset);
+        CHECK_EQ_U64(reset->cpu.jammed, 1u);
+        CHECK_EQ_U64(reset->cpu_cycle - jam_start, 11u);
+        CHECK_EQ_U64(reset->mapper.reg.fc_gmk.irq_counter, 189u);
+        uint16_t before_jam_clock = reset->mapper.reg.fc_gmk.irq_counter;
+        nesturbator__cpu_step(reset);
+        CHECK_EQ_U64(reset->cpu_cycle - jam_start, 12u);
+        CHECK_EQ_U64(reset->mapper.reg.fc_gmk.irq_counter, (uint16_t)(before_jam_clock - 1u));
+
+        /* Re-arm at zero while jammed, then run the real seven-cycle reset. */
+        fcgmk_irq_write(reset, 0x0du, 0x00u);
+        fcgmk_irq_load_counter(reset, 0u);
+        fcgmk_irq_write(reset, 0x0du, 0x81u);
+        nesturbator__cpu_step(reset);
+        CHECK_EQ_U64(reset->cpu.jammed, 1u);
+        CHECK_EQ_U64(reset->mapper.reg.fc_gmk.irq_counter, UINT16_MAX);
+        CHECK_EQ_U64(reset->mapper.irq, 1u);
+        uint64_t reset_start = reset->cpu_cycle;
+        CHECK_EQ_U64(nesturbator_reset(reset), NESTURBATOR_OK);
+        CHECK_EQ_U64(reset->cpu_cycle - reset_start, 7u);
+        CHECK_EQ_HEX(reset->cpu.pc, 0x8000u);
+        CHECK_EQ_U64(reset->mapper.reg.fc_gmk.prg[0], 5u);
+        CHECK_EQ_U64(reset->mapper.reg.fc_gmk.command, 0x0du);
+        CHECK_EQ_U64(reset->mapper.reg.fc_gmk.irq_control, 0x81u);
+        CHECK_EQ_U64(reset->mapper.reg.fc_gmk.irq_counter, 0xfff8u);
+        CHECK_EQ_U64(reset->mapper.irq, 1u);
+        CHECK_EQ_U64(reset->cpu.irq_line, 1u);
+        CHECK_EQ_U64(reset->cpu.poll_latch, 0u);
+        CHECK_EQ_HEX(nesturbator__bus_read(reset, 0x8000u), 0x02u);
+        nesturbator_destroy((nesturbator *)reset);
+    }
+}
+
+static void check_fcgmk_irq_capture_poll_and_vector(void)
+{
+    struct nesturbator *nes = make_fcgmk();
+    CHECK(nes != NULL);
+    if (nes != NULL) {
+        fcgmk_irq_install_cpu_program(nes, 0u);
+        nes->cpu.p = 0x20u;
+        fcgmk_irq_load_counter(nes, 2u);
+        fcgmk_irq_write(nes, 0x0du, 0x81u);
+        nesturbator__cpu_step(nes);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.irq_counter, 0u);
+        CHECK_EQ_U64(nes->mapper.irq, 0u);
+        CHECK_EQ_U64(nes->cpu.irq_accepted, 0u);
+        nesturbator__cpu_step(nes);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.irq_counter, 0xfffeu);
+        CHECK_EQ_U64(nes->mapper.irq, 1u);
+        CHECK_EQ_U64(nes->cpu.irq_line, 1u);
+        CHECK_EQ_U64(nes->cpu.irq_captured, 1u);
+        CHECK_EQ_U64(nes->cpu.poll_latch, 1u);
+        CHECK_EQ_U64(nes->cpu.irq_accepted, 1u);
+        CHECK_EQ_HEX(nes->cpu.pc, 0x8002u);
+        uint16_t before_entry_counter = nes->mapper.reg.fc_gmk.irq_counter;
+        uint64_t before_entry_cycle = nes->cpu_cycle;
+        nesturbator__cpu_step(nes);
+        CHECK_EQ_U64(nes->cpu_cycle - before_entry_cycle, 7u);
+        CHECK_EQ_HEX(nes->cpu.pc, 0x1234u);
+        CHECK_EQ_U64(nes->cpu.irq_accepted, 0u);
+        CHECK_EQ_U64(nes->mapper.irq, 1u);
+        CHECK_EQ_U64(nes->mapper.reg.fc_gmk.irq_counter, (uint16_t)(before_entry_counter - 7u));
+        nesturbator_destroy((nesturbator *)nes);
+    }
+
+    /* I masks acceptance while the board keeps its level pending. CLI polls
+       with the old I value; the following instruction accepts the request. */
+    struct nesturbator *masked = make_fcgmk();
+    CHECK(masked != NULL);
+    if (masked != NULL) {
+        fcgmk_irq_install_cpu_program(masked, 1u);
+        masked->cpu.p = 0x24u;
+        fcgmk_irq_load_counter(masked, 0u);
+        fcgmk_irq_write(masked, 0x0du, 0x81u);
+        nesturbator__cpu_step(masked);
+        CHECK_EQ_U64(masked->mapper.irq, 1u);
+        CHECK_EQ_U64(masked->cpu.irq_line, 1u);
+        CHECK_EQ_U64(masked->cpu.irq_captured, 1u);
+        CHECK_EQ_U64(masked->cpu.irq_accepted, 0u);
+        nesturbator__cpu_step(masked); /* CLI */
+        CHECK_EQ_U64(masked->cpu.p & 0x04u, 0u);
+        CHECK_EQ_U64(masked->cpu.irq_accepted, 0u);
+        nesturbator__cpu_step(masked); /* NOP polls with I clear. */
+        CHECK_EQ_U64(masked->cpu.irq_accepted, 1u);
+        nesturbator__cpu_step(masked);
+        CHECK_EQ_HEX(masked->cpu.pc, 0x1234u);
+        CHECK_EQ_U64(masked->mapper.irq, 1u);
+        nesturbator_destroy((nesturbator *)masked);
+    }
+}
+
 int main(void)
 {
     check_write_stamps();
@@ -809,5 +1502,13 @@ int main(void)
     check_reset_keeps_board();
     check_regional_board_admission();
     check_pal_board_pcm_matrix();
+    check_fcgmk_prg_chr_and_nametable_maps();
+    check_fcgmk_psg_ports_and_masks();
+    check_fcgmk_psg_tones_and_period_shortening();
+    check_fcgmk_psg_noise_envelope_and_reset();
+    check_fcgmk_irq_n_plus_one_and_enable_bits();
+    check_fcgmk_irq_acknowledgement_order();
+    check_fcgmk_irq_dma_and_reset_clocks();
+    check_fcgmk_irq_capture_poll_and_vector();
     CHECK_DONE();
 }

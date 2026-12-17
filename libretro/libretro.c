@@ -147,25 +147,33 @@ static bool scratch_state_crc(uint32_t *crc)
 }
 
 #define NT_REGION_OPTION_KEY "nesturbator_region"
+#define NT_BOARD_OPTION_KEY "nesturbator_board"
 
-static struct retro_core_option_v2_definition region_definitions[] = {
+static struct retro_core_option_v2_definition core_definitions[] = {
     {.key = NT_REGION_OPTION_KEY,
      .desc = "Region preference",
      .info = "Applied when content loads. Conflicting NES 2.0 region metadata is refused.",
      .values = {{.value = "Auto"}, {.value = "NTSC"}, {.value = "PAL"}},
      .default_value = "Auto"},
+    {.key = NT_BOARD_OPTION_KEY,
+     .desc = "Cartridge board",
+     .info = "Applied when content loads. FC-GMK selects the bounded NTSC mapper 69 profile.",
+     .values = {{.value = "default", .label = "Default"}, {.value = "fc-gmk", .label = "FC-GMK"}},
+     .default_value = "default"},
     {0}};
-static struct retro_core_options_v2 region_options = {NULL, region_definitions};
-static struct retro_variable region_variables[] = {
-    {NT_REGION_OPTION_KEY, "Region preference; Auto|NTSC|PAL"}, {NULL, NULL}};
+static struct retro_core_options_v2 core_options = {NULL, core_definitions};
+static struct retro_variable core_variables[] = {
+    {NT_REGION_OPTION_KEY, "Region preference; Auto|NTSC|PAL"},
+    {NT_BOARD_OPTION_KEY, "Cartridge board; default|fc-gmk"},
+    {NULL, NULL}};
 
-static void register_region_option(void)
+static void register_core_options(void)
 {
     unsigned version = 0u;
     if (env_cb(RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION, &version) && version >= 2u &&
-        env_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &region_options))
+        env_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &core_options))
         return;
-    (void)env_cb(RETRO_ENVIRONMENT_SET_VARIABLES, region_variables);
+    (void)env_cb(RETRO_ENVIRONMENT_SET_VARIABLES, core_variables);
 }
 
 static enum nesturbator_region_preference load_region_preference(void)
@@ -178,6 +186,15 @@ static enum nesturbator_region_preference load_region_preference(void)
             return NESTURBATOR_REGION_PREFERENCE_PAL;
     }
     return NESTURBATOR_REGION_PREFERENCE_AUTO;
+}
+
+static enum nesturbator_board load_board_preference(void)
+{
+    struct retro_variable variable = {NT_BOARD_OPTION_KEY, NULL};
+    if (env_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &variable) && variable.value != NULL &&
+        strcmp(variable.value, "fc-gmk") == 0)
+        return NESTURBATOR_BOARD_FC_GMK;
+    return NESTURBATOR_BOARD_DEFAULT;
 }
 
 /* L7511: called before retro_init. Declaring no-game support (18, L1051)
@@ -193,7 +210,7 @@ void retro_set_environment(retro_environment_t cb)
     env_cb = cb;
     if (cb != NULL) {
         (void)cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &no_game);
-        register_region_option();
+        register_core_options();
         memset(&log, 0, sizeof log);
         if (cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &log)) {
             log_cb = log.log;
@@ -610,6 +627,8 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code)
 bool retro_load_game(const struct retro_game_info *game)
 {
     enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
+    enum nesturbator_board board = NESTURBATOR_BOARD_DEFAULT;
+    enum nesturbator_region_preference region = NESTURBATOR_REGION_PREFERENCE_AUTO;
     nesturbator *replacement;
     uint8_t *replacement_scratch = NULL;
     uint8_t *replacement_save = NULL;
@@ -623,10 +642,13 @@ bool retro_load_game(const struct retro_game_info *game)
     replacement = create_machine();
     if (replacement == NULL)
         return false;
-    if (game != NULL &&
-        nesturbator_load_cartridge_region(replacement, game->data, game->size,
-                                          load_region_preference()) != NESTURBATOR_OK)
-        goto refuse;
+    if (game != NULL) {
+        region = load_region_preference();
+        board = load_board_preference();
+        if (nesturbator_load_cartridge_board(replacement, game->data, game->size, board, region) !=
+            NESTURBATOR_OK)
+            goto refuse;
+    }
 
     replacement_scratch_size = nesturbator_state_size(replacement);
     if (replacement_scratch_size != 0u) {

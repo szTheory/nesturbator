@@ -22,13 +22,12 @@ struct nesturbator;
 struct nesturbator__sio;
 struct nesturbator__mapper;
 
-/* Events a board asks the core to report. 8u (PPU_READ, for MMC2 and MMC5) and
-   16u (CPU_CLOCK, for FME-7 and Namco 163) are reserved numbers with no code
-   until a board needs them. */
+/* Events a board asks the core to report. */
 #define NESTURBATOR_WATCH_CPU_WRITE 1u
 #define NESTURBATOR_WATCH_BUS_CONFLICT 2u
 #define NESTURBATOR_WATCH_PPU_A12 4u
 #define NESTURBATOR_WATCH_PPU_READ 8u
+#define NESTURBATOR_WATCH_CPU_CLOCK 16u
 
 struct nesturbator__mapper_ops {
     /* Sets map.watch. Registers are zero from the loader's memset and kept by a
@@ -42,20 +41,31 @@ struct nesturbator__mapper_ops {
     void (*cpu_write)(struct nesturbator *nes, uint16_t addr, uint8_t value, uint64_t cpu_cycle);
     /* The PPU address bus bit 12 changed to level at PPU tick tick. */
     void (*ppu_a12)(struct nesturbator *nes, uint8_t level, uint64_t tick);
-    /* Reserved for MMC2 and MMC5; never called. */
+    /* A PPU pattern read. The handler returns the byte for this read. */
     uint8_t (*ppu_read)(struct nesturbator *nes, uint16_t addr);
     /* Visits the board's registers in struct field order through the state primitives of
        state.h (SIZE, WRITE, VALIDATE and APPLY), each with its legal maximum. Mandatory on every
        board: a board without registers visits nothing. A state save carries these bytes after
        mapper.irq; the page tables are derived and rebuilt after a load. */
     void (*state)(struct nesturbator__mapper *m, struct nesturbator__sio *io);
+    /* Completed CPU cycle, before close-edge bus effects and IRQ capture.
+       The stamp matches a CPU write on the same cycle. */
+    void (*cpu_clock)(struct nesturbator *nes, uint64_t cpu_cycle);
+};
+
+struct nesturbator__psg_5b {
+    uint32_t noise_lfsr;
+    uint16_t tone_count[3], envelope_count;
+    uint8_t select, regs[14], tone_outputs, noise_count;
+    uint8_t envelope_subcycle, envelope_level, envelope_up, envelope_hold;
 };
 
 /* Serialisable board state: no pointers. */
 struct nesturbator__mapper {
     uint16_t id;
     uint8_t submapper;
-    uint8_t irq; /* the board's IRQ line, ORed in by nesturbator__irq_update */
+    uint8_t irq;   /* the board's IRQ line, ORed in by nesturbator__irq_update */
+    uint8_t board; /* Explicit host board selection, or NESTURBATOR_BOARD_DEFAULT. */
     union {
         struct {
             uint8_t unused; /* NROM has no registers; C17 forbids an empty union */
@@ -98,6 +108,12 @@ struct nesturbator__mapper {
         struct {
             uint8_t prg, chr[4], mirror, latch[2];
         } mmc2;
+        struct {
+            uint16_t irq_counter;
+            uint8_t command, prg_low, prg[3], chr[8], mirror;
+            uint8_t irq_control;
+            struct nesturbator__psg_5b psg;
+        } fc_gmk;
     } reg;
 };
 
@@ -120,7 +136,7 @@ struct nesturbator__map {
 
 /* The only switch on the board id: fills out and returns 1 when a board
    exists, else 0 (src/cartridge.c). */
-int nesturbator__mapper_ops_for(uint16_t id, struct nesturbator__mapper_ops *out);
+int nesturbator__mapper_ops_for(uint16_t id, uint8_t board, struct nesturbator__mapper_ops *out);
 
 /* Chooses the board from nes->mapper.id, then runs init and rebuild
    (src/cartridge.c). Returns 1, or 0 when no board matches the id; registers
@@ -147,5 +163,8 @@ void nesturbator__mapper_mmc3_ops(struct nesturbator__mapper_ops *out);
 
 /* Fills out with the bounded NTSC MMC2 board (src/mapper_mmc2.c). */
 void nesturbator__mapper_mmc2_ops(struct nesturbator__mapper_ops *out);
+
+void nesturbator__mapper_fc_gmk_ops(struct nesturbator__mapper_ops *out);
+uint32_t nesturbator__mapper_fc_gmk_audio_level(const struct nesturbator *nes);
 
 #endif /* NESTURBATOR_MAPPER_H */

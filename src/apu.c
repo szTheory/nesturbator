@@ -102,6 +102,38 @@ static void update_mixed_level(struct nesturbator *nes)
     nesturbator__synth_transition(nes, level);
 }
 
+static inline void advance_sample_clock(struct nesturbator *nes, uint8_t pal)
+{
+    const uint32_t sample_den =
+        pal != 0u ? NESTURBATOR_PAL_AUDIO_TICKS_PER_PERIOD : NESTURBATOR_AUDIO_TICKS_PER_PERIOD;
+    nes->apu.sample_phase += pal != 0u ? 32u * NESTURBATOR_PAL_AUDIO_SAMPLES_PER_PERIOD
+                                       : 24u * NESTURBATOR_AUDIO_SAMPLES_PER_PERIOD;
+    if (nes->apu.sample_phase >= sample_den) {
+        nes->apu.sample_phase -= sample_den;
+        if (nes->apu.sample_output != NULL &&
+            (pal != 0u || nes->apu.sample_count < nes->apu.sample_limit)) {
+            nesturbator__synth_sample(nes);
+            nes->apu.sample_count++;
+        }
+    }
+}
+
+void nesturbator__apu_finish_fc_gmk_clock(struct nesturbator *nes, uint64_t cpu_cycle)
+{
+    if (nes->apu.mixed_level_valid == 0u) {
+        const uint32_t raw = (uint32_t)nesturbator__apu_mixed_level(nes) +
+                             nesturbator__mapper_fc_gmk_audio_level(nes);
+        const int32_t level = (int32_t)((raw + 1u) / 3u);
+        nes->apu.mixed_level_valid = 1u;
+        if (level != nes->synth.mixed_level) {
+            if (nes->transition_sink != NULL)
+                nes->transition_sink(nes->transition_sink_context, cpu_cycle, level);
+            nesturbator__synth_transition(nes, level);
+        }
+    }
+    advance_sample_clock(nes, 0u);
+}
+
 void nesturbator__apu_set_transition_sink(struct nesturbator *nes,
                                           nesturbator__transition_sink sink, void *context)
 {
@@ -189,7 +221,8 @@ void nesturbator__apu_begin_frame(struct nesturbator *nes, int16_t *samples, uin
     nes->apu.sample_count = 0u;
     if (nesturbator__is_pal(nes) == 0u)
         nes->apu.sample_phase = nes->audio_rem;
-    update_mixed_level(nes);
+    if (nes->mapper.board != NESTURBATOR_BOARD_FC_GMK)
+        update_mixed_level(nes);
 }
 
 void nesturbator__apu_end_frame(struct nesturbator *nes)
@@ -416,20 +449,14 @@ static NESTURBATOR__TIMING_INLINE void clock_apu(struct nesturbator *nes, uint8_
     /* Timer decrements do not change channel output. Recompute only at
        oscillator/frame events; register writes update the mixer separately.
        The transient validity flag forces the first clock after state load. */
+    if (nes->mapper.board == NESTURBATOR_BOARD_FC_GMK) {
+        if (level_changed != 0u)
+            nes->apu.mixed_level_valid = 0u;
+        return;
+    }
     if (level_changed != 0u)
         update_mixed_level(nes);
-    const uint32_t sample_den =
-        pal != 0u ? NESTURBATOR_PAL_AUDIO_TICKS_PER_PERIOD : NESTURBATOR_AUDIO_TICKS_PER_PERIOD;
-    nes->apu.sample_phase += pal != 0u ? 32u * NESTURBATOR_PAL_AUDIO_SAMPLES_PER_PERIOD
-                                       : 24u * NESTURBATOR_AUDIO_SAMPLES_PER_PERIOD;
-    if (nes->apu.sample_phase >= sample_den) {
-        nes->apu.sample_phase -= sample_den;
-        if (nes->apu.sample_output != NULL &&
-            (pal != 0u || nes->apu.sample_count < nes->apu.sample_limit)) {
-            nesturbator__synth_sample(nes);
-            nes->apu.sample_count++;
-        }
-    }
+    advance_sample_clock(nes, pal);
 }
 
 void nesturbator__apu_clock(struct nesturbator *nes, uint8_t dmc_sample_ready)
@@ -617,5 +644,8 @@ static void apu_write_register(struct nesturbator *nes, uint16_t addr, uint8_t v
 void nesturbator__apu_write(struct nesturbator *nes, uint16_t addr, uint8_t value)
 {
     apu_write_register(nes, addr, value);
-    update_mixed_level(nes);
+    if (nes->mapper.board == NESTURBATOR_BOARD_FC_GMK)
+        nes->apu.mixed_level_valid = 0u;
+    else
+        update_mixed_level(nes);
 }
