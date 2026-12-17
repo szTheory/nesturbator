@@ -11,7 +11,7 @@ set(gated_perf_guard "(${docs_guard}) && ${perf_guard}")
 # macOS and Windows: only with all platforms (release, scheduled or manual).
 set(host_guard "${gated_guard} && inputs.all_platforms")
 set(host_jobs build-hosts session-controls-hosts hash-equality-hosts retroarch-e2e)
-set(host_runner "(macos|windows)-[0-9]")
+set(host_runner "(macos|windows)-([0-9]|latest)")
 set(nightly_pr_guard
   "github.event_name != 'pull_request' || github.event.pull_request.user.login != 'nesturbator-release[bot]' || !startsWith(github.event.pull_request.title, 'chore(main): release ')")
 
@@ -312,6 +312,7 @@ function(check_policy ci_source release_source nightly_source out_errors)
       "  platforms:\n    needs: main-changed\n    if: >-\n      !cancelled() &&\n      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&\n      needs.main-changed.outputs.run != 'false'\n    uses: ./.github/workflows/ci.yml\n    with:\n      all_platforms: true\n"
       "          run=true\n"
       "if [ \"$last\" = \"$GITHUB_SHA\" ]; then run=false; fi"
+      "runs?branch=main&event=schedule&status=success"
       "main-changed, platforms]"
       "needs.platforms.result == 'success' ||"
       "[ \"$EVENT\" = \"schedule\" ]; then")
@@ -625,6 +626,14 @@ function(run_selftest ci_source release_source nightly_source)
   string(REPLACE "outputs.run != 'false'" "outputs.run == 'true'" mutated_nightly "${mutated_nightly}")
   expect_rejected_nightly("platforms skip on an unknown answer" "${ci_source}" "${release_source}"
     "${nightly_source}" "${mutated_nightly}" "nightly-platforms")
+  set(mutated_nightly "${nightly_source}")
+  string(REPLACE "status=success" "status=completed" mutated_nightly "${mutated_nightly}")
+  expect_rejected_nightly("platforms gate counts failed runs" "${ci_source}" "${release_source}"
+    "${nightly_source}" "${mutated_nightly}" "nightly-platforms")
+  set(mutated_nightly "${nightly_source}")
+  string(APPEND mutated_nightly "  latest-mac:\n    runs-on: macos-latest\n")
+  expect_rejected_nightly("Mac latest label in Nightly" "${ci_source}" "${release_source}"
+    "${nightly_source}" "${mutated_nightly}" "nightly-linux-only")
   set(mutated_nightly "${nightly_source}")
   string(APPEND mutated_nightly "  extra-mac:\n    runs-on: macos-15\n")
   expect_rejected_nightly("Mac job in Nightly" "${ci_source}" "${release_source}"

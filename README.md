@@ -1092,7 +1092,9 @@ macOS and Windows jobs run when the workflow gets `all_platforms`:
 - every release, on the exact commit, and publishing depends on them passing;
 - nightly, when `main` differs from the last successful scheduled run;
 - a manual run of `CI` (the default) or `Nightly`, on any branch. Use this for
-  a change to platform-specific code: `gh workflow run ci.yml --ref <branch>`.
+  a change to platform-specific code, run
+  `gh workflow run nightly.yml --ref <branch>`: its platform results report
+  under their own name, so they cannot replace the pull request's `CI required`.
 
 The `build` job runs `ci` on Linux and `build-hosts` runs `ci` on macOS and
 `ci-msvc` on Windows, each on x64 and arm64: six platforms in all. Hosted POSIX
@@ -2750,7 +2752,7 @@ consumer-acceptance claim.
 ## D-52 normal hosted title evidence
 
 D-52 adds a separate, small PR-title workflow. Editing a title starts that
-metadata check without starting or cancelling the six-platform source CI. The
+metadata check without starting or cancelling the source CI. The
 main branch still requires the title check. Before either protected PR merge,
 the source observer binds the live title digest and exact PR head to the
 current required title check, its workflow suite, successful job and retained

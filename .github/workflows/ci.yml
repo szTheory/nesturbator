@@ -166,11 +166,10 @@ jobs:
           path: ${{ runner.temp }}/vector-inventory
       - name: Use this run's full-vector registration inventory
         run: cmake --preset ${{ matrix.preset }} "-DNESTURBATOR_VECTORS_INVENTORY=${{ runner.temp }}/vector-inventory/registered-tests.json"
-      # The full pinned campaign is measured once per required PR run on the
-      # primary Linux x64 lane, and only that lane compares the protected-pass
-      # list. Linux arm64, macOS arm64 and Windows run the parser, classifier,
-      # protected-page and parity checks without the 22-page campaign. The
-      # Intel macOS hash-only lane and the nofp lanes run neither.
+      # The full pinned campaign is measured once per CI run on the primary
+      # Linux x64 lane, and only that lane compares the protected-pass list.
+      # The other build lanes run the parser, classifier, protected-page and
+      # parity checks without the 22-page campaign. The nofp lanes run neither.
       - name: Enable full AccuracyCoin campaign on primary lane
         if: matrix.os == 'linux' && matrix.arch == 'x64'
         run: cmake --preset ${{ matrix.preset }} -DNESTURBATOR_ACCURACYCOIN_FULL=ON

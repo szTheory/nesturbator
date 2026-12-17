@@ -314,7 +314,7 @@ exact-head runs.
 
 The separate `PR title` workflow validates the live title on every open,
 synchronize, reopen and edit event. Full CI remains tied to source events, so
-editing a title does not start or cancel the six-platform CI run. `main` still
+editing a title does not start or cancel the CI run. `main` still
 requires the title check.
 
 Before the candidate PR and Release Please PR merge, the source observer binds
@@ -333,7 +333,7 @@ The new normal published-package flow passes
 proofs in hosted release evidence and in the published receipt. It preserves
 the old receipt structure for historical evidence and legacy callers that do
 not opt in. The title proof does not change emulator behavior, compatibility
-metadata, archive contents or the six-platform source CI requirements.
+metadata, archive contents or the source CI requirements.
 
 ## Historical D-42 hosted release evidence
 
