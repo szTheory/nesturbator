@@ -913,8 +913,8 @@ uint64_t nesturbator_save_generation(const nesturbator *inst);
  * that handle's device, inode and size; they do not identify the bytes grep read. Synthetic tests
  * cover statuses 0, 1 and controlled 2, recorder errors, pathname replacement and event ownership.
  * The POSIX shell session controls carry the retroarch-session CTest label. Local ci runs the
- * full matrix; hosted ci-build delegates it to required Linux and Apple Silicon jobs, with Intel
- * covered nightly. Short-run ASan omits this shell matrix while retaining native host checks.
+ * full matrix; hosted ci-build delegates it to dedicated jobs, Linux on pull requests and macOS
+ * on all-platform runs. Short-run ASan omits this shell matrix while retaining native host checks.
  * Hosted build lanes clear native hash output before testing and upload the same hashes.txt
  * generated and pin-checked by CTest; six-platform equality still checks its full inventory.
  * The no-skip inventory policy extracts each test object once before querying its properties.

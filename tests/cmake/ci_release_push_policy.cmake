@@ -8,6 +8,10 @@ set(required_guard "always() && (${release_push_guard})")
 set(docs_guard "needs.changes.outputs.docs_only != 'true'")
 set(gated_guard "(${docs_guard}) && (${release_push_guard})")
 set(gated_perf_guard "(${docs_guard}) && ${perf_guard}")
+# macOS and Windows: only with all platforms (release, scheduled or manual).
+set(host_guard "${gated_guard} && inputs.all_platforms")
+set(host_jobs build-hosts session-controls-hosts hash-equality-hosts retroarch-e2e)
+set(host_runner "(macos|windows)-([0-9]|latest)")
 set(nightly_pr_guard
   "github.event_name != 'pull_request' || github.event.pull_request.user.login != 'nesturbator-release[bot]' || !startsWith(github.event.pull_request.title, 'chore(main): release ')")
 
@@ -136,8 +140,13 @@ function(check_policy ci_source release_source nightly_source out_errors)
       set(expected "${required_guard}")
     elseif(job STREQUAL "hygiene" OR job STREQUAL "changes")
       set(expected "${release_push_guard}")
+    elseif(job IN_LIST host_jobs)
+      set(expected "${host_guard}")
     else()
       set(expected "${gated_guard}")
+    endif()
+    if(NOT job IN_LIST host_jobs AND ci_job_${job} MATCHES "${host_runner}")
+      string(APPEND errors "ci-linux-only: ${job} names a macOS or Windows runner outside the all-platforms jobs\n")
     endif()
     if(NOT expression STREQUAL expected)
       string(APPEND errors "ci-job-guard: ${job} must own the canonical direct-release-push guard (got '${expression}')\n")
@@ -148,7 +157,7 @@ function(check_policy ci_source release_source nightly_source out_errors)
       "runner: ubuntu-24.04, preset: ci, workflow: ci-build, os: linux, arch: x64"
       "runner: ubuntu-24.04-arm, preset: ci, workflow: ci-build, os: linux, arch: arm64"
       "runner: macos-15, preset: ci, workflow: ci-build, os: macos, arch: arm64"
-      "runner: macos-15-intel, preset: ci, workflow: ci-hash, hash_only: true, os: macos, arch: x64"
+      "runner: macos-15-intel, preset: ci, workflow: ci-build, os: macos, arch: x64"
       "runner: windows-2025, preset: ci-msvc, os: windows, arch: x64"
       "runner: windows-11-arm, preset: ci-msvc, os: windows, arch: arm64")
     require_fragment("${ci}" "${platform}" "ci-build-matrix" missing)
@@ -159,8 +168,11 @@ function(check_policy ci_source release_source nightly_source out_errors)
       "path: build/\${{ matrix.preset }}/packages/*.zip"
       "name: hashes-\${{ matrix.os }}-\${{ matrix.arch }}"
       "path: build/\${{ matrix.preset }}/tests/hashes.txt"
-      "needs: [changes, hygiene, vector-inventory, session-controls, build, asan, nofp, hash-equality, retroarch-e2e, perf]"
-      "run: echo \"\$NEEDS\" | jq -e --arg event \"\$EVENT\" --arg docs \"\$DOCS_ONLY\" 'to_entries | all(.value.result == \"success\" or (.key == \"perf\" and .value.result == \"skipped\" and \$event != \"pull_request\") or (\$docs == \"true\" and .value.result == \"skipped\"))'")
+      "needs: [changes, hygiene, vector-inventory, session-controls, session-controls-hosts, build, build-hosts, asan, nofp, hash-equality, hash-equality-hosts, retroarch-e2e, perf]"
+      "ALL_PLATFORMS: \${{ inputs.all_platforms == true }}"
+      "-DCOUNT=2 -P tests/cmake/hash_inventory.cmake"
+      "-DCOUNT=6 -P tests/cmake/hash_inventory.cmake"
+      "run: echo \"\$NEEDS\" | jq -e --arg event \"\$EVENT\" --arg docs \"\$DOCS_ONLY\" --arg all \"\$ALL_PLATFORMS\" 'to_entries | all(.value.result == \"success\" or (.key == \"perf\" and .value.result == \"skipped\" and \$event != \"pull_request\") or (\$docs == \"true\" and .value.result == \"skipped\") or (\$all != \"true\" and .value.result == \"skipped\" and (.key | IN(\"build-hosts\", \"session-controls-hosts\", \"hash-equality-hosts\", \"retroarch-e2e\"))))'")
     require_fragment("${ci}" "${fragment}" "ci-required-and-artifacts" missing)
     string(APPEND errors "${missing}")
   endforeach()
@@ -177,6 +189,7 @@ function(check_policy ci_source release_source nightly_source out_errors)
   endforeach()
   foreach(fragment IN ITEMS
       "  ci:\n    needs: release-please\n    if: needs.release-please.outputs.release_created == 'true'\n    uses: ./.github/workflows/ci.yml"
+      "    with:\n      all_platforms: true\n"
       "  publish:\n    needs: [release-please, ci]\n    if: needs.release-please.outputs.release_created == 'true'"
       "ref: \${{ needs.release-please.outputs.tag_name }}"
       "pattern: archives-*"
@@ -269,7 +282,7 @@ function(check_policy ci_source release_source nightly_source out_errors)
   require_fragment("${nightly}" "  push:\n    branches: [main]" "nightly-push-trigger" missing)
   string(APPEND errors "${missing}")
   extract_jobs("${nightly}" nightly_job nightly_jobs)
-  foreach(job IN ITEMS vectors-full mmc3-oracle rom-loader-fuzz state-fuzz execution-fuzz suite-flake session-controls)
+  foreach(job IN ITEMS vectors-full mmc3-oracle rom-loader-fuzz state-fuzz execution-fuzz suite-flake)
     if(NOT job IN_LIST nightly_jobs)
       string(APPEND errors "nightly-release-pr-control: missing generated-PR lane ${job}\n")
     else()
@@ -290,6 +303,22 @@ function(check_policy ci_source release_source nightly_source out_errors)
   if(nightly MATCHES "github.event_name != 'push'")
     string(APPEND errors "nightly-push-skip: Nightly may not add a main-push skip\n")
   endif()
+  if(nightly MATCHES "${host_runner}")
+    string(APPEND errors "nightly-linux-only: macOS and Windows run only through the platforms call to ci.yml\n")
+  endif()
+  # Fail closed: only an output of exactly 'false' skips the platforms, and only
+  # a scheduled run closes the rolling issue.
+  foreach(fragment IN ITEMS
+      "  platforms:\n    needs: main-changed\n    if: >-\n      !cancelled() &&\n      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&\n      needs.main-changed.outputs.run != 'false'\n    uses: ./.github/workflows/ci.yml\n    with:\n      all_platforms: true\n"
+      "          run=true\n"
+      "if [ \"$last\" = \"$GITHUB_SHA\" ]; then run=false; fi"
+      "runs?branch=main&event=schedule&status=success"
+      "main-changed, platforms]"
+      "needs.platforms.result == 'success' ||"
+      "[ \"$EVENT\" = \"schedule\" ]; then")
+    require_fragment("${nightly}" "${fragment}" "nightly-platforms" missing)
+    string(APPEND errors "${missing}")
+  endforeach()
 
   set(${out_errors} "${errors}" PARENT_SCOPE)
 endfunction()
@@ -470,6 +499,8 @@ function(run_selftest ci_source release_source nightly_source)
       set(expected "${required_guard}")
     elseif(job STREQUAL "hygiene" OR job STREQUAL "changes")
       set(expected "${release_push_guard}")
+    elseif(job IN_LIST host_jobs)
+      set(expected "${host_guard}")
     else()
       set(expected "${gated_guard}")
     endif()
@@ -577,10 +608,36 @@ function(run_selftest ci_source release_source nightly_source)
   expect_rejected("required always removal" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-job-guard: ci-required")
   set(mutated_ci "${ci_source}")
   string(REPLACE
-    [=[all(.value.result == "success" or (.key == "perf" and .value.result == "skipped" and $event != "pull_request") or ($docs == "true" and .value.result == "skipped"))]=]
-    [=[all(.value.result == "success" or (.key == "build" and .value.result == "skipped") or (.key == "perf" and .value.result == "skipped" and $event != "pull_request") or ($docs == "true" and .value.result == "skipped"))]=]
+    [=[all(.value.result == "success" or (.key == "perf" and .value.result == "skipped" and $event != "pull_request") or ($docs == "true" and .value.result == "skipped")]=]
+    [=[all(.value.result == "success" or (.key == "build" and .value.result == "skipped") or (.key == "perf" and .value.result == "skipped" and $event != "pull_request") or ($docs == "true" and .value.result == "skipped")]=]
     mutated_ci "${mutated_ci}")
   expect_rejected("skipped build accepted" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-required-and-artifacts")
+  set(mutated_ci "${ci_source}")
+  string(REPLACE " &&\n      inputs.all_platforms\n" "\n" mutated_ci "${mutated_ci}")
+  expect_rejected("macOS and Windows on pull requests" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-job-guard: build-hosts")
+  set(mutated_ci "${ci_source}")
+  string(REPLACE "runner: [ubuntu-24.04]\n" "runner: [ubuntu-24.04, macos-15]\n" mutated_ci "${mutated_ci}")
+  expect_rejected("Mac runner in a Linux job" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-linux-only: session-controls")
+  set(mutated_release "${release_source}")
+  string(REPLACE "      all_platforms: true\n" "      all_platforms: false\n" mutated_release "${mutated_release}")
+  expect_rejected_release("Release without all platforms" "${ci_source}" "${release_source}"
+    "${mutated_release}" "${nightly_source}" "release-validation-and-publication")
+  set(mutated_nightly "${nightly_source}")
+  string(REPLACE "outputs.run != 'false'" "outputs.run == 'true'" mutated_nightly "${mutated_nightly}")
+  expect_rejected_nightly("platforms skip on an unknown answer" "${ci_source}" "${release_source}"
+    "${nightly_source}" "${mutated_nightly}" "nightly-platforms")
+  set(mutated_nightly "${nightly_source}")
+  string(REPLACE "status=success" "status=completed" mutated_nightly "${mutated_nightly}")
+  expect_rejected_nightly("platforms gate counts failed runs" "${ci_source}" "${release_source}"
+    "${nightly_source}" "${mutated_nightly}" "nightly-platforms")
+  set(mutated_nightly "${nightly_source}")
+  string(APPEND mutated_nightly "  latest-mac:\n    runs-on: macos-latest\n")
+  expect_rejected_nightly("Mac latest label in Nightly" "${ci_source}" "${release_source}"
+    "${nightly_source}" "${mutated_nightly}" "nightly-linux-only")
+  set(mutated_nightly "${nightly_source}")
+  string(APPEND mutated_nightly "  extra-mac:\n    runs-on: macos-15\n")
+  expect_rejected_nightly("Mac job in Nightly" "${ci_source}" "${release_source}"
+    "${nightly_source}" "${mutated_nightly}" "nightly-linux-only")
   set(mutated_ci "${ci_source}")
   string(REPLACE "  workflow_call:\n" "" mutated_ci "${mutated_ci}")
   expect_rejected("workflow_call removed" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-triggers")

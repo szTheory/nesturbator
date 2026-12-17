@@ -4,6 +4,12 @@
 # rollup requires every remaining job. The generated Release Please merge commit skips ordinary CI
 # runner allocation because Release calls this workflow on the exact commit;
 # the Release caller remains eligible and owns its validation and artifacts.
+#
+# Pull requests and pushes to main run Linux only. The macOS and Windows jobs
+# (build-hosts, session-controls-hosts, hash-equality-hosts, retroarch-e2e) run
+# when `all_platforms` is true: a release call from release.yml, the scheduled
+# call from nightly.yml when main has changed, and a manual dispatch. A green
+# pull request says nothing about macOS or Windows.
 name: CI
 
 on:
@@ -13,11 +19,20 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      all_platforms:
+        description: "also run the macOS and Windows jobs"
+        type: boolean
+        default: true
       control:
         description: "perf control run: build this commit twice and compare it with itself (D-15)"
         type: boolean
         default: false
   workflow_call:
+    inputs:
+      all_platforms:
+        description: "also run the macOS and Windows jobs"
+        type: boolean
+        default: true
 
 # No trigger-level path filter: a workflow skipped by paths leaves the
 # required check pending and blocks merging. The `changes` job classifies the
@@ -112,8 +127,6 @@ jobs:
     # was the slowest of 22 successful Intel samples; 2,302 s rounds up to 39 minutes, ENGINEERING section 5.
     # Linux x64's maximum was 1,104 s in run 38612400197 (33 samples). In run 38633432440, the Intel job was
     # cancelled at 24m04s by the old cap after its CI step passed; that incomplete run is not a successful sample.
-    # The Intel PR lane runs only the hash inventory (ci-hash); the full Intel suite runs nightly in
-    # .github/workflows/nightly.yml's intel-suite job.
     timeout-minutes: 39
     strategy:
       fail-fast: false
@@ -121,11 +134,7 @@ jobs:
         include:
           - { runner: ubuntu-24.04, preset: ci, workflow: ci-build, os: linux, arch: x64 }
           - { runner: ubuntu-24.04-arm, preset: ci, workflow: ci-build, os: linux, arch: arm64 }
-          - { runner: macos-15, preset: ci, workflow: ci-build, os: macos, arch: arm64 }
-          - { runner: macos-15-intel, preset: ci, workflow: ci-hash, hash_only: true, os: macos, arch: x64 }
-          - { runner: windows-2025, preset: ci-msvc, os: windows, arch: x64 }
-          - { runner: windows-11-arm, preset: ci-msvc, os: windows, arch: arm64 }
-    steps:
+    steps: &build_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -157,11 +166,10 @@ jobs:
           path: ${{ runner.temp }}/vector-inventory
       - name: Use this run's full-vector registration inventory
         run: cmake --preset ${{ matrix.preset }} "-DNESTURBATOR_VECTORS_INVENTORY=${{ runner.temp }}/vector-inventory/registered-tests.json"
-      # The full pinned campaign is measured once per required PR run on the
-      # primary Linux x64 lane, and only that lane compares the protected-pass
-      # list. Linux arm64, macOS arm64 and Windows run the parser, classifier,
-      # protected-page and parity checks without the 22-page campaign. The
-      # Intel macOS hash-only lane and the nofp lanes run neither.
+      # The full pinned campaign is measured once per CI run on the primary
+      # Linux x64 lane, and only that lane compares the protected-pass list.
+      # The other build lanes run the parser, classifier, protected-page and
+      # parity checks without the 22-page campaign. The nofp lanes run neither.
       - name: Enable full AccuracyCoin campaign on primary lane
         if: matrix.os == 'linux' && matrix.arch == 'x64'
         run: cmake --preset ${{ matrix.preset }} -DNESTURBATOR_ACCURACYCOIN_FULL=ON
@@ -189,7 +197,7 @@ jobs:
             cp "$RUNNER_TEMP/nesturbator-scoreboard-main-metadata.txt" "$evidence/protected-main/metadata.txt"
           fi
       - name: Upload AccuracyCoin evidence
-        if: always() && matrix.hash_only != true
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: accuracycoin-evidence-${{ matrix.os }}-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -210,6 +218,29 @@ jobs:
           # Uploading the single file preserves the hashes.txt artifact basename.
           path: build/${{ matrix.preset }}/tests/hashes.txt
           if-no-files-found: error
+
+  build-hosts:
+    if: >-
+      (needs.changes.outputs.docs_only != 'true') &&
+      (github.event_name != 'push' ||
+      github.ref != 'refs/heads/main' ||
+      github.workflow != 'CI' ||
+      !startsWith(github.event.head_commit.message, 'chore(main): release ')) &&
+      inputs.all_platforms
+    needs: [changes, vector-inventory]
+    runs-on: ${{ matrix.runner }}
+    # Same steps and measured envelope as build: 1,151 s on macos-15-intel in run 38645462773,
+    # doubled and rounded up to 39 minutes, ENGINEERING section 5.
+    timeout-minutes: 39
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, preset: ci, workflow: ci-build, os: macos, arch: arm64 }
+          - { runner: macos-15-intel, preset: ci, workflow: ci-build, os: macos, arch: x64 }
+          - { runner: windows-2025, preset: ci-msvc, os: windows, arch: x64 }
+          - { runner: windows-11-arm, preset: ci-msvc, os: windows, arch: arm64 }
+    steps: *build_steps
 
   # Registration is independent of the compiler. Generate it once from this
   # checkout, without running the cold network fixture, and share only within
@@ -252,8 +283,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-15]
-    steps:
+        runner: [ubuntu-24.04]
+    steps: &session_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -266,6 +297,24 @@ jobs:
           name: session-controls-${{ matrix.runner }}
           path: build/ci/Testing/Temporary/LastTest.log
           if-no-files-found: warn
+
+  session-controls-hosts:
+    if: >-
+      (needs.changes.outputs.docs_only != 'true') &&
+      (github.event_name != 'push' ||
+      github.ref != 'refs/heads/main' ||
+      github.workflow != 'CI' ||
+      !startsWith(github.event.head_commit.message, 'chore(main): release ')) &&
+      inputs.all_platforms
+    needs: changes
+    runs-on: ${{ matrix.runner }}
+    # Twice the slowest macos-15-intel whole job seen, 1,151 s in run 38645462773: 39 minutes.
+    timeout-minutes: 39
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    steps: *session_steps
 
   asan:
     if: >-
@@ -334,8 +383,9 @@ jobs:
         run: command -v ninja || { sudo apt-get update && sudo apt-get install -y ninja-build; }
       - run: cmake --workflow --preset nofp
 
-  # The same inputs give the same hashes on every platform: all six
-  # hashes.txt files must be byte-identical.
+  # The same inputs give the same hashes on every platform. Every run compares
+  # the two Linux hashes.txt files; a run with all platforms also requires all
+  # six to be byte-identical (hash-equality-hosts).
   hash-equality:
     if: >-
       (needs.changes.outputs.docs_only != 'true') &&
@@ -353,20 +403,45 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: hashes-linux-*
+          path: hashes
+      - name: Hashes are byte-identical
+        run: cmake -DROOT="${{ github.workspace }}/hashes" -DCOUNT=2 -P tests/cmake/hash_inventory.cmake
+
+  hash-equality-hosts:
+    if: >-
+      (needs.changes.outputs.docs_only != 'true') &&
+      (github.event_name != 'push' ||
+      github.ref != 'refs/heads/main' ||
+      github.workflow != 'CI' ||
+      !startsWith(github.event.head_commit.message, 'chore(main): release ')) &&
+      inputs.all_platforms
+    needs: [changes, build, build-hosts]
+    runs-on: ubuntu-24.04
+    # 5-minute floor for a network-bound job, ENGINEERING section 5; twice the slowest of 28 sampled successful runs (9 s in run 38398904814) is 1 minutes.
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
           pattern: hashes-*
           path: hashes
       - name: Hashes are byte-identical
-        run: cmake -DROOT="${{ github.workspace }}/hashes" -P tests/cmake/hash_inventory.cmake
+        run: cmake -DROOT="${{ github.workspace }}/hashes" -DCOUNT=6 -P tests/cmake/hash_inventory.cmake
 
-  # Required hosted proof using the pinned released app and a manifest-listed
-  # game. Its screenshot is retained for diagnosis and reproducibility.
+  # Hosted proof using the pinned released macOS app and a manifest-listed
+  # game; it runs only with all platforms, so it gates releases, not pull
+  # requests. Its screenshot is retained for diagnosis and reproducibility.
   retroarch-e2e:
     if: >-
       (needs.changes.outputs.docs_only != 'true') &&
       (github.event_name != 'push' ||
       github.ref != 'refs/heads/main' ||
       github.workflow != 'CI' ||
-      !startsWith(github.event.head_commit.message, 'chore(main): release '))
+      !startsWith(github.event.head_commit.message, 'chore(main): release ')) &&
+      inputs.all_platforms
     needs: changes
     runs-on: macos-15
     # Fixed last-40-run audit (38346573845..38645462773): maximum successful whole-job duration was 1,174 s
@@ -641,11 +716,11 @@ jobs:
 
   # The required full-CI check. GitHub reports a skipped job as success and skips
   # a job whose dependency failed, so this runs always and requires every
-  # result to be success. Two exceptions: perf runs only on pull requests and
+  # result to be success. Three exceptions: perf runs only on pull requests and
   # control dispatches, so a push or a release.yml workflow_call (whose event is
-  # the caller's push) accepts its skip; and on a docs-only pull request every
-  # heavy job is allowed to skip. A skipped heavy job fails on a non-docs pull
-  # request. tests/cmake/ci_required_rollup.cmake runs this expression on
+  # the caller's push) accepts its skip; on a docs-only pull request every heavy
+  # job is allowed to skip; and without `all_platforms` the four macOS and
+  # Windows jobs are allowed to skip. With it, a skipped or cancelled one fails. tests/cmake/ci_required_rollup.cmake runs this expression on
   # synthetic needs.
   ci-required:
     name: CI required
@@ -655,7 +730,7 @@ jobs:
       github.ref != 'refs/heads/main' ||
       github.workflow != 'CI' ||
       !startsWith(github.event.head_commit.message, 'chore(main): release '))
-    needs: [changes, hygiene, vector-inventory, session-controls, build, asan, nofp, hash-equality, retroarch-e2e, perf]
+    needs: [changes, hygiene, vector-inventory, session-controls, session-controls-hosts, build, build-hosts, asan, nofp, hash-equality, hash-equality-hosts, retroarch-e2e, perf]
     runs-on: ubuntu-24.04
     # 5-minute floor for a network-bound job, ENGINEERING section 5; twice the slowest of 23 sampled successful runs (4 s in run 38359109704) is 1 minutes.
     timeout-minutes: 5
@@ -665,4 +740,5 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
-        run: echo "$NEEDS" | jq -e --arg event "$EVENT" --arg docs "$DOCS_ONLY" 'to_entries | all(.value.result == "success" or (.key == "perf" and .value.result == "skipped" and $event != "pull_request") or ($docs == "true" and .value.result == "skipped"))'
+          ALL_PLATFORMS: ${{ inputs.all_platforms == true }}
+        run: echo "$NEEDS" | jq -e --arg event "$EVENT" --arg docs "$DOCS_ONLY" --arg all "$ALL_PLATFORMS" 'to_entries | all(.value.result == "success" or (.key == "perf" and .value.result == "skipped" and $event != "pull_request") or ($docs == "true" and .value.result == "skipped") or ($all != "true" and .value.result == "skipped" and (.key | IN("build-hosts", "session-controls-hosts", "hash-equality-hosts", "retroarch-e2e"))))'
