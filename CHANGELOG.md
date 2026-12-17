@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.34](https://github.com/szTheory/nesturbator/compare/v0.1.33...v0.1.34) (2026-12-17)
+
+
+### Bug Fixes
+
+* start releases from the rewritten history ([#142](https://github.com/szTheory/nesturbator/issues/142)) ([a8ccfcd](https://github.com/szTheory/nesturbator/commit/a8ccfcd84d5f35a188b15c0ff0ce0284b71788ae))
+
 ## [0.1.33](https://github.com/szTheory/nesturbator/compare/v0.1.32...v0.1.33) (2026-12-17)
 
 
