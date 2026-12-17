@@ -181,6 +181,17 @@ static void check_timing(void)
     ROW(size, AUTO, GENERIC);
     size = build(9u, 2u, 16u, 0u);
     ROW(size, PAL, GENERIC);
+
+    /* When only the submapper is refused at PAL timing, the sentence names it. */
+    size = build(2u, 2u, 0u, 1u);
+    image[8] = 0x20u;
+    image[11] = 7u; /* 8 KiB of CHR RAM */
+    image[12] = 1u;
+    ROW(size, AUTO, "mapper 2 submapper 2 is not supported with PAL timing");
+    size = build(4u, 2u, 1u, 1u);
+    image[8] = 0x40u;
+    image[12] = 1u;
+    ROW(size, AUTO, "mapper 4 submapper 4 is not supported with PAL timing");
 }
 
 static void check_length(void)

@@ -160,9 +160,14 @@ void nesturbator_host_reject_reason(const uint8_t *data, size_t size, enum nestu
             return;
         }
     }
-    if (pal && loads_as_ntsc(data, size))
-        snprintf(out, cap, "mapper %u is not supported with PAL timing", (unsigned)mapper);
-    else if (length_differs(b, size))
+    if (pal && loads_as_ntsc(data, size)) {
+        /* A mapper the loader runs at PAL with submapper 0 can still refuse another one. */
+        if (sub != 0u)
+            snprintf(out, cap, "mapper %u submapper %u is not supported with PAL timing",
+                     (unsigned)mapper, (unsigned)sub);
+        else
+            snprintf(out, cap, "mapper %u is not supported with PAL timing", (unsigned)mapper);
+    } else if (length_differs(b, size))
         snprintf(out, cap, "file length does not match the header sizes");
     else
         generic(out, cap);

@@ -157,7 +157,7 @@ set(reasons "")
 
 # The sentences of host/reject.c, anchored at the start of the runner's line so that a path in
 # another message cannot pass for one.
-set(refusal "(mapper [0-9]+ is not supported|four-screen |MMC6 |Dendy timing |FC-GMK profile ")
+set(refusal "(mapper [0-9]+ (submapper [0-9]+ )?is not supported|four-screen |MMC6 |Dendy timing |FC-GMK profile ")
 string(APPEND refusal "refused|malformed or unsupported|unrecognised header format|")
 string(APPEND refusal "region conflict|iNES 1 header|file length does not match)")
 

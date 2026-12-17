@@ -3,6 +3,8 @@
  *   sweep_fixture jam FILE   writes an NROM image whose reset code is opcode $02, one of the
  *                            opcodes that halt the CPU.
  *                            Source: https://www.nesdev.org/wiki/CPU_unofficial_opcodes
+ *   sweep_fixture pal FILE   writes a mapper 4, submapper 4 image with PAL timing, which the
+ *                            loader refuses for its submapper
  *   sweep_fixture --version  answers as a runner does, so that this program can stand in for one
  *   sweep_fixture ...        anything else aborts: a runner that crashes
  */
@@ -12,7 +14,7 @@
 
 #include "ines.h"
 
-static int write_jam(const char *path)
+static int write_image(const char *path, int pal)
 {
     static const uint8_t code[] = {0x02u};
     static uint8_t image[16u + INES_PRG_BANK + INES_CHR_BANK];
@@ -26,7 +28,15 @@ static int write_jam(const char *path)
     spec.prg_code = code;
     spec.prg_code_len = sizeof code;
     spec.reset_vector = 0x8000u;
+    if (pal) {
+        spec.mapper = 4u;
+        spec.nes2 = 1u;
+    }
     size = ines_build(image, sizeof image, &spec);
+    if (pal) {
+        image[8] = 0x40u; /* submapper 4 */
+        image[12] = 1u;   /* PAL timing */
+    }
     if (size == 0u || (file = fopen(path, "wb")) == NULL)
         return 1;
     if (fwrite(image, 1u, size, file) != size) {
@@ -39,7 +49,9 @@ static int write_jam(const char *path)
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "jam") == 0)
-        return write_jam(argv[2]);
+        return write_image(argv[2], 0);
+    if (argc == 3 && strcmp(argv[1], "pal") == 0)
+        return write_image(argv[2], 1);
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
         puts("nesturbator-run 0.0.0");
         return 0;

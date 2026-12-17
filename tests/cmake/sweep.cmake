@@ -136,6 +136,11 @@ if(NOT rc STREQUAL "0")
   message(FATAL_ERROR "runner.sweep: the fixture could not write the JAM image (${rc})")
 endif()
 remember("${mixed}/jam.nes")
+execute_process(COMMAND "${FIXTURE}" pal "${mixed}/pal.nes" RESULT_VARIABLE rc)
+if(NOT rc STREQUAL "0")
+  message(FATAL_ERROR "runner.sweep: the fixture could not write the PAL image (${rc})")
+endif()
+remember("${mixed}/pal.nes")
 file(WRITE "${mixed}/zero.nes" "")
 remember("${mixed}/zero.nes")
 
@@ -180,7 +185,8 @@ string(APPEND reasons "  1 malformed or unsupported cartridge (status 7), suppor
   "0, 1, 2, 3, 4, 7 and 9\n")
 string(APPEND reasons "  2 mapper 118 is not supported, supported mappers are "
   "0, 1, 2, 3, 4, 7 and 9\n")
-expect_report(mixed "${out}" 8 600 1:600 60 1 1 4 1 0 0 1 "${reasons}")
+string(APPEND reasons "  1 mapper 4 submapper 4 is not supported with PAL timing\n")
+expect_report(mixed "${out}" 9 600 1:600 60 1 1 5 1 0 0 1 "${reasons}")
 
 set(out "${WORK}/out-timeout")
 run_sweep("${RUNNER}" "${one}" "${out}" -DFRAMES=4294967295 -DTIMEOUT=1)

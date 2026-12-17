@@ -1774,7 +1774,8 @@ reason: `nesturbator-run: four-screen cartridges are not supported`,
 reverse),
 `nesturbator-run: iNES 1 header sets console type or reserved bytes`,
 `nesturbator-run: mapper N is not supported with PAL timing` (only when the same image loads with
-NTSC timing), or
+NTSC timing; an NES 2.0 image with a submapper other than 0 reads
+`mapper N submapper S is not supported with PAL timing`), or
 `nesturbator-run: file length does not match the header sizes`.
 Anything that the header and the file size cannot establish, such as a supported mapper with a
 refused layout or a file shorter than the 16-byte header, gets the generic
