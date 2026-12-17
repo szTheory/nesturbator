@@ -210,7 +210,8 @@ extern "C" {
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with
-   NESTURBATOR_ERR_STATE_FORMAT; there is no converter. Before the first release that contains
+   NESTURBATOR_ERR_STATE_FORMAT; there is no converter. Saved-state and battery-RAM bytes are the
+   same for 32-bit and 64-bit builds. Before the first release that contains
    save states it stays 1 and the layout may change. After that release, any change to the state
    bytes (a field added, removed, reordered or resized, or its meaning changed) raises it in the
    same commit. Version 3 records the CPU's sampled NMI-line, captured-request and instruction-poll

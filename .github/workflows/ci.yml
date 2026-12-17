@@ -220,6 +220,10 @@ jobs:
           # Uploading the single file preserves the hashes.txt artifact basename.
           path: build/${{ matrix.preset }}/tests/hashes.txt
           if-no-files-found: error
+      # LibFuturo builds from source for wasm32 with the emsdk pinned in the script.
+      - name: Compare the wasm32 build with the native build
+        if: matrix.os == 'linux' && matrix.arch == 'x64'
+        run: cmake -DNATIVE=build/${{ matrix.preset }}/runner/nesturbator-run -P tests/cmake/wasm32_check.cmake
 
   build-hosts:
     if: >-

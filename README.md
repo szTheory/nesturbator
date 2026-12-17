@@ -590,6 +590,19 @@ rejects a `const` object declared without an initializer (C4132); Clang 21
 and later report the same thing through `-Wdefault-const-init-var`, which the
 build adds when the compiler accepts it, so `ci` catches it off Windows too.
 
+The library compiles for wasm32 with Emscripten. To check it locally, with
+Docker installed and the native runner already built:
+
+```sh
+cmake -DNATIVE=build/ci/runner/nesturbator-run -P tests/cmake/wasm32_check.cmake
+```
+
+The script builds the runner with emsdk 7.0.0 in a container and compares it
+with the native one. CI runs it on Linux x64. What is compared is the output,
+save states and battery save of two games, `nesteroids.nes` and the Holy
+Mapperel image `M1_P512K_CR8K_S32K.nes`. The check is not part of the `ci`
+preset, because it needs Docker.
+
 ## Checks
 
 Each lane is one command, `cmake --workflow --preset <lane>`.
@@ -1136,6 +1149,9 @@ cmake -DBUILD=build/ci -DOUT=hashes.txt \
       -P tests/cmake/write_hashes.cmake
 ```
 
+The Linux x64 `build` leg then builds the runner for wasm32 and compares it
+with the native one (Building, above).
+
 The `hygiene` job runs the `hygiene` lane, `asan` runs `asan` with Clang 18,
 and `nofp` runs `nofp` with GCC 14 on Linux x64 and arm64. A separate read-only
 `PR title` workflow requires a Conventional Commit title and runs on PR edits
@@ -1452,7 +1468,8 @@ cartridge, or a cartridge without battery RAM, it returns `NESTURBATOR_OK` with
 next successful load or destroy; `nesturbator_reset()` and a refused load keep
 it, as does `nesturbator_load_state`, which copies into the same allocation.
 Copy a saved file in after load and before the first frame; read the span
-whenever you are between calls.
+whenever you are between calls. The span's bytes do not depend on pointer
+width, so 32-bit and 64-bit builds share save files.
 
 `nesturbator_save_generation(inst)` counts CPU bus writes that reached the
 span while the board had that RAM enabled and writable, whether or not the
@@ -1494,8 +1511,9 @@ all, such as Low G Man, need a NES 2.0 header with V = N = 0.
 
 A state is an exact snapshot of the whole machine at a frame boundary. It is
 valid for the same format version, ROM, board and resolved region, and it is byte-identical on
-every platform. The library does no file I/O and never allocates for a state;
-the host owns the buffer and decides where states live.
+every platform. The bytes do not depend on pointer width, so 32-bit and 64-bit
+builds read each other's states. The library does no file I/O and never
+allocates for a state; the host owns the buffer and decides where states live.
 
 The current state format is 13 and the behavior revision is 26. Format 13
 binds explicit board identity and stores the FC-GMK mapper registers, pending
