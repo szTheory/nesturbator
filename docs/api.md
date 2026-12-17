@@ -25,7 +25,8 @@ Battery game memory is a core-owned span whose persistence and content
 identity the host manages. Native states are whole-machine snapshots with
 separate format and behavior fields. This source uses ABI 1, behavior 26 and
 state format 13. The DABG scenario covers installed-package gameplay and
-refused-load continuation. Save states require the same board, resolved region and ROM.
+refused-load continuation. The DABG scenario does not qualify battery restart or
+snapshot interchange. Save states require the same board, resolved region and ROM.
 PAL snapshots retain unread audio for later frame calls. FC-GMK snapshots
 retain the complete bank, IRQ and PSG state. Formats 1 through 12 are refused.
 

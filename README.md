@@ -461,7 +461,8 @@ prints separate SHA-256 hashes for 12-byte transition records
 (`uint64` CPU cycle little-endian, then `int32` level little-endian) and signed
 PCM samples (`int16` little-endian). Both encodings are host-endian independent.
 If a cartridge executes JAM, the frame call returns `NESTURBATOR_STOP_JAM`; the
-CPU stays latched until the cartridge is unloaded or reloaded.
+CPU stays latched until `nesturbator_reset`, until the cartridge is unloaded or
+reloaded, or until a state saved before the JAM is loaded.
 
 The PPU sets vblank at scanline 241 dot 1 and clears it at scanline 261 dot 1.
 A `$2002` read immediately before the vblank start dot suppresses the flag for
@@ -2105,9 +2106,11 @@ and four CIRAM arrangements are switchable. Native snapshots bind the board
 and preserve mapper and PSG continuation.
 
 The FC-GMK IRQ counter counts completed CPU clocks, including DMA, JAM and
-reset. Writing command `$0D` acknowledges the mapper IRQ without clearing an
-APU IRQ. The counter advances before the write at a shared close edge, so a
-coincident acknowledge clears the wrap assertion before CPU sampling. Ordinary
+reset. A JAM opcode is counted for its own cycles only: `nesturbator_run_frame`
+then returns `NESTURBATOR_STOP_JAM` without further clocks, so the IRQ counter
+and the 5B sound generator stay still until reset. Writing command `$0D`
+acknowledges the mapper IRQ without clearing an APU IRQ. The counter advances
+before the write at a shared close edge, so a coincident acknowledge clears the wrap assertion before CPU sampling. Ordinary
 acknowledgement is based on [FME-7 cartridge measurements](https://sourceforge.net/p/fceultra/bugs/690/).
 The coincident-edge ordering and deterministic power-on defaults are emulator
 model choices. Soft reset keeps the mapper registers and clocks the counter
