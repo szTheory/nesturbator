@@ -21,10 +21,7 @@
     "ines_reserved_bytes_last": 15,
     "ines_reserved_bytes_value": 0
   },
-  "timing": {
-    "fps_num": 39375000,
-    "fps_den": 655171
-  },
+  "timing": { "fps_num": 39375000, "fps_den": 655171 },
   "clock": {
     "nominal_ticks_per_ntsc_frame": 714732,
     "tick_unit": "half-master-clock periods",
