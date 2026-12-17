@@ -2202,6 +2202,8 @@ found, is an error.
 
 Limits:
 
+- No buttons are pressed, so a title that only makes a sound at start-up, or waits at a silent
+  menu, is counted `ran silent`. `-DWINDOW=1:1800` includes the first second.
 - Zipped files are not read.
 - Outside Windows, `RUNNER`, `LIBRARY` and `OUT` may not contain a backslash. File names under
   `LIBRARY` may.
