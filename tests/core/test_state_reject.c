@@ -1529,7 +1529,41 @@ static void case_fcgmk_state_fields(void)
         off = fcgmk_state_field(
             &generated, offsetof(struct nesturbator, mapper.reg.fc_gmk.psg.envelope_hold), 1u);
         reject_fcgmk_value(&generated, &g, bad, off, 1u, 2u, "FC-GMK envelope hold flag");
+
+        /* A pending IRQ needs both command D bits: only then can the counter raise it, and
+           every command D write clears it. */
+        const size_t irq_off =
+            fcgmk_state_field(&generated, offsetof(struct nesturbator, mapper.irq), 1u);
+        const size_t control_off = fcgmk_state_field(
+            &generated, offsetof(struct nesturbator, mapper.reg.fc_gmk.irq_control), 1u);
+        static const uint8_t controls[4] = {0x00u, 0x01u, 0x80u, 0x81u};
+        for (unsigned i = 0u; i < 3u; ++i) {
+            char what[72];
+            snprintf(what, sizeof what, "FC-GMK pending IRQ with control 0x%02x", controls[i]);
+            memcpy(bad, generated.state, generated.state_size);
+            bad[irq_off] = 1u;
+            bad[control_off] = controls[i];
+            st_recrc(bad, generated.state_size);
+            refuse(&g, bad, generated.state_size, NESTURBATOR_ERR_STATE_INVALID, what,
+                   generated.path);
+        }
         guard_close(&g);
+
+        /* The pairs the board can reach load: 0x81 pending, and every control not pending. */
+        for (unsigned i = 0u; i < 5u; ++i) {
+            const uint8_t pending = i == 4u ? 1u : 0u;
+            const uint8_t control = i == 4u ? 0x81u : controls[i];
+            char what[72];
+            snprintf(what, sizeof what, "FC-GMK IRQ %u with control 0x%02x", pending, control);
+            memcpy(bad, generated.state, generated.state_size);
+            bad[irq_off] = pending;
+            bad[control_off] = control;
+            st_recrc(bad, generated.state_size);
+            CHECK_EQ_U64(nesturbator_load_state(inst, bad, generated.state_size), NESTURBATOR_OK);
+            CHECK_EQ_HEX(nes->mapper.irq, pending);
+            CHECK_EQ_HEX(nes->mapper.reg.fc_gmk.irq_control, control);
+            load_expect(&generated, bad, NESTURBATOR_OK, NESTURBATOR_OK, what);
+        }
     }
     free(roundtrip);
     free(bad);
