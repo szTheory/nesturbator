@@ -1,17 +1,18 @@
 /* Fuzz and replay the public save-state load path (Phase 13, D-30 to D-35).
  *
- * Input: byte 0 bits 0-3 pick one of twelve synthetic carts (six boards, each with a small and a
- * maximum PRG and CHR), bit 4 selects raw mode, bits 5-7 the length mode (exact, one byte short,
- * one byte long, header only; the mode is the 3-bit value modulo 4). Bytes 1 onwards are patches,
- * three bytes each: a little-endian offset (taken modulo the candidate length) and an XOR value,
- * applied to a state the harness saved from the cart.
+ * Input: byte 0 bits 0-3 pick one of thirteen synthetic carts (six boards, each with a small and a
+ * maximum PRG and CHR, then FC-GMK), bit 4 selects raw mode, bits 5-7 the length mode (exact, one
+ * byte short, one byte long, header only; the mode is the 3-bit value modulo 4). Bytes 1 onwards
+ * are patches, three bytes each: a little-endian offset (taken modulo the candidate length) and an
+ * XOR value, applied to a state the harness saved from the cart.
  *
  * Outside raw mode the harness then restores the fields a load checks before its checksum (magic,
  * version, header size, total size, mapper, submapper, region and ROM CRC-32) and recomputes the
  * state CRC-32 with its own copy of the algorithm, so the mutated bytes reach the range checks
  * behind the checksum. The library carries no fuzz-only code for this.
  *
- * A cart is an iNES header plus PRG and CHR bytes from a fixed-seed integer LCG. Normal corpus
+ * A cart is an iNES header plus PRG and CHR bytes from a fixed-seed integer LCG; FC-GMK is the
+ * owned fixture in fc_gmk_fixture.h, loaded by explicit board selection. Normal corpus
  * replay uses no ROM files, paths or environment variables. Dormant minimization and JAM oracle
  * controls use explicit test-only selectors. Every unexpected oracle failure calls abort(), so
  * libFuzzer and the replay build both report it. */
@@ -22,15 +23,17 @@
 #if defined(__APPLE__) || defined(__linux__)
 #include <sys/resource.h>
 #endif
-#include "nesturbator.h"
+#include "../fc_gmk_fixture.h"
 #include "failure_control.h"
+#include "nesturbator.h"
 
 #define NT_REPLAY_NAME "fuzz.state.regress"
 #define NESTURBATOR_FUZZ_ACCEPTANCE 1
 #define NESTURBATOR_REPLAY_NAME NT_REPLAY_NAME
 #define NESTURBATOR_REPLAY_EXTRA_MAIN 1
 
-#define NT_CART_COUNT 12u
+#define NT_CART_COUNT 13u
+#define NT_FC_GMK_MAPPER 69u
 #define NT_HEADER 64u
 #define NT_FRAMES 2u
 #define NT_PAD 0xa5u
@@ -50,17 +53,28 @@ struct nt_cart {
 
 /* Small is the least PRG and CHR the board accepts; maximum is the most the loader accepts for
  * the board, in the iNES 1 header this harness writes. */
-static const struct nt_cart nt_carts[12] = {
-    {"m0-small", 0u, 1u, 1u}, {"m0-max", 0u, 2u, 1u},   {"m1-small", 1u, 2u, 1u},
-    {"m1-max", 1u, 32u, 0u},  {"m2-small", 2u, 1u, 0u}, {"m2-max", 2u, 255u, 1u},
-    {"m3-small", 3u, 1u, 1u}, {"m3-max", 3u, 2u, 4u},   {"m4-small", 4u, 1u, 1u},
-    {"m4-max", 4u, 32u, 32u}, {"m7-small", 7u, 2u, 0u}, {"m7-max", 7u, 8u, 0u},
+static const struct nt_cart nt_carts[] = {
+    {"m0-small", 0u, 1u, 1u},
+    {"m0-max", 0u, 2u, 1u},
+    {"m1-small", 1u, 2u, 1u},
+    {"m1-max", 1u, 32u, 0u},
+    {"m2-small", 2u, 1u, 0u},
+    {"m2-max", 2u, 255u, 1u},
+    {"m3-small", 3u, 1u, 1u},
+    {"m3-max", 3u, 2u, 4u},
+    {"m4-small", 4u, 1u, 1u},
+    {"m4-max", 4u, 32u, 32u},
+    {"m7-small", 7u, 2u, 0u},
+    {"m7-max", 7u, 8u, 0u},
+    {"fc-gmk", NT_FC_GMK_MAPPER, 16u, 16u},
 };
+_Static_assert(sizeof nt_carts / sizeof nt_carts[0] == NT_CART_COUNT, "cart count");
 
 static uint8_t *nt_image;
 static size_t nt_image_size;
 static unsigned nt_image_cart = 0xffffffffu;
 static int nt_last_accepted;
+static uint8_t nt_last_board; /* board byte of the state the last input saved */
 static unsigned nt_jam_statuses;
 static int nt_jam_oracle_divergence_control;
 static int nt_jam_oracle_divergence_injected;
@@ -168,6 +182,15 @@ static const uint8_t *nt_cart_image(unsigned index, size_t *size)
         nt_image = (uint8_t *)malloc(total);
         if (nt_image == NULL)
             nt_fail("out of memory building a cart");
+        nt_image_size = total;
+        nt_image_cart = index;
+        if (cart->mapper == NT_FC_GMK_MAPPER) {
+            if (total != FC_GMK_FIXTURE_IMAGE_SIZE)
+                nt_fail("FC-GMK cart size differs from its fixture");
+            fc_gmk_fixture_make(nt_image);
+            *size = nt_image_size;
+            return nt_image;
+        }
         memset(nt_image, 0, 16u);
         nt_image[0] = 'N';
         nt_image[1] = 'E';
@@ -181,8 +204,6 @@ static const uint8_t *nt_cart_image(unsigned index, size_t *size)
             x = x * 1664525u + 1013904223u;
             nt_image[i] = (uint8_t)(x >> 24);
         }
-        nt_image_size = total;
-        nt_image_cart = index;
     }
     *size = nt_image_size;
     return nt_image;
@@ -199,9 +220,16 @@ static nesturbator *nt_new(unsigned cart)
     NT_METRIC_OPERATION("nesturbator_create");
     if (nesturbator_create(&config, &inst) != NESTURBATOR_OK)
         nt_fail("create");
-    NT_METRIC_OPERATION("nesturbator_load_cartridge");
-    if (nesturbator_load_cartridge(inst, image, size) != NESTURBATOR_OK)
-        nt_fail("synthetic cart refused");
+    if (nt_carts[cart].mapper == NT_FC_GMK_MAPPER) {
+        NT_METRIC_OPERATION("nesturbator_load_cartridge_board");
+        if (nesturbator_load_cartridge_board(inst, image, size, NESTURBATOR_BOARD_FC_GMK,
+                                             NESTURBATOR_REGION_PREFERENCE_NTSC) != NESTURBATOR_OK)
+            nt_fail("synthetic cart refused");
+    } else {
+        NT_METRIC_OPERATION("nesturbator_load_cartridge");
+        if (nesturbator_load_cartridge(inst, image, size) != NESTURBATOR_OK)
+            nt_fail("synthetic cart refused");
+    }
     return inst;
 }
 
@@ -306,7 +334,7 @@ static void nt_same(const uint8_t *a, const uint8_t *b, size_t n, const char *wh
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     const uint8_t selector = size > 0u ? data[0] : 0u;
-    const unsigned cart = (unsigned)(selector & 15u) % 12u;
+    const unsigned cart = (unsigned)(selector & 15u) % NT_CART_COUNT;
     const unsigned mode = (unsigned)((selector >> 5) & 7u) % 4u;
     nesturbator *a = nt_new(cart);
     size_t n, len, before_n, after_n;
@@ -318,6 +346,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     nt_metrics.inputs++;
 #endif
     nt_last_accepted = 0;
+    nt_last_board = base[48]; /* state header board selection (nesturbator.h) */
 
     len = n;
     if (mode == 1u)
@@ -629,6 +658,11 @@ static int nt_check_seeds(const char *dir, int argc, char **argv)
             if (!nt_last_accepted) {
                 fprintf(stderr, NT_REPLAY_NAME ": valid seed was not accepted: %s\n",
                         seeds[i].name);
+                bad = 1;
+            }
+            if (strcmp(seeds[i].name, "valid-fc-gmk") == 0 &&
+                nt_last_board != NESTURBATOR_BOARD_FC_GMK) {
+                fprintf(stderr, NT_REPLAY_NAME ": valid-fc-gmk did not save as FC-GMK\n");
                 bad = 1;
             }
         }

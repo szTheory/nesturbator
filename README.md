@@ -631,8 +631,9 @@ ROMs or fuzz seeds.
 `fuzz.state.regress` does the same for the save-state loader: it replays the
 committed seeds in `tests/fuzz/corpus_state` through `nesturbator_load_state` on
 every CI platform. Each seed is a few bytes, not a state. The harness picks one
-of twelve synthetic carts (six boards, each with its smallest and largest PRG and
-CHR) built from an integer generator, so the corpus holds no ROM bytes, saves a
+of thirteen synthetic carts (six boards, each with its smallest and largest PRG and
+CHR, built from an integer generator, and the FC-GMK test fixture, loaded by
+explicit board selection), so the corpus holds no ROM bytes, saves a
 state, patches it, repairs the fields a load checks first and its checksum, and
 loads the result. A refused load must leave the instance unchanged; an accepted
 one must run, save and reload, give the same frames and audio in two instances,
