@@ -340,3 +340,13 @@ or frame and audio output. LibFuturo's current work adds Atari 2600 and
 ColecoVision providers and still pins v0.1.20 for NES. No Nesturbator
 provider requirement surfaced. The pin and player qualification remain
 LibFuturo's.
+
+## v23 closeout
+
+Nesturbator v23 is complete. v0.1.32 refuses an impossible FC-GMK save state
+and v0.1.33 explains FC-GMK refusals in the runner and libretro core; FC-GMK
+fuzzing and a quicker pre-push check landed with them. There is no public API
+or frame and audio output change. LibFuturo's current milestone plans a later
+refresh of its v0.1.20 NES pin. That refresh, its battery-save check and player
+qualification remain LibFuturo's. No Nesturbator provider gap is known. The
+next Nesturbator scope is not yet approved.
