@@ -1803,7 +1803,7 @@ nesturbator-run --version
   `max`. `--bench` cannot be combined with `--frames` or `--movie` and needs `--rom`; any other
   misuse (0, above 1000000, given twice) exits 2. It also refuses `--accuracycoin-page`,
   `--raise-after`, `--dump-frame`, `--state-at-frame`, `--hash-state`, `--save-dir`,
-  `--save-interval` and `--load-state`, each with exit 2 and its own message, because file I/O and
+  `--save-interval`, `--load-state` and `--audio-window`, each with exit 2 and its own message, because file I/O and
   loaded starts would pollute the timing. Example stderr:
 
   ```
@@ -1826,7 +1826,9 @@ nesturbator-run --version
   when both are given: `audio frames FIRST-LAST silent` or `audio frames FIRST-LAST non-silent`.
   Silent means every sample in the window is equal. The output filters decay after a sound
   stops, so a window just after a sound can read non-silent. Without the option, output is
-  unchanged.
+  unchanged. LAST may not exceed the frame count (or the movie's), with `--load-state` FIRST
+  must come after the state's frame, and the option cannot be combined with `--bench` or an
+  AccuracyCoin mode; each of these exits 2.
 - `--raise-after N[:SIG[:K]]` is a test aid: after frame N the runner signals its own
   process K times (K defaults to 1) with SIG, so a stop lands at a known frame. SIG is `int`
   or `term` on POSIX (default `term`) and `int` or `break` on Windows (default `break`). It
@@ -2081,7 +2083,7 @@ On SIGTERM or SIGINT the runner finishes the current frame, writes the battery s
 
 On Linux and macOS the `runner.signal.*` tests send real SIGTERM and SIGINT from another process and require exit 0 within 2 s with the whole save and no temp file, and a second SIGTERM to end a runner that is blocked writing to a full pipe. They also show that a signal during loading leaves a load error's status in charge, and that a second SIGTERM ends a runner held inside its exit flush.
 
-A stopped run exits 1 when something requested was not produced: a `--hash-frame`, `--hash-state`, `--state-at-frame` or `--dump-frame` beyond the last finished frame, `--hash-audio`, or a movie that did not reach its end. The line after the stop line names the first such option on the command line, for example `nesturbator-run: not reached: --hash-frame 6`, and standard output gains nothing. A stopped run prints no audio hash, because it would cover a truncated run. A `--frames` count not reached is not a failure, so a launcher that runs open-ended (`--frames 4294967295 --save-dir DIR`, no hash or dump options) and stops it gets 0. A signal that arrives after the last frame changes nothing: the run is complete, exits 0 and prints its audio hash.
+A stopped run exits 1 when something requested was not produced: a `--hash-frame`, `--hash-state`, `--state-at-frame` or `--dump-frame` beyond the last finished frame, an `--audio-window` ending beyond it, `--hash-audio`, or a movie that did not reach its end. The line after the stop line names the first such option on the command line, for example `nesturbator-run: not reached: --hash-frame 6`, and standard output gains nothing. A stopped run prints no audio hash, because it would cover a truncated run. A `--frames` count not reached is not a failure, so a launcher that runs open-ended (`--frames 4294967295 --save-dir DIR`, no hash or dump options) and stops it gets 0. A signal that arrives after the last frame changes nothing: the run is complete, exits 0 and prints its audio hash.
 
 On Windows the runner handles Ctrl+C, Ctrl+Break and console close the same way. SIGTERM is not a Windows mechanism. A forced termination (TerminateProcess, taskkill /F, power loss) cannot be handled; the last committed .sav survives it. Logoff and shutdown are not handled. `--accuracycoin-page` installs no stop handlers. On Windows `runner.stop.win_handler` calls the console handler directly (Ctrl+C and Ctrl+Break handled once and declined after, logoff and shutdown declined, a close event held until the exit sequence is done or its cap passes), and `runner.stop.win_console` sends a real Ctrl+Break through the runner's own console and requires exit 0 with a whole save and no temp file.
 

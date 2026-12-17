@@ -325,6 +325,42 @@ nesturbator_runner_test(NAME runner.usage.raise_after.accuracycoin
   ARGS --accuracycoin-page 2 --rom ${PROJECT_SOURCE_DIR}/tests/roms/none.nes --scoreboard s
   --raise-after 1 EXIT 2 EXPECT_ERR "--raise-after")
 
+# --audio-window limits, incompatible modes and stops. The usage text always names the option, so
+# each test matches the message itself.
+function(runner_audio_window_usage case message)
+  nesturbator_runner_test(NAME runner.audio_window.usage.${case}
+    ARGS ${ARGN} EXIT 2 IGNORE_STDOUT EXPECT_ERR "nesturbator-run: ${message}")
+endfunction()
+set(window_form "--audio-window needs FIRST:LAST with 1 <= FIRST <= LAST")
+runner_audio_window_usage(zero "${window_form}" --frames 2 --audio-window 0:1)
+runner_audio_window_usage(reversed "${window_form}" --frames 2 --audio-window 2:1)
+runner_audio_window_usage(no_colon "${window_form}" --frames 2 --audio-window 1)
+runner_audio_window_usage(no_last "${window_form}" --frames 2 --audio-window 1:)
+runner_audio_window_usage(twice "--audio-window may be specified once"
+  --frames 2 --audio-window 1:1 --audio-window 1:1)
+runner_audio_window_usage(beyond "--audio-window 3 is beyond the requested frame count"
+  --frames 2 --audio-window 1:3)
+set(window_rom ${PROJECT_SOURCE_DIR}/tests/roms/none.nes)
+runner_audio_window_usage(bench "--audio-window cannot be combined with --bench"
+  --rom ${window_rom} --bench 2 --audio-window 1:1)
+set(window_accuracy "--audio-window cannot be combined with AccuracyCoin modes")
+runner_audio_window_usage(accuracycoin_page "${window_accuracy}"
+  --accuracycoin-page 2 --rom ${window_rom} --scoreboard s --audio-window 1:1)
+runner_audio_window_usage(accuracycoin_inventory "${window_accuracy}"
+  --accuracycoin-inventory --rom ${window_rom} --audio-window 1:1)
+runner_audio_window_usage(accuracycoin_observe "${window_accuracy}"
+  --accuracycoin-observe 2 --rom ${window_rom} --frames 200 --accuracycoin-output d
+  --audio-window 1:1)
+runner_audio_window_usage(accuracycoin_collect "${window_accuracy}"
+  --accuracycoin-collect d --rom ${window_rom} --audio-window 1:1)
+# A stop before LAST misses the request; a stop at or after LAST still reports it.
+nesturbator_runner_test(NAME runner.audio_window.stop_before
+  ARGS --frames 3 --raise-after 1 --audio-window 1:2
+  EXIT 1 EXPECT_ERR "nesturbator-run: not reached: --audio-window 1:2")
+nesturbator_runner_test(NAME runner.audio_window.stop_after
+  ARGS --frames 3 --raise-after 2 --audio-window 1:2
+  EXIT 0 EXPECT "audio frames 1-2 silent")
+
 # RUN-01 (D-07, D-09 to D-11): --state-at-frame and --load-state. runner.state_mutate makes the
 # corrupt copies at test time (CMake cannot compute a CRC-32); no state file is committed. Each
 # runner.state.<case> runs in its own scratch directory, so the cases are safe under ctest -j.
@@ -407,6 +443,7 @@ runner_state_case(nmi_wrong_load)
 runner_state_case(range_frames)
 runner_state_case(range_hash_frame)
 runner_state_case(range_state)
+runner_state_case(range_audio_window)
 runner_state_case(every_frame)
 set_tests_properties(runner.save.mismatch runner.save.unwritable runner.state.reject_game
   PROPERTIES LABELS exit_status)
