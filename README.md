@@ -1752,11 +1752,14 @@ cartridge state. It rejects unsupported mapper, console, region, RAM and ROM
 geometries, truncation, trailing bytes, and images larger than 64 MiB; the
 runner prints a diagnostic on stderr and exits 1 for rejected content. It names the
 reason: `nesturbator-run: four-screen cartridges are not supported`,
-`nesturbator-run: MMC6 (mapper 4, submapper 1) is not supported`, or
+`nesturbator-run: MMC6 (mapper 4, submapper 1) is not supported`,
+`nesturbator-run: mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk`, or
 `nesturbator-run: mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 7 and 9`.
 Any other refusal (a supported mapper with a refused size, or a file shorter than the
 16-byte header) gets the generic `malformed or unsupported cartridge` line naming the same seven
-mappers.
+mappers. With `--board fc-gmk` a refused cartridge gets the
+[FC-GMK profile](#sunsoft-5b-fc-gmk) line instead. A load that fails for a reason other than the
+cartridge prints `nesturbator-run: cannot load cartridge (status N)`.
 
 ```sh
 nesturbator-run --frames N [--rom FILE] [--board fc-gmk] [--region auto|ntsc|pal] [--info]

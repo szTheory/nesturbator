@@ -1,7 +1,8 @@
 /* nesturbator-run: the headless runner.
  *
- *   nesturbator-run --frames N [--rom FILE] [--hash-frame N]... [--hash-audio] [--dump-frame
- * N:FILE]... nesturbator-run --movie FILE [--rom FILE] [--hash-audio] [--dump-frame N:FILE]...
+ *   nesturbator-run --frames N [--rom FILE] [--board fc-gmk] [--hash-frame N]... [--hash-audio]
+ *                   [--dump-frame N:FILE]...
+ *   nesturbator-run --movie FILE [--rom FILE] [--hash-audio] [--dump-frame N:FILE]...
  *   nesturbator-run --accuracycoin-page N --rom FILE --scoreboard FILE
  *   nesturbator-run --accuracycoin-inventory --rom FILE
  *   nesturbator-run --accuracycoin-observe PAGE --rom FILE --frames N --accuracycoin-output DIR
@@ -14,7 +15,8 @@
  * nesturbator_get_version and exits 0.
  *
  * Runs N frames with mappers 0, 1, 2, 3, 4 and 7, plus the bounded mapper 9,
- * submapper 0 profile. A movie supplies
+ * submapper 0 profile, and, only with --board fc-gmk, the bounded NTSC mapper 69
+ * FC-GMK profile. A movie supplies
  * the two port masks for every frame and prints the native hash of every replayed frame. For each
  * --hash-frame N it prints, after frame N has run:
  *
@@ -726,6 +728,11 @@ static void describe_rejection(const uint8_t *b, size_t len, int status)
             fprintf(stderr, "nesturbator-run: MMC6 (mapper 4, submapper 1) is not supported\n");
             return;
         }
+        if (mapper == 69u) {
+            fprintf(stderr, "nesturbator-run: mapper 69 is not supported by default; for the NTSC "
+                            "FC-GMK profile use --board fc-gmk\n");
+            return;
+        }
         if (mapper != 0u && mapper != 1u && mapper != 2u && mapper != 3u && mapper != 4u &&
             mapper != 7u && mapper != 9u) {
             fprintf(stderr,
@@ -1151,7 +1158,9 @@ int main(int argc, char **argv)
         else
             st = nesturbator_load_cartridge_region(inst, bytes, size, opt.region_preference);
         if (st != NESTURBATOR_OK) {
-            if (opt.board != NESTURBATOR_BOARD_DEFAULT)
+            if (st != NESTURBATOR_ERR_CARTRIDGE)
+                fprintf(stderr, "nesturbator-run: cannot load cartridge (status %d)\n", (int)st);
+            else if (opt.board != NESTURBATOR_BOARD_DEFAULT)
                 describe_fc_gmk_rejection((int)st);
             else
                 describe_rejection(bytes, size, (int)st);
