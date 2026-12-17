@@ -36,6 +36,12 @@ if(UNIX)
       ${PROJECT_SOURCE_DIR}/scripts/check_push_format.py
       ${CMAKE_CURRENT_BINARY_DIR}/push-format-controls)
   set_tests_properties(hygiene.push_format.controls PROPERTIES TIMEOUT 30)
+  # Real pushes through the pre-push hook. Serial: under a loaded parallel run
+  # the many git processes can pass the time limit.
+  add_test(NAME hygiene.push_scan.selftest
+    COMMAND sh ${PROJECT_SOURCE_DIR}/tests/hygiene/push_selftest.sh
+      ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/push-scan-selftest)
+  set_tests_properties(hygiene.push_scan.selftest PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
   add_test(NAME ci.session_inventory
     COMMAND ${CMAKE_COMMAND} -DCTEST=${CMAKE_CTEST_COMMAND}
       -DBUILD=${PROJECT_BINARY_DIR} -DSHORT_RUNS=${NESTURBATOR_SHORT_RUNS}

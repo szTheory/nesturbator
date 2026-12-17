@@ -5,7 +5,11 @@
 #
 #   scripts/hygiene.sh --staged             the commit being made   (pre-commit)
 #   scripts/hygiene.sh --tree               every file git would track  (CI)
-#   scripts/hygiene.sh --history [revs...]  commits; default --all    (pre-push)
+#   scripts/hygiene.sh --history [revs...]  commits; default --all
+#   scripts/hygiene.sh --push               what a push sends         (pre-push)
+#
+# --push reads git's pre-push lines on stdin ("local-ref local-sha remote-ref
+# remote-sha") and scans the commits of the local tips that are not on origin.
 #
 # Findings name the rule and the file, never the matched text, so the output is
 # safe to paste anywhere. Exit status is 1 if anything was found.
@@ -146,6 +150,47 @@ check_vector_json_budget() {
   [ "$total" -le 65536 ] || found 'tracked vector JSON exceeds 65536 bytes' "tests/vectors/*.json ($total bytes)"
 }
 
+# Scan one commit: its tree, its message and the binary files it changes.
+scan_commit() {
+  c=$1
+  if git grep -I -h -E -e "$HOME_PATH" "$c" -- . ":!$SELF" 2>/dev/null | grep -v -E -e "$HOME_OK" | grep -q .; then
+    found 'home directory path' "commit $c"
+  fi
+  if git grep -I -h -E -e "$EMAIL" "$c" -- . ":!$SELF" 2>/dev/null | grep -v -E -e "$EMAIL_OK" | grep -q .; then
+    found 'email address' "commit $c"
+  fi
+  # A squash merge copies the pull request's title and body into the
+  # message, so messages are scanned as well.
+  if git log -1 --format=%B "$c" | leaks "$HOME_PATH" "$HOME_OK"; then
+    found 'home directory path' "message of $c"
+  fi
+  if git log -1 --format=%B "$c" | leaks "$EMAIL" "$MESSAGE_EMAIL_OK"; then
+    found 'email address' "message of $c"
+  fi
+  # --numstat shows a binary file's line counts as "-".
+  for b in $(git diff-tree -r --root --no-commit-id --numstat "$c" |
+    awk -F '\t' '$1 == "-" && $2 == "-" { print $3 }'); do
+    [ "$b" = "$SELF" ] && continue
+    # A submodule entry is a commit, not a file; skip it.
+    if [ "$(git cat-file -t "$c:$b" 2>/dev/null)" = commit ]; then continue; fi
+    if git cat-file -e "$c:$b" 2>/dev/null; then
+      in_manifest_at "$c" "$b" || found 'binary file not in manifest' "$b (in history)"
+    fi
+  done
+  for n in $(git ls-tree -r --name-only "$c" | grep -i -E -e "$ROM_NAME" || true); do
+    in_manifest_at "$c" "$n" || found 'game image by name' "$n (in history)"
+  done
+  check_vector_json_budget commit "$c"
+}
+
+# Scan the commits "git rev-list $@" selects, and the identities on them.
+scan_commits() {
+  commits=$(git rev-list "$@")
+  [ -n "$commits" ] || return 0
+  for c in $commits; do scan_commit "$c"; done
+  for e in $(git log "$@" --format='%ae%n%ce' | sort -u); do check_identity "$e" 'history'; done
+}
+
 staged_show() { git show ":$1"; }
 # A tracked file deleted from the working tree is still read from the index.
 tree_show() { if [ -f "$1" ]; then cat "$1"; else git show ":$1"; fi; }
@@ -167,40 +212,26 @@ case $mode in
     ;;
   --history)
     [ $# -gt 0 ] || set -- --all
-    for c in $(git rev-list "$@"); do
-      if git grep -I -h -E -e "$HOME_PATH" "$c" -- . ":!$SELF" 2>/dev/null | grep -v -E -e "$HOME_OK" | grep -q .; then
-        found 'home directory path' "commit $c"
+    scan_commits "$@"
+    ;;
+  --push)
+    tips=
+    # The last line may have no newline; read then fails but sets the fields.
+    while read -r lref lsha rref rsha || [ -n "$lref" ]; do
+      [ -n "$lref" ] || continue
+      if [ -z "$rsha" ]; then
+        found 'malformed pre-push line' 'stdin'
+        continue
       fi
-      if git grep -I -h -E -e "$EMAIL" "$c" -- . ":!$SELF" 2>/dev/null | grep -v -E -e "$EMAIL_OK" | grep -q .; then
-        found 'email address' "commit $c"
-      fi
-      # A squash merge copies the pull request's title and body into the
-      # message, so messages are scanned as well.
-      if git log -1 --format=%B "$c" | leaks "$HOME_PATH" "$HOME_OK"; then
-        found 'home directory path' "message of $c"
-      fi
-      if git log -1 --format=%B "$c" | leaks "$EMAIL" "$MESSAGE_EMAIL_OK"; then
-        found 'email address' "message of $c"
-      fi
-      # --numstat shows a binary file's line counts as "-".
-      for b in $(git diff-tree -r --root --no-commit-id --numstat "$c" |
-        awk -F '\t' '$1 == "-" && $2 == "-" { print $3 }'); do
-        [ "$b" = "$SELF" ] && continue
-        # A submodule entry is a commit, not a file; skip it.
-        if [ "$(git cat-file -t "$c:$b" 2>/dev/null)" = commit ]; then continue; fi
-        if git cat-file -e "$c:$b" 2>/dev/null; then
-          in_manifest_at "$c" "$b" || found 'binary file not in manifest' "$b (in history)"
-        fi
-      done
-      for n in $(git ls-tree -r --name-only "$c" | grep -i -E -e "$ROM_NAME" || true); do
-        in_manifest_at "$c" "$n" || found 'game image by name' "$n (in history)"
-      done
-      check_vector_json_budget commit "$c"
+      # An all-zero local sha deletes the remote ref and sends nothing.
+      case $lsha in *[!0]*) tips="$tips $lsha" ;; esac
     done
-    for e in $(git log "$@" --format='%ae%n%ce' | sort -u); do check_identity "$e" 'history'; done
+    # With no tips, git rev-list and git log must not run: they would fail or
+    # fall back to HEAD.
+    if [ -n "$tips" ]; then scan_commits $tips --not --remotes=origin; fi
     ;;
   *)
-    printf 'usage: %s --staged | --tree | --history [rev-list args]\n' "$0" >&2
+    printf 'usage: %s --staged | --tree | --history [rev-list args] | --push\n' "$0" >&2
     exit 2
     ;;
 esac
