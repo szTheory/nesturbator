@@ -51,7 +51,9 @@ static const uint8_t state_magic[8] = {0x89u, 0x4eu, 0x54u, 0x53u, 0x0du, 0x0au,
 /* Tripwires: a field added to one of these structs fails the build until the field list below
    visits it and the number is updated (Pitfall P14). The structs hold only fixed-width integers
    and arrays of them, so the sizes are the same on every platform. Structs that also hold
-   pointers are checked by the offset of their last saved field instead. */
+   pointers are checked by the offset of their last saved field instead. Where a pointer follows
+   that field, its offset is the field's end rounded up to the pointer's alignment, so a build with
+   4-byte pointers also catches a new field that 8-byte pointer padding would hide. */
 _Static_assert(sizeof(struct nesturbator__cpu) == 20u, "cpu fields changed: update cpu_io");
 _Static_assert(sizeof(struct nesturbator__bus) == 2062u, "bus fields changed: update bus_io");
 _Static_assert(sizeof(struct nesturbator__pulse) == 16u, "pulse fields changed: update pulse_io");
@@ -61,13 +63,18 @@ _Static_assert(sizeof(struct nesturbator__noise) == 12u, "noise fields changed: 
 _Static_assert(sizeof(struct nesturbator__dmc) == 24u, "dmc fields changed: update dmc_io");
 _Static_assert(offsetof(struct nesturbator__apu, sample_phase) == 96u,
                "apu fields changed: update apu_io");
-_Static_assert(offsetof(struct nesturbator__apu, sample_output) == 104u,
+_Static_assert(offsetof(struct nesturbator__apu, sample_output) ==
+                   ((offsetof(struct nesturbator__apu, sample_phase) + 4u + _Alignof(int16_t *) -
+                     1u) &
+                    ~(_Alignof(int16_t *) - 1u)),
                "apu fields changed: update apu_io");
 _Static_assert(offsetof(struct nesturbator__synth, pcm) ==
                    offsetof(struct nesturbator__synth, lp_output_q30) + 8u,
                "synth fields changed: update synth_io");
 _Static_assert(offsetof(struct nesturbator__ppu, video_output) ==
-                   ((offsetof(struct nesturbator__ppu, at_latch_hi) + 1u + 7u) & ~(size_t)7u),
+                   ((offsetof(struct nesturbator__ppu, at_latch_hi) + 1u + _Alignof(uint16_t *) -
+                     1u) &
+                    ~(_Alignof(uint16_t *) - 1u)),
                "ppu fields changed: update ppu_io");
 _Static_assert(offsetof(struct nesturbator__ppu, reset_flag) -
                        offsetof(struct nesturbator__ppu, ppu_ticks) ==
