@@ -1102,10 +1102,14 @@ function(accuracycoin_candidate_parse_protected_list list_file scoreboard_file
     accuracycoin_candidate_set_error(${out_error} "protected list is missing or not a regular file")
     return()
   endif()
-  accuracycoin_candidate_parse_scoreboard("${scoreboard_file}" known_keys known_rows known_error)
-  if(known_error)
-    accuracycoin_candidate_set_error(${out_error} "${known_error}")
-    return()
+  # An empty scoreboard_file skips the known-key check. Main's copy is read that
+  # way, so a key renamed or retired here still reaches the removal check.
+  if(NOT scoreboard_file STREQUAL "")
+    accuracycoin_candidate_parse_scoreboard("${scoreboard_file}" known_keys known_rows known_error)
+    if(known_error)
+      accuracycoin_candidate_set_error(${out_error} "${known_error}")
+      return()
+    endif()
   endif()
   file(STRINGS "${list_file}" lines)
   string(ASCII 9 tab)
@@ -1128,7 +1132,7 @@ function(accuracycoin_candidate_parse_protected_list list_file scoreboard_file
         "protected list keys are not strictly ascending: ${key}")
       return()
     endif()
-    if(NOT key IN_LIST known_keys)
+    if(NOT scoreboard_file STREQUAL "" AND NOT key IN_LIST known_keys)
       accuracycoin_candidate_set_error(${out_error} "protected list names an unknown key: ${key}")
       return()
     endif()
@@ -1197,10 +1201,91 @@ function(accuracycoin_candidate_check_protected_results report_file list_keys li
   endforeach()
 endfunction()
 
+# Compare the change's protected list with main's copy. A row main has may only
+# be dropped, or change its result byte, when removed_file records key, main's
+# byte and a reason, tab-separated.
+function(accuracycoin_candidate_check_against_main main_list_file list_keys
+    list_bytes removed_file out_error)
+  set(${out_error} "" PARENT_SCOPE)
+  if(NOT EXISTS "${removed_file}" OR IS_DIRECTORY "${removed_file}" OR IS_SYMLINK "${removed_file}")
+    accuracycoin_candidate_set_error(${out_error}
+      "protected removal file is missing or not a regular file")
+    return()
+  endif()
+  string(ASCII 9 tab)
+  # A reason is free text. Replace what CMake's list splitting would act on, so
+  # one reason cannot swallow the records after it.
+  file(READ "${removed_file}" content)
+  string(REPLACE "\r" "" content "${content}")
+  string(REPLACE "\\" "/" content "${content}")
+  string(REPLACE ";" "," content "${content}")
+  string(REPLACE "[" "(" content "${content}")
+  string(REPLACE "]" ")" content "${content}")
+  string(REPLACE "\n" ";" lines "${content}")
+  set(records)
+  foreach(line IN LISTS lines)
+    if(line STREQUAL "" OR line MATCHES "^#")
+      continue()
+    endif()
+    if(NOT line MATCHES "^([^${tab}]+)${tab}(0x[0-9a-f][0-9a-f])${tab}(.*)$")
+      accuracycoin_candidate_set_error(${out_error} "protected removal row is malformed: ${line}")
+      return()
+    endif()
+    set(key "${CMAKE_MATCH_1}")
+    set(byte "${CMAKE_MATCH_2}")
+    string(STRIP "${CMAKE_MATCH_3}" reason)
+    if(reason STREQUAL "")
+      accuracycoin_candidate_set_error(${out_error} "protected removal record has no reason: ${key}")
+      return()
+    endif()
+    # A record for a row the change still lists would pass here and leave main
+    # failing after the merge.
+    list(FIND list_keys "${key}" index)
+    if(index GREATER_EQUAL 0)
+      list(GET list_bytes ${index} listed)
+      if(listed STREQUAL byte)
+        accuracycoin_candidate_set_error(${out_error}
+          "protected removal record contradicts the protected list, delete the record: '${key}' ${byte}")
+        return()
+      endif()
+    endif()
+    list(APPEND records "${key}${tab}${byte}")
+  endforeach()
+
+  accuracycoin_candidate_parse_protected_list("${main_list_file}" "" main_keys main_bytes main_error)
+  if(main_error)
+    accuracycoin_candidate_set_error(${out_error} "main's protected list: ${main_error}")
+    return()
+  endif()
+  set(advice "update the branch from main, or record key, tab, old byte, tab, reason in tests/accuracy/protected-removed.txt")
+  set(main_index 0)
+  foreach(key IN LISTS main_keys)
+    list(GET main_bytes ${main_index} byte)
+    math(EXPR main_index "${main_index} + 1")
+    list(FIND list_keys "${key}" index)
+    set(listed "")
+    if(index GREATER_EQUAL 0)
+      list(GET list_bytes ${index} listed)
+    endif()
+    if(listed STREQUAL byte OR "${key}${tab}${byte}" IN_LIST records)
+      continue()
+    endif()
+    if(listed STREQUAL "")
+      accuracycoin_candidate_set_error(${out_error}
+        "main's protected row is missing: '${key}' ${byte}; ${advice}")
+    else()
+      accuracycoin_candidate_set_error(${out_error}
+        "main's protected row changed result code: '${key}' main ${byte}, here ${listed}; ${advice}")
+    endif()
+    return()
+  endforeach()
+endfunction()
+
 # Production entry used by the registered accuracycoin.activation test.
 function(accuracycoin_candidate_entry)
   foreach(required IN ITEMS SOURCE_DIR RUNNER CONFORMANCE NEW_ROM OLD_ROM SCOREBOARD
-      BASELINE_METADATA OLD_SCOREBOARD MIGRATION FULL_ENABLED FULL_REPORT PROTECTED_LIST)
+      BASELINE_METADATA OLD_SCOREBOARD MIGRATION FULL_ENABLED FULL_REPORT PROTECTED_LIST
+      REMOVED_LIST)
     if(NOT DEFINED ${required})
       message(FATAL_ERROR "AccuracyCoin candidate activation needs ${required}")
     endif()
@@ -1243,6 +1328,45 @@ function(accuracycoin_candidate_entry)
     protected_list_keys protected_list_bytes protected_list_error)
   if(protected_list_error)
     message(FATAL_ERROR "AccuracyCoin protected-pass list failed: ${protected_list_error}")
+  endif()
+
+  # Compared in every lane, full campaign or not. A push or scheduled run tests a
+  # commit already on main: main would be compared with itself, and an older
+  # commit would fail for rows main has gained since.
+  set(event "$ENV{GITHUB_EVENT_NAME}")
+  set(revision "$ENV{NESTURBATOR_SCOREBOARD_BASELINE_REVISION}")
+  if(revision STREQUAL "")
+    set(ci "$ENV{CI}")
+    if(NOT ci STREQUAL "" AND NOT ci STREQUAL "0" AND NOT ci STREQUAL "false")
+      message(FATAL_ERROR
+        "AccuracyCoin comparison with main failed: CI needs NESTURBATOR_SCOREBOARD_BASELINE_REVISION")
+    endif()
+    message(STATUS
+      "AccuracyCoin comparison with main skipped: NESTURBATOR_SCOREBOARD_BASELINE_REVISION is not set")
+  elseif(event STREQUAL "push" OR event STREQUAL "schedule")
+    message(STATUS
+      "AccuracyCoin comparison with main skipped: a ${event} run tests a commit already on main")
+  else()
+    string(LENGTH "${revision}" revision_length)
+    if(NOT revision_length EQUAL 40 OR NOT revision MATCHES "^[0-9a-f]+$")
+      message(FATAL_ERROR
+        "AccuracyCoin comparison with main failed: revision is not a full commit id: ${revision}")
+    endif()
+    file(MAKE_DIRECTORY "${full_dir}")
+    set(main_list "${full_dir}/main-protected-pass.txt")
+    execute_process(
+      COMMAND git -C "${SOURCE_DIR}" show "${revision}:tests/accuracy/protected-pass.txt"
+      RESULT_VARIABLE show_result OUTPUT_FILE "${main_list}" ERROR_VARIABLE show_error)
+    if(NOT show_result STREQUAL "0")
+      message(FATAL_ERROR
+        "AccuracyCoin comparison with main failed: cannot read main's protected list at ${revision}: ${show_error}")
+    endif()
+    accuracycoin_candidate_check_against_main("${main_list}" "${protected_list_keys}"
+      "${protected_list_bytes}" "${REMOVED_LIST}" against_main_error)
+    if(against_main_error)
+      message(FATAL_ERROR "AccuracyCoin comparison with main failed: ${against_main_error}")
+    endif()
+    message(STATUS "AccuracyCoin protected list checked against main at ${revision}")
   endif()
 
   accuracycoin_compute_input_fingerprint("${SOURCE_DIR}" fresh_build_inputs_sha256 fresh_build_inputs_count)

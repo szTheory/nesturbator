@@ -814,6 +814,7 @@ add_test(NAME accuracycoin.activation
     "-DCANDIDATE_IDENTITY="
     "-DCANDIDATE_DISPOSITIONS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/accuracycoin_candidate_dispositions.tsv"
     "-DPROTECTED_LIST=${CMAKE_CURRENT_SOURCE_DIR}/accuracy/protected-pass.txt"
+    "-DREMOVED_LIST=${CMAKE_CURRENT_SOURCE_DIR}/accuracy/protected-removed.txt"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/accuracycoin_candidate.cmake)
 set_tests_properties(accuracycoin.inventory accuracycoin.classifier
   accuracycoin.migration_source accuracycoin.activation PROPERTIES TIMEOUT 90)

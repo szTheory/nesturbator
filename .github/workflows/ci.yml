@@ -86,6 +86,7 @@ jobs:
               docs_only=true
               while IFS= read -r path; do
                 case "$path" in
+                  docs/provider-ntsc*|docs/nrom-gameplay.md|docs/provider-evidence/*) docs_only=false; break ;;
                   .planning/*|.planning|docs/*|CHANGELOG.md) ;;
                   *) docs_only=false; break ;;
                 esac
@@ -167,7 +168,8 @@ jobs:
       - name: Use this run's full-vector registration inventory
         run: cmake --preset ${{ matrix.preset }} "-DNESTURBATOR_VECTORS_INVENTORY=${{ runner.temp }}/vector-inventory/registered-tests.json"
       # The full pinned campaign is measured once per CI run on the primary
-      # Linux x64 lane, and only that lane compares the protected-pass list.
+      # Linux x64 lane, and only that lane compares the protected-pass list
+      # with campaign results.
       # The other build lanes run the parser, classifier, protected-page and
       # parity checks without the 22-page campaign. The nofp lanes run neither.
       - name: Enable full AccuracyCoin campaign on primary lane

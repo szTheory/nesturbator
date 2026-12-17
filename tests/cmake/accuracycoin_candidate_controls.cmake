@@ -529,10 +529,16 @@ set(caller_shape_args
   "-DFULL_REPORT=${WORK}/absent-report.tsv"
   "-DCANDIDATE_IDENTITY="
   "-DCANDIDATE_DISPOSITIONS="
-  "-DPROTECTED_LIST=${SOURCE_DIR}/tests/accuracy/protected-pass.txt")
+  "-DPROTECTED_LIST=${SOURCE_DIR}/tests/accuracy/protected-pass.txt"
+  "-DREMOVED_LIST=${SOURCE_DIR}/tests/accuracy/protected-removed.txt")
+
+# The entry compares with main according to the environment, so every control
+# sets or unsets all three variables itself.
+set(no_ci_env ${CMAKE_COMMAND} -E env --unset=CI --unset=GITHUB_EVENT_NAME
+  --unset=NESTURBATOR_SCOREBOARD_BASELINE_REVISION)
 
 execute_process(
-  COMMAND ${CMAKE_COMMAND} ${caller_shape_args} "-DFULL_ENABLED=OFF"
+  COMMAND ${no_ci_env} ${CMAKE_COMMAND} ${caller_shape_args} "-DFULL_ENABLED=OFF"
     -P "${SOURCE_DIR}/tests/cmake/accuracycoin_candidate.cmake"
   RESULT_VARIABLE nonfull_result OUTPUT_VARIABLE nonfull_output ERROR_VARIABLE nonfull_error)
 if(NOT nonfull_result STREQUAL "0")
@@ -543,7 +549,7 @@ if(NOT nonfull_output MATCHES "no qualification claimed")
 endif()
 
 execute_process(
-  COMMAND ${CMAKE_COMMAND} ${caller_shape_args} "-DFULL_ENABLED=ON"
+  COMMAND ${no_ci_env} ${CMAKE_COMMAND} ${caller_shape_args} "-DFULL_ENABLED=ON"
     -P "${SOURCE_DIR}/tests/cmake/accuracycoin_candidate.cmake"
   RESULT_VARIABLE full_result OUTPUT_VARIABLE full_output ERROR_VARIABLE full_error)
 if(full_result STREQUAL "0")
@@ -553,5 +559,168 @@ if(NOT full_error MATCHES "did not retain report.tsv")
   message(FATAL_ERROR "full CTest caller shape failed for the wrong reason: ${full_error}${full_output}")
 endif()
 
+# ---------------------------------------------------------------------------
+# Comparison with main, function level, on synthetic lists and removal files.
+# ---------------------------------------------------------------------------
+function(main_expect label main_name change_name removed_name expected)
+  candidate_write_lines(${main_name} "${WORK}/main-list.txt")
+  set(change_keys)
+  set(change_bytes)
+  foreach(line IN LISTS ${change_name})
+    string(REGEX REPLACE "${tab}.*" "" key "${line}")
+    string(REGEX REPLACE ".*${tab}" "" byte "${line}")
+    list(APPEND change_keys "${key}")
+    list(APPEND change_bytes "${byte}")
+  endforeach()
+  candidate_write_lines(${removed_name} "${WORK}/removed.txt")
+  accuracycoin_candidate_check_against_main("${WORK}/main-list.txt" "${change_keys}"
+    "${change_bytes}" "${WORK}/removed.txt" rejection)
+  if(NOT rejection STREQUAL expected)
+    message(FATAL_ERROR "${label}: expected '${expected}', got '${rejection}'")
+  endif()
+endfunction()
+
+set(key_a "accuracycoin/$93   SHA indirect,Y")
+set(key_b "accuracycoin/DMA + $4015 Read")
+set(row_a "${key_a}${tab}0x01")
+set(row_b "${key_b}${tab}0x05")
+set(row_b_changed "${key_b}${tab}0x09")
+set(both "${row_a}" "${row_b}")
+set(only_a "${row_a}")
+set(changed "${row_a}" "${row_b_changed}")
+set(comment_only "# nothing removed")
+set(record_b "${row_b}${tab}control reason")
+set(record_b_other "${row_b_changed}${tab}control reason")
+set(advice "; update the branch from main, or record key, tab, old byte, tab, reason in tests/accuracy/protected-removed.txt")
+set(missing_b "main's protected row is missing: '${key_b}' 0x05${advice}")
+set(contradicts_b "protected removal record contradicts the protected list, delete the record: '${key_b}' 0x05")
+
+main_expect("identical lists" both both comment_only "")
+main_expect("dropped row" both only_a comment_only "${missing_b}")
+main_expect("recorded removal" both only_a record_b "")
+main_expect("changed byte" both changed comment_only
+  "main's protected row changed result code: '${key_b}' main 0x05, here 0x09${advice}")
+main_expect("recorded byte change" both changed record_b "")
+main_expect("record with another byte" both only_a record_b_other "${missing_b}")
+main_expect("contradictory record, row on main" both both record_b "${contradicts_b}")
+main_expect("contradictory record, row not on main" only_a both record_b "${contradicts_b}")
+main_expect("record matching neither list" only_a only_a record_b "")
+# Written directly: a CMake list cannot carry this reason.
+file(WRITE "${WORK}/main-list.txt" "${row_a}\n${row_b}\n")
+file(WRITE "${WORK}/free-text-removed.txt"
+  "accuracycoin/Gone row${tab}0x01${tab}kept as [history; old\\\n${row_b}${tab}control reason\n")
+accuracycoin_candidate_check_against_main("${WORK}/main-list.txt" "${key_a}" "0x01"
+  "${WORK}/free-text-removed.txt" rejection)
+if(rejection)
+  message(FATAL_ERROR "free text swallowed the next record: ${rejection}")
+endif()
+foreach(reason IN ITEMS "" "   ")
+  set(record_blank "${row_b}${tab}${reason}")
+  main_expect("blank reason" both only_a record_blank
+    "protected removal record has no reason: ${key_b}")
+endforeach()
+set(record_short "${row_b}")
+main_expect("record missing a field" both only_a record_short
+  "protected removal row is malformed: ${row_b}")
+set(no_rows "")
+main_expect("empty main list" no_rows only_a comment_only
+  "main's protected list: protected list is empty")
+# A key scoreboard.txt does not know is still held against main.
+set(unknown_key "accuracycoin/Retired row")
+set(with_unknown "${row_a}" "${unknown_key}${tab}0x01")
+main_expect("key unknown to the scoreboard" with_unknown only_a comment_only
+  "main's protected row is missing: '${unknown_key}' 0x01${advice}")
+accuracycoin_candidate_check_against_main("${WORK}/main-list.txt" "${key_a}" "0x01"
+  "${WORK}/absent-removed.txt" rejection)
+if(NOT rejection STREQUAL "protected removal file is missing or not a regular file")
+  message(FATAL_ERROR "absent removal file: unexpected verdict '${rejection}'")
+endif()
+
+# ---------------------------------------------------------------------------
+# Comparison with main through the production entry. ci, revision and the
+# optional trailing GitHub event name are set as given, or left unset when empty
+# or absent. want is TRUE when the entry must succeed.
+# ---------------------------------------------------------------------------
+function(main_gate_run label ci revision list_file removed_file want fragment)
+  set(env_command ${no_ci_env})
+  if(NOT ci STREQUAL "")
+    list(APPEND env_command "CI=${ci}")
+  endif()
+  if(NOT revision STREQUAL "")
+    list(APPEND env_command "NESTURBATOR_SCOREBOARD_BASELINE_REVISION=${revision}")
+  endif()
+  if(NOT "${ARGN}" STREQUAL "")
+    list(APPEND env_command "GITHUB_EVENT_NAME=${ARGN}")
+  endif()
+  set(args ${caller_shape_args})
+  list(FILTER args EXCLUDE REGEX "^-D(PROTECTED_LIST|REMOVED_LIST|FULL_REPORT)=")
+  execute_process(
+    COMMAND ${env_command} ${CMAKE_COMMAND} ${args} "-DFULL_ENABLED=OFF"
+      "-DFULL_REPORT=${WORK}/main-gate/report.tsv"
+      "-DPROTECTED_LIST=${list_file}" "-DREMOVED_LIST=${removed_file}"
+      -P "${SOURCE_DIR}/tests/cmake/accuracycoin_candidate.cmake"
+    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+  set(accepted FALSE)
+  if(result STREQUAL "0")
+    set(accepted TRUE)
+  endif()
+  # CMake re-wraps long error text, and keys hold "$" and repeated spaces.
+  string(REGEX REPLACE "[ \t\r\n]+" " " text "${output} ${error}")
+  string(REGEX REPLACE "[ \t\r\n]+" " " fragment "${fragment}")
+  string(FIND "${text}" "${fragment}" found)
+  if((want AND NOT accepted) OR (NOT want AND accepted) OR found LESS 0)
+    message(FATAL_ERROR
+      "${label}: expected success=${want} with '${fragment}', got exit ${result}: ${text}")
+  endif()
+endfunction()
+
+execute_process(COMMAND git -C "${SOURCE_DIR}" rev-parse HEAD
+  RESULT_VARIABLE head_result OUTPUT_VARIABLE head ERROR_VARIABLE head_error
+  OUTPUT_STRIP_TRAILING_WHITESPACE)
+set(head_list "${WORK}/head-protected-pass.txt")
+execute_process(COMMAND git -C "${SOURCE_DIR}" show "HEAD:tests/accuracy/protected-pass.txt"
+  RESULT_VARIABLE show_result OUTPUT_FILE "${head_list}" ERROR_VARIABLE show_error)
+if(NOT head_result STREQUAL "0" OR NOT show_result STREQUAL "0")
+  message(FATAL_ERROR "cannot read HEAD's protected list: ${head_error}${show_error}")
+endif()
+file(STRINGS "${head_list}" head_lines)
+list(POP_FRONT head_lines head_first)
+set(short_list "${WORK}/short-list.txt")
+candidate_write_lines(head_lines "${short_list}")
+string(REGEX REPLACE "${tab}.*" "" dropped_key "${head_first}")
+string(REGEX REPLACE ".*${tab}" "" dropped_byte "${head_first}")
+string(STRIP "${dropped_byte}" dropped_byte)
+
+set(no_removals "${WORK}/no-removals.txt")
+file(WRITE "${no_removals}" "# nothing removed\n")
+set(recorded_removals "${WORK}/recorded-removals.txt")
+file(WRITE "${recorded_removals}" "${dropped_key}${tab}${dropped_byte}${tab}control removal\n")
+main_gate_run("dropped row" true "${head}" "${short_list}" "${no_removals}" FALSE
+  "main's protected row is missing: '${dropped_key}' ${dropped_byte}")
+main_gate_run("recorded removal" true "${head}" "${short_list}" "${recorded_removals}" TRUE
+  "protected list checked against main")
+foreach(event IN ITEMS pull_request workflow_dispatch)
+  main_gate_run("dropped row on ${event}" true "${head}" "${short_list}" "${no_removals}" FALSE
+    "main's protected row is missing: '${dropped_key}' ${dropped_byte}" ${event})
+endforeach()
+set(tracked_list "${SOURCE_DIR}/tests/accuracy/protected-pass.txt")
+foreach(event IN ITEMS push schedule)
+  main_gate_run("dropped row on ${event}" true "${head}" "${short_list}" "${no_removals}" TRUE
+    "comparison with main skipped: a ${event} run" ${event})
+  main_gate_run("CI without a revision on ${event}" true "" "${tracked_list}" "${no_removals}" FALSE
+    "CI needs NESTURBATOR_SCOREBOARD_BASELINE_REVISION" ${event})
+endforeach()
+main_gate_run("CI without a revision" true "" "${tracked_list}" "${no_removals}" FALSE
+  "CI needs NESTURBATOR_SCOREBOARD_BASELINE_REVISION")
+foreach(ci IN ITEMS "" false)
+  main_gate_run("local run without a revision" "${ci}" "" "${tracked_list}" "${no_removals}" TRUE
+    "comparison with main skipped")
+endforeach()
+main_gate_run("malformed revision" true "HEAD" "${tracked_list}" "${no_removals}" FALSE
+  "revision is not a full commit id")
+string(REPEAT "0" 40 absent_revision)
+main_gate_run("absent revision" true "${absent_revision}" "${tracked_list}" "${no_removals}" FALSE
+  "cannot read main's protected list")
+
 message(STATUS
-  "AccuracyCoin candidate controls passed: history digests, binding closure, exact-source evidence, targets, protected union, non-target dispositions, protected-pass list and CTest caller shape")
+  "AccuracyCoin candidate controls passed: history digests, binding closure, exact-source evidence, targets, protected union, non-target dispositions, protected-pass list, comparison with main and CTest caller shape")

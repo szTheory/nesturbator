@@ -238,12 +238,11 @@ its page, collection and CTest wall limits are 15, 10 and 370 seconds. The 15-
 second child deadline is based on hosted page measurements up to 6.336 seconds;
 the separate guest-frame cap still defines a guest timeout on any page.
 The actual report and per-page diagnostics are retained under
-`build/ci/accuracycoin/full/`. That run attributed all 22 starts and observed all
-146 scored bytes, with 108 pass, 38 fail, 0 skip, 0 not-run and 0 guest timeout;
-five DRAW entries remain outside the denominator. Page 19 now completes inside
-the cap (`Sprite 0 Hit behavior` and `Arbitrary Sprite zero` pass); a guest
-timeout or a not-run row is still reported as such when one occurs, and the
-activation check fails on any timeout row.
+`build/ci/accuracycoin/full/`. In the current full campaign
+146 of 146 scored rows pass, with 0 fail, skip, not-run or guest timeout; the
+five DRAW rows are unscored and outside the total. A guest timeout or a not-run
+row is reported as such when one occurs, and the activation check fails on any
+timeout row.
 See [`tests/accuracy/budgets.txt`](tests/accuracy/budgets.txt)
 and [`tests/accuracy/measurements.md`](tests/accuracy/measurements.md) for the
 source identity, cap rationale, timing sensitivity and CI placement input.
@@ -262,11 +261,23 @@ every passing scored row as its key, a tab and its exact result byte, sorted by
 key. The `accuracycoin.activation` test checks the list's format wherever the full
 test preset runs and, on the Linux x64 lane, requires it to equal the passes of the full campaign;
 CI also fails if that lane produces no checked result. A change that newly passes
-a row adds its line in the same pull request, and removing a line needs a stated
-reason in the pull request. The guard has a limit: a pull request that removes or
-weakens the list, the check, the CI step or its policy test together with a
-regression is accepted by these checks, and is caught
-only by reviewing the diff.
+a row adds its line in the same pull request.
+
+On pull requests and manual runs, the same test also compares the list with
+main's copy, with or without the full campaign. Pushes to main and scheduled
+runs skip this comparison, because they test commits already on main. A row or result byte that main's list has may only go when
+[`tests/accuracy/protected-removed.txt`](tests/accuracy/protected-removed.txt)
+records the key, main's old byte and a reason, separated by tabs. Delete a
+record when its row passes again with that byte. CI fails without the main
+revision; a local run without it skips the comparison.
+
+The guard has limits. These checks accept a change that edits the checker, the
+workflow or the test registration together with a regression, and only review
+of the diff catches it. A removal record added in the same pull request
+is accepted when it has any non-empty reason, so only review of the diff
+judges the reason.
+A change to the provider profile, gameplay guide or provider evidence under
+`docs/` runs the tests, because tests read or package those files.
 
 Offline harness checks limit session discovery to its name prefix. Receipt selftests include section
 timestamps in verbose output; see [testing details](docs/testing.md#offline-harness-work-and-diagnostics).
@@ -303,7 +314,8 @@ nesturbator-run --accuracycoin-page 2 --rom tests/roms/accuracycoin-673ef.nes \
 The canonical `tests/accuracy/scoreboard.txt` is an observation baseline across
 the new pin's 146 rows; it records pass, fail, skip, not-run or timeout with the
 measured raw byte and guest frames. It is not used to turn failures into strict
-successes.
+successes. It is a historical observation (119 pass, 27 fail), not the current
+result.
 The retained old-pin comparison lives in `tests/accuracy/old-673ef-scoreboard.txt`
 and `old-673ef-metadata.txt`. It records 17 measured old-pin protected passes
 from pages 2, 14 and 17, including PPU Read Buffer `$41`; it is not a full
@@ -327,7 +339,7 @@ row from that same commit's ROM manifest. Once main carries the full campaign
 metadata, the fetcher verifies the 146-row scoreboard hash,
 status counts, inventory identity and both ROM manifest entries against that
 one commit, then projects only its measured PASS rows into the protected
-verifier's 108-row input. Failed, skipped, not-run and timed-out rows remain in
+verifier's 119-row input. Failed, skipped, not-run and timed-out rows remain in
 the canonical measured scoreboard and cannot become protected passes. The
 handoff binds the projection to the exact fetched revision. Missing, unfetchable,
 empty, malformed or mismatched authority fails the job; CI never falls back to
@@ -336,9 +348,9 @@ candidate files. Detached local runs use the complete 17-row
 `scoreboard-main-metadata.txt` identity. On every lane, the protected observer
 derives the new-pin pages from the PASS keys in the fetched baseline and
 measures those pages during that invocation. Same-pin protection therefore
-scales with the accepted PASS set: after main adopts the current pin, all 108
+scales with the accepted PASS set: after main adopts the current pin, all 119
 protected passes are remeasured, including keys outside pages 2, 14 and 17.
-Those 108 keys currently span 19 of the new pin's 22 pages. Cross-pin checks
+Cross-pin checks
 still use the exact source-backed migration row, the retained old-pin controls,
 and a fresh mapped observation. Protected page children have a 30-second outer
 deadline and keep the 1800 guest-frame cap; the maximum setup envelope is 25
@@ -351,12 +363,12 @@ Normal CI also mutates the production evidence/verdict inputs to prove that a
 claimed pass cannot hide measured fail, skip, not-run or timeout states, absent
 raw evidence, a removed protected key, a candidate-only pin edit, a mixed
 protected revision or a missing/disguised migration disposition. The primary
-Linux full lane builds a post-merge 108-PASS baseline control, freshly observes
+Linux full lane builds a post-merge 119-PASS baseline control, freshly observes
 all required pages, and confirms that both an outside-page key and a formerly
 changed-meaning key fail the same-pin verdict when their measured result
 changes. It retains source-defined pass variants such as PPU Read Buffer `$41`,
 and rejects a malformed neighboring code. The fetcher is exercised against owned local Git
-repositories for exact commit handoff, canonical 146-row/108-PASS projection,
+repositories for exact commit handoff, canonical 146-row/119-PASS projection,
 scoreboard-hash mismatch, missing/empty authority, invalid metadata and the
 same-revision legacy-manifest fallback; these tests do not
 depend on a network service.
