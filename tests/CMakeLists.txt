@@ -361,6 +361,15 @@ nesturbator_runner_test(NAME runner.audio_window.stop_after
   ARGS --frames 3 --raise-after 2 --audio-window 1:2
   EXIT 0 EXPECT "audio frames 1-2 silent")
 
+# SWEEP-02, SWEEP-03: the library sweep, on copies of tracked and generated images only.
+add_test(NAME runner.sweep
+  COMMAND ${CMAKE_COMMAND}
+    -DRUNNER=$<TARGET_FILE:nesturbator-run>
+    -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/sweep
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/sweep.cmake)
+set_tests_properties(runner.sweep PROPERTIES TIMEOUT 180)
+
 # RUN-01 (D-07, D-09 to D-11): --state-at-frame and --load-state. runner.state_mutate makes the
 # corrupt copies at test time (CMake cannot compute a CRC-32); no state file is committed. Each
 # runner.state.<case> runs in its own scratch directory, so the cases are safe under ctest -j.
