@@ -945,6 +945,9 @@ function(pr_validate_run_evidence json role expected_head expected_workflow expe
   set(ci_jobs ${NESTURBATOR_CI_JOBS})
   if(role STREQUAL "release_source")
     set(ci_jobs release-please ${NESTURBATOR_CI_CALLED_JOBS} publish)
+  else()
+    # PR and main-push CI is Linux only; only release-source proves the hosts.
+    list(REMOVE_ITEM ci_jobs ${NESTURBATOR_CI_HOST_JOBS})
   endif()
   string(JSON job_count LENGTH "${json}" jobs)
   if(job_count LESS 1)
@@ -973,6 +976,10 @@ function(pr_validate_run_evidence json role expected_head expected_workflow expe
          job_conclusion STREQUAL "skipped")
         set(allowed_skip TRUE)
       endif()
+    endif()
+    if(NOT role STREQUAL "release_source" AND job_name IN_LIST NESTURBATOR_CI_HOST_JOB_IDS AND
+       job_status STREQUAL "completed" AND job_conclusion STREQUAL "skipped")
+      set(allowed_skip TRUE)
     endif()
     if(NOT allowed_skip AND (NOT job_status STREQUAL "completed" OR NOT job_conclusion STREQUAL "success"))
       set(${out_error} "required-job-incomplete: ${role} job ${job_name} is ${job_status}/${job_conclusion}" PARENT_SCOPE)
@@ -1507,6 +1514,10 @@ function(pr_validate_pr_run_before_merge run_record merged_at expected_pr out_er
     string(JSON job_conclusion ERROR_VARIABLE job_conclusion_error GET "${run_record}" jobs ${index} conclusion)
     string(JSON job_started ERROR_VARIABLE job_started_error GET "${run_record}" jobs ${index} started_at)
     string(JSON job_completed ERROR_VARIABLE job_completed_error GET "${run_record}" jobs ${index} completed_at)
+    if(job_name IN_LIST NESTURBATOR_CI_HOST_JOB_IDS AND job_status STREQUAL "completed" AND
+       job_conclusion STREQUAL "skipped")
+      continue()
+    endif()
     if(job_attempt_error OR job_name_error OR job_status_error OR job_conclusion_error OR
        job_started_error OR job_completed_error OR NOT job_attempt STREQUAL run_attempt OR
        NOT job_status STREQUAL "completed" OR NOT job_conclusion STREQUAL "success")
@@ -4941,6 +4952,45 @@ function(pr_hosted_controls)
     ".github/workflows/release.yml" "push" "" skipped_release_error)
   if(NOT skipped_release_error MATCHES "^required-job-incomplete:")
     message(FATAL_ERROR "skipped reusable CI rollup control reached '${skipped_release_error}'")
+  endif()
+
+  # A Linux-only PR run lists each macOS/Windows job once, skipped, under its
+  # job id. It passes as candidate evidence and never as release-source proof.
+  set(linux_only_run "${candidate_run}")
+  set(linux_names ${NESTURBATOR_CI_JOBS})
+  list(REMOVE_ITEM linux_names ${NESTURBATOR_CI_HOST_JOBS})
+  set(linux_jobs "[]")
+  set(job_id 500)
+  foreach(job_name IN LISTS linux_names NESTURBATOR_CI_HOST_JOB_IDS)
+    set(conclusion success)
+    if(job_name IN_LIST NESTURBATOR_CI_HOST_JOB_IDS)
+      set(conclusion skipped)
+    endif()
+    set(job "{\"id\":${job_id},\"name\":\"${job_name}\",\"status\":\"completed\",\"conclusion\":\"${conclusion}\"}")
+    string(JSON job_index LENGTH "${linux_jobs}")
+    string(JSON linux_jobs SET "${linux_jobs}" ${job_index} "${job}")
+    math(EXPR job_id "${job_id} + 1")
+  endforeach()
+  pr_json_set("${linux_only_run}" "jobs" "${linux_jobs}" linux_only_run)
+  pr_validate_run_evidence("${linux_only_run}" candidate "${candidate_head}" "CI"
+    ".github/workflows/ci.yml" "pull_request" 12 linux_only_error)
+  if(linux_only_error)
+    message(FATAL_ERROR "Linux-only candidate CI fixture failed: ${linux_only_error}")
+  endif()
+  foreach(host_job IN LISTS NESTURBATOR_CI_HOST_JOBS)
+    pr_synthetic_run_job_conclusion("${release_run}" "ci / ${host_job}" "skipped" skipped_host_run)
+    pr_validate_run_evidence("${skipped_host_run}" release_source "${release_source}" "Release"
+      ".github/workflows/release.yml" "push" "" skipped_host_error)
+    if(NOT skipped_host_error MATCHES "^required-job-incomplete:")
+      message(FATAL_ERROR "release-source CI accepted skipped ${host_job}: '${skipped_host_error}'")
+    endif()
+  endforeach()
+  set(release_linux_run "${release_run}")
+  pr_json_set("${release_linux_run}" "jobs" "${linux_jobs}" release_linux_run)
+  pr_validate_run_evidence("${release_linux_run}" release_source "${release_source}" "Release"
+    ".github/workflows/release.yml" "push" "" release_linux_error)
+  if(NOT release_linux_error MATCHES "^required-job-")
+    message(FATAL_ERROR "release-source CI accepted a Linux-only job set: '${release_linux_error}'")
   endif()
 
   set(source_sha "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")
@@ -9252,7 +9302,7 @@ function(pr_validate_release_ci_evidence run_json jobs_json expected_run_id expe
   # produce the released archives, and the rollup, which covers every other job.
   string(REGEX REPLACE " .*$" "" build_job "${NESTURBATOR_CI_LINUX_X64_JOB}")
   set(required ${NESTURBATOR_CI_CALLED_JOBS})
-  list(FILTER required INCLUDE REGEX "^ci / ${build_job} ")
+  list(FILTER required INCLUDE REGEX "^ci / ${build_job}(-hosts)? ")
   list(PREPEND required "ci / ${NESTURBATOR_CI_ROLLUP_JOB}")
   set(observed)
   set(entries)

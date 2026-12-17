@@ -250,8 +250,8 @@ source identity, cap rationale, timing sensitivity and CI placement input.
 
 `NESTURBATOR_ACCURACYCOIN_FULL` defaults to `OFF` for local builds. Required CI
 enables the full campaign on its primary Linux x64 lane only; the other five
-platform lanes skip the full campaign; the `nofp` and Intel pull-request lanes
-also run a reduced test set. Every build lane uploads the AccuracyCoin evidence directory even on a
+platform lanes skip the full campaign; the `nofp` lanes also run a reduced test
+set. Every build lane uploads the AccuracyCoin evidence directory even on a
 failed run, and missing evidence artifacts fail that job. To reproduce the
 complete local CI lane, configure with `-DNESTURBATOR_ACCURACYCOIN_FULL=ON`
 before `cmake --workflow --preset ci`. Restore the ordinary local setting with
@@ -607,7 +607,7 @@ rows in the retained CTest log.
 |---|---|
 | `ci` | Release build with warnings as errors; every test passes, the library installs and builds a separate consumer, and the three release archives are written |
 | `ci-msvc` | The same as `ci`, built with MSVC on Windows |
-| `ci-build` | The POSIX `ci` build, tests and packages with the `retroarch-session` label excluded; required dedicated Linux and Apple Silicon jobs run those serial controls once per invocation, and nightly retains Intel coverage |
+| `ci-build` | The POSIX `ci` build, tests and packages with the `retroarch-session` label excluded; dedicated jobs run those serial controls once per invocation (Linux always, both Macs on all-platform runs) |
 | `asan` | The same tests pass under AddressSanitizer and UBSan, with any report fatal, except that `NESTURBATOR_SHORT_RUNS` leaves `runner.write_hashes`, `runner.boot_to_play`, the two `vectors.registration_policy` tests and the shell-based `retroarch.session.*` matrix to their dedicated lanes, sweeps fewer reset points in `core.reset`, and compares the non-save Holy Mapperel parity runs longer than 100 frames at frame 100 |
 | `nofp` | The core builds with `-mgeneral-regs-only` and passes the tests labelled `abi` |
 | `hygiene` | The tree holds no personal data and no unlisted ROM or binary file, every GitHub Action is pinned to a commit, and the C sources are formatted |
@@ -1083,12 +1083,22 @@ CPack configuration, then runs one frame.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request, every push to `main`
-and on demand, with the same preset commands as above. The `build` job runs
-`ci` on Linux and macOS and `ci-msvc` on Windows, each on x64 and arm64: six
-platforms. Hosted POSIX build legs use the `ci-build` workflow preset, which
-leaves `retroarch-session` tests to required dedicated `session-controls` jobs
-on Linux x64 and macOS arm64. The full local `ci` preset still runs those tests.
+`.github/workflows/ci.yml` runs on every pull request, every push to `main`,
+on demand, and as part of a release and the nightly, with the same preset
+commands as above. **Pull requests and pushes to `main` run Linux only** (x64
+and arm64): a green pull request says nothing about macOS or Windows. The
+macOS and Windows jobs run when the workflow gets `all_platforms`:
+
+- every release, on the exact commit, and publishing depends on them passing;
+- nightly, when `main` differs from the last successful scheduled run;
+- a manual run of `CI` (the default) or `Nightly`, on any branch. Use this for
+  a change to platform-specific code: `gh workflow run ci.yml --ref <branch>`.
+
+The `build` job runs `ci` on Linux and `build-hosts` runs `ci` on macOS and
+`ci-msvc` on Windows, each on x64 and arm64: six platforms in all. Hosted POSIX
+build legs use the `ci-build` workflow preset, which leaves `retroarch-session`
+tests to the `session-controls` job (Linux x64) and `session-controls-hosts`
+(macOS arm64 and x64). The full local `ci` preset still runs those tests.
 For a generated `chore(main): release ...` push, every job in the direct `CI`
 workflow skips, while Release calls this same reusable workflow on the exact
 commit and remains eligible for full validation. Main-push Nightly remains
@@ -1097,8 +1107,8 @@ verify the source-level routing and release gates; they do not exercise hosted
 GitHub execution.
 The AccuracyCoin build-input fingerprint treats only the three
 `NESTURBATOR_VERSION_*` numbers as release metadata; every other public-header
-byte and fingerprinted input stays exact. Nightly runs the Intel session
-counterpart once and excludes the label from its three-repeat suite-flake job.
+byte and fingerprinted input stays exact. Nightly excludes the label from its
+three-repeat suite-flake job.
 The test harness uses the driver's test-only
 `STATE_SESSION_TEST_QUIT_GRACE_MS` override; production deadlines are unchanged.
 Each build leg also checks its three archives and writes native-frame
@@ -1114,9 +1124,10 @@ cmake -DBUILD=build/ci -DOUT=hashes.txt \
 The `hygiene` job runs the `hygiene` lane, `asan` runs `asan` with Clang 18,
 and `nofp` runs `nofp` with GCC 14 on Linux x64 and arm64. A separate read-only
 `PR title` workflow requires a Conventional Commit title and runs on PR edits
-without restarting source builds. `hash-equality` requires
-the six `hashes.txt` files to be byte-identical, so a platform that computes
-a different frame, or a different state, fails the run. It also requires six nonempty artifacts with
+without restarting source builds. `hash-equality` requires the two Linux
+`hashes.txt` files to be byte-identical, and `hash-equality-hosts`, on an
+all-platform run, all six, so a platform that computes a different frame, or a
+different state, fails the run or the release. Each also requires nonempty artifacts with
 the exact 114-key inventory, state pins included, from `tests/cmake/hash_keys.cmake`, checking the key
 set of every artifact, and rejecting duplicates, missing keys, extra keys and
 malformed hashes. The normal release path requires both `CI required`, which
@@ -1146,7 +1157,7 @@ The no-skip policy likewise extracts each test object before checking its
 properties, retaining all skip/disabled rejection checks without repeatedly
 parsing the full inventory for each property.
 
-The hosted `retroarch-e2e` job configures and builds the tools and generated
+The hosted `retroarch-e2e` job (macOS, all-platform runs only) configures and builds the tools and generated
 cartridge fixtures, then runs its real-host checks without repeating the local
 suite already required by the build lanes. Job limits retain their existing
 measured envelopes until isolated hosted durations are available. The title
@@ -1176,6 +1187,10 @@ It is outside `CI required`, so a red nightly blocks no merge. Generated
 Release Please pull requests skip the non-required Nightly lanes because they
 already run required CI; pushes to `main` still run Nightly after merge. Other
 relevant pull requests, scheduled runs and manual runs keep the existing lanes.
+Scheduled and manual runs also call `ci.yml` with macOS and Windows (the
+`platforms` job). A scheduled run skips it only when `main` is the commit of
+the last successful scheduled run; if that cannot be read, it runs. Only a
+passing scheduled run closes the `nightly` issue.
 Before the full run, it saves the CTest JSON inventory and checks all 258
 full-tier tests,
 including their labels, fixtures and no-skip properties. The workflow then
@@ -2307,7 +2322,8 @@ the test card:
 ```
 
 RetroArch's picture is checked by the hosted `retroarch-e2e` CI job, not by a
-local test. It installs the pinned RetroArch 1.22.2 on a macOS runner, runs the
+local test. That job is macOS only, so it runs before a release and nightly,
+not on pull requests. It installs the pinned RetroArch 1.22.2 on a macOS runner, runs the
 core on the manifest-listed Nesteroids image, and compares RetroArch's
 screenshot with the runner's frame; this is where RetroArch is checked. A
 second step runs two RetroArch sessions of the Holy Mapperel SXROM ROM: the
@@ -2342,7 +2358,7 @@ The official RetroArch v1.22.2 macOS release is
 [`RetroArch_Metal.dmg`](https://buildbot.libretro.com/stable/1.22.2/apple/osx/universal/RetroArch_Metal.dmg),
 universal for arm64 and x86_64, with measured SHA-256
 `81b79121ba26d539064ae13b4d0419a120c3d165afbe656cf5f5412b15fdb434`. The
-required `retroarch-e2e` job downloads this asset on `macos-15`, verifies its
+`retroarch-e2e` job downloads this asset on `macos-15`, verifies its
 checksum and exact version, loads Nesteroids, and compares the nonempty frame-60
 screenshot pixel for pixel with the runner's output. It isolates RetroArch's
 first-run home under the build tree and retains the asset evidence, screenshot,
