@@ -48,7 +48,7 @@ static int loads_as_ntsc(const uint8_t *data, size_t size)
     if (copy != NULL && nesturbator_create(&config, &probe) == NESTURBATOR_OK) {
         memcpy(copy, data, size);
         if ((copy[7] & 0x0cu) == 0x08u && (copy[12] & 3u) == 1u)
-            copy[12] &= (uint8_t)~3u;
+            copy[12] = (uint8_t)(copy[12] & 0xfcu);
         loads =
             nesturbator_load_cartridge_board(probe, copy, size, NESTURBATOR_BOARD_DEFAULT,
                                              NESTURBATOR_REGION_PREFERENCE_NTSC) == NESTURBATOR_OK;
