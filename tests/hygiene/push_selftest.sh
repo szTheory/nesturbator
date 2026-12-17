@@ -197,4 +197,11 @@ c=$(git rev-parse HEAD)
 scan_lines "refs/heads/main $c refs/heads/main $zero"
 refused 'missing blob' "cannot scan: commit $c"
 
+# bash 3.2 as /bin/sh exits 0 after a set -u abort when an EXIT trap is set.
+awk '/^mode=/ { print ": \"$unbound_probe\"" } { print }' scripts/hygiene.sh >probe.sh
+status=0
+/bin/sh probe.sh --tree >/dev/null 2>&1 || status=$?
+[ "$status" != 0 ] || fail 'unbound variable: scan passed'
+echo "ok: unbound variable"
+
 echo "PASS"

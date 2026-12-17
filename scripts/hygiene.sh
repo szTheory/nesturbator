@@ -118,7 +118,10 @@ check_stop_policy() {
 
 # Scratch space for the commit scan.
 scratch=
-trap 'rm -rf "$scratch"' EXIT
+# bash 3.2 as /bin/sh exits 0 when set -u aborts and an EXIT trap is set, so
+# fail unless the script reached one of its own exits.
+done_ok=0
+trap 'rm -rf "$scratch"; [ "$done_ok" = 1 ] || exit 2' EXIT
 
 check_identity() { # $1 is an email; $2 says where it came from
   case $1 in
@@ -316,8 +319,10 @@ case $mode in
     ;;
   *)
     printf 'usage: %s --staged | --tree | --history [rev-list args] | --push\n' "$0" >&2
+    done_ok=1
     exit 2
     ;;
 esac
 
+done_ok=1
 exit "$fail"
