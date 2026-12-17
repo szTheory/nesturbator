@@ -33,6 +33,7 @@ struct nesturbator__sio {
     size_t n;         /* SIZE: bytes counted so far */
     int bad;          /* VALIDATE: a range or cross-field rule failed */
     uint64_t ticks;   /* VALIDATE: the header's ticks, for the cross-field rule on ppu_ticks */
+    uint8_t irq;      /* VALIDATE: the saved mapper IRQ byte, for a board's cross-field rule */
     struct nesturbator__state_bound *rec; /* RECORD: output, or NULL to only count */
     size_t rec_cap;                       /* RECORD: capacity of rec */
     size_t rec_n;                         /* RECORD: records seen, which may exceed rec_cap */

@@ -224,6 +224,9 @@ static void fc_gmk_state(struct nesturbator__mapper *mapper, struct nesturbator_
     const uint8_t control = nesturbator__sio_u8(io, &mapper->reg.fc_gmk.irq_control,
                                                 FC_GMK_IRQ_OUTPUT | FC_GMK_IRQ_CLOCK);
     nesturbator__sio_check(io, (control & 0x7eu) == 0u);
+    /* The board raises its IRQ only with both the counter-enable and output bits set, and any
+       command D write acknowledges it (NESdev wiki, Sunsoft FME-7, IRQ). */
+    nesturbator__sio_check(io, io->irq == 0u || control == (FC_GMK_IRQ_OUTPUT | FC_GMK_IRQ_CLOCK));
     nesturbator__sio_u8(io, &psg->select, UINT8_MAX);
     for (unsigned i = 0u; i < sizeof psg_masks; ++i)
         nesturbator__sio_u8(io, &psg->regs[i], psg_masks[i]);

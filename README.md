@@ -618,7 +618,7 @@ Tests never skip: a test that cannot run somewhere is not registered there, and
 `policy.no-skip` fails when any registered test could report itself skipped or
 is disabled.
 
-The pre-push history scan checks each historical ROM name and binary against
+The pre-push commit scan checks each historical ROM name and binary against
 the manifest in that same commit. Retiring or relocating a listed fixture does
 not invalidate the commit that recorded it.
 
@@ -626,13 +626,16 @@ not invalidate the commit that recorded it.
 cartridge load/unload lifecycle on every CI platform. The Linux nightly builds
 that same entry point with Clang libFuzzer and ASan/UBSan, then runs it for a
 bounded minute. The corpus is manifest-listed and local; CI does not download
-ROMs or fuzz seeds.
+ROMs or fuzz seeds. An input that begins `GMK` is a descriptor for explicit
+FC-GMK selection: the harness builds the board's test fixture, patches its
+header and length, and calls `nesturbator_load_cartridge_board`.
 
 `fuzz.state.regress` does the same for the save-state loader: it replays the
 committed seeds in `tests/fuzz/corpus_state` through `nesturbator_load_state` on
 every CI platform. Each seed is a few bytes, not a state. The harness picks one
-of twelve synthetic carts (six boards, each with its smallest and largest PRG and
-CHR) built from an integer generator, so the corpus holds no ROM bytes, saves a
+of thirteen synthetic carts (six boards, each with its smallest and largest PRG and
+CHR, built from an integer generator, and the FC-GMK test fixture, loaded by
+explicit board selection), so the corpus holds no ROM bytes, saves a
 state, patches it, repairs the fields a load checks first and its checksum, and
 loads the result. A refused load must leave the instance unchanged; an accepted
 one must run, save and reload, give the same frames and audio in two instances,
@@ -642,30 +645,40 @@ and save back to the loaded bytes with the library's behaviour revision.
 lines) and every `valid-*` seed to load. The same source builds as the libFuzzer
 target `fuzz.state.libfuzzer` when `NESTURBATOR_LIBFUZZER` is on.
 
-`fuzz.execution.regress` replays eight versioned 16-byte recipes in
-`tests/fuzz/corpus_execution`: NROM, MMC1, UxROM, CNROM, MMC3, AxROM, an
-ordinary loop and JAM. Recipes are descriptors, not ROMs. The test target
-builds each accepted image in memory, runs a non-JAM guest program for the six
+`fuzz.execution.regress` replays nine versioned 16-byte recipes in
+`tests/fuzz/corpus_execution`: NROM, MMC1, UxROM, CNROM, MMC3, AxROM, FC-GMK,
+an ordinary loop and JAM. Recipes are descriptors, not ROMs. The test target
+builds each accepted image in memory, runs a non-JAM guest program for the seven
 mapper families and loop, observes mapper-specific PRG, CHR or nametable
 effects, then saves and restores a continuation into a fresh instance. A
 different mapper runs between the source and restored frame calls to check
 deterministic instance isolation. The JAM recipe separately checks its stop
-result without reading partial frame output. The separately replayable recipe
+result without reading partial frame output. The FC-GMK recipe is loaded by
+explicit board selection and runs its own program, which drives the board's banks,
+cycle IRQ and Sunsoft 5B channels. Its IRQ handler counts interrupts, and the
+count must rise both before the save point and after it. A twin that writes the
+three 5B volumes as zero, with otherwise identical code and timing, must produce
+a different audio hash in both phases. The separately replayable recipe
 format also accepts arbitrary trailing bytes as raw PRG/CHR variation, bounded
 by the selected profile's image capacity and the caps in
-`tests/fuzz/execution-budgets.txt` (128 KiB PRG, 32 KiB CHR and their generated
-image); all eight checked-in descriptors remain exact and compact.
+`tests/fuzz/execution-budgets.txt` (256 KiB PRG, 128 KiB CHR and generated
+images of at most 393,232 bytes); all nine checked-in descriptors remain exact
+and compact.
 
 The bounded harness allows a 256 KiB serialized state, at most two frames on
 each continuation side, six total frame calls including one different-board
 interleave, 128 public-API operations, and 2 MiB of combined harness/library
-allocations per input. The selected representative images are at most 98,320
-bytes. These per-input caps are enforced independently of libFuzzer's finite
+allocations per input. The FC-GMK audibility twin is one exception: on an exact
+16-byte FC-GMK recipe it adds an instance that runs that recipe's frames again
+(up to four more frame calls). Its frame calls and API operations are not
+counted in the per-input caps or in the reported metrics; its allocations are.
+The largest representative image is FC-GMK's 393,232
+bytes; the others are at most 98,320 bytes. These per-input caps are enforced independently of libFuzzer's finite
 campaign limits; neither is a hardware accuracy claim. Successful frames compare
 canonical state, defined frame metadata, all native pixels and only written
 audio samples. JAM compares stop status and canonical state without reading
-partial frame output. `fuzz.execution.seeds` checks all eight exact seed
-identities, the six mapper families' useful bank effects, and loop/JAM outcomes.
+partial frame output. `fuzz.execution.seeds` checks all nine exact seed
+identities, the seven mapper families' useful bank effects, and loop/JAM outcomes.
 `fuzz.execution.controls` sends valid and broken
 continuations through the same verdict, including suppressed execution, skipped
 restore, wrong saved origin and shared-instance interference. It also checks
@@ -690,7 +703,9 @@ the same oracle must reject the different canonical states.
 `NESTURBATOR_LIBFUZZER` is enabled. The Linux nightly campaign runs the ROM,
 state and execution targets with independently measured bounds. Dispatch mode
 `pilot` repeats the bounded measurement; `campaign` is the default and uses the
-selected limits. Exact run commands, work completed, sampled resources, source
+selected limits. The execution target runs with ASan's
+`quarantine_size_mb=32`, in the campaign and when a finding is minimized or
+replayed, so freed FC-GMK images do not count against its RSS limit for long. Exact run commands, work completed, sampled resources, source
 and corpus hashes, artifacts, findings and limitations are recorded in
 [`tests/fuzz/execution-measurements.md`](tests/fuzz/execution-measurements.md).
 
@@ -709,16 +724,24 @@ and save files, and any file git treats as binary unless
 `tests/roms/manifest.txt` lists it. It reads file names unquoted, so a name
 with non-ASCII bytes is scanned, and it reports a file it cannot read rather
 than passing it. It runs in the C locale, so text that is not UTF-8 is still
-scanned. The pre-push hook runs `scripts/hygiene.sh --history`, which also
-scans each commit's message; there the noreply address of the AI co-author
-trailer is allowed as well. `hygiene.scan_selftest` builds a scratch
+scanned. The pre-push hook runs `scripts/hygiene.sh --push`, which scans the
+commits of the pushed refs that are not already on origin, including each
+commit's message and the binary files a merge adds, and the message and tagger of each annotated tag being
+pushed (through tags of tags, and even when the tagged commit is already on
+origin). In messages the noreply address of the AI co-author trailer is
+allowed as well. The hook fails when it cannot scan, for example on an unknown
+or unreadable object, and on a commit holding a file name git prints quoted (a
+quote, backslash or control character). `scripts/hygiene.sh --history` runs the same commit scan
+over any revisions, all of them by default. `hygiene.push_scan.selftest` makes
+real pushes to a scratch repository and requires planted paths, addresses and
+identities to be rejected. `hygiene.scan_selftest` builds a scratch
 repository and, under a UTF-8 locale, requires the scan to find a home path
 and an address in a file with a non-ASCII name and in a Latin-1 file, and to
 report a file whose name holds a newline as unreadable. It then requires
 `--history` to find a home path and an address in a commit message and to
 pass a clean message that carries the trailer.
-The hook then checks outgoing committed C/C++ blobs with clang-format 18,
-including intermediate local commits. A corrected working tree cannot hide an
+The hook then checks the C/C++ blobs of the same outgoing commits with
+clang-format 18, including intermediate local commits. A corrected working tree cannot hide an
 unformatted commit. It excludes only the vendored `libretro/libretro.h`, checks
 paths with spaces or newlines, and rejects source symlinks. Set `CLANG_FORMAT`
 to the version-18 executable, or put `clang-format-18` on PATH; the helper also
@@ -1508,7 +1531,9 @@ other than 64, a reserved byte other than zero and any field out of range are
 content checks and report `NESTURBATOR_ERR_STATE_INVALID`. So does a PPU
 position ahead of the header's tick count or one whole frame or more behind it,
 and so does a tick count above 2^62 (counters near 2^64 would wrap and never finish),
-which keeps the first frame after a load to about one frame of work.
+which keeps the first frame after a load to about one frame of work. An FC-GMK
+state with its IRQ pending and IRQ control other than `0x81` (counter enable and
+output) is refused the same way, because the board cannot raise that IRQ.
 
 The header is 64 bytes, every multi-byte field little-endian:
 
