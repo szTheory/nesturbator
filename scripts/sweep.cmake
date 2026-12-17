@@ -5,7 +5,8 @@
 #         [-DWINDOW=<first:last>] [-DTIMEOUT=<seconds>] -P scripts/sweep.cmake
 #
 # The library is only read. The script writes OUT/report.txt, OUT/titles.tsv and the folder
-# OUT/sweep-work, which it makes itself and removes; it deletes nothing else. Titles appear only
+# OUT/sweep-work, which it makes itself and removes; it deletes nothing else but an earlier run's
+# two result files. Titles appear only
 # in titles.tsv, never on the console.
 
 cmake_minimum_required(VERSION 3.25)
@@ -151,7 +152,10 @@ list(LENGTH titles title_count)
 
 # Both results are emptied now, so that an interrupted run leaves no earlier report beside its
 # own list.
+# They are removed first because writing through a hard link would change the other file, which
+# may be a title.
 file(MAKE_DIRECTORY "${out_dir}")
+file(REMOVE "${out_dir}/report.txt" "${out_dir}/titles.tsv")
 file(WRITE "${out_dir}/titles.tsv" "")
 file(WRITE "${out_dir}/report.txt" "")
 file(MAKE_DIRECTORY "${work}")

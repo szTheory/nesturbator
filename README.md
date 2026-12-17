@@ -2194,8 +2194,9 @@ appear only in the output folder, never on the console, so keep that folder priv
 of games is. An interrupted run leaves `report.txt` empty and `titles.tsv` partial, and it
 leaves `OUT/sweep-work` behind: remove that folder by hand before the next run.
 
-The library is only read. Battery saves go to a temporary folder under `OUT/sweep-work`, and
-the script refuses an `OUT` that is `LIBRARY` or inside it. An empty result, with no `.nes` file
+The library is only read. An `OUT/report.txt` or `OUT/titles.tsv` already there is removed and
+made again, so a link to a title is not written through. Battery saves go to a temporary folder
+under `OUT/sweep-work`, and the script refuses an `OUT` that is `LIBRARY` or inside it. An empty result, with no `.nes` file
 found, is an error.
 
 Limits:

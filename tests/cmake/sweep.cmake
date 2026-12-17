@@ -294,6 +294,16 @@ if(NOT CMAKE_HOST_WIN32)
   endforeach()
 endif()
 
+# Result files that are hard links to a title are replaced, not written through.
+set(out "${WORK}/out-hard-linked")
+file(MAKE_DIRECTORY "${out}")
+file(CREATE_LINK "${one}/one.nes" "${out}/report.txt")
+file(CREATE_LINK "${one}/one.nes" "${out}/titles.tsv")
+run_sweep("${RUNNER}" "${one}" "${out}" -DFRAMES=60)
+expect_success(hard-linked)
+expect_report(hard-linked "${out}" 1 60 1:60 60 0 1 0 0 0 0 0 "")
+expect_library_unchanged(hard-linked)
+
 # A second run into the same OUT, with relative paths, describes only itself.
 set(out "${WORK}/out-mixed")
 run_sweep("${RUNNER}" lib-one out-mixed -DFRAMES=600)
