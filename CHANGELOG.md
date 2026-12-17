@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.36](https://github.com/szTheory/nesturbator/compare/v0.1.35...v0.1.36) (2026-12-17)
+
+
+### Features
+
+* show refusal reasons, picture shape and button names, and sweep a game library ([#148](https://github.com/szTheory/nesturbator/issues/148)) ([46d231f](https://github.com/szTheory/nesturbator/commit/46d231f02854ef75023c1b6454717a6e9d22c73f))
+
 ## [0.1.35](https://github.com/szTheory/nesturbator/compare/v0.1.34...v0.1.35) (2026-12-17)
 
 
