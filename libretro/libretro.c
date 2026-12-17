@@ -641,7 +641,11 @@ static void log_board_refusal(const struct retro_game_info *game, enum nesturbat
 {
     if (log_cb == NULL)
         return;
-    if (board == NESTURBATOR_BOARD_FC_GMK)
+    if (board == NESTURBATOR_BOARD_FC_GMK && is_mapper_69((const uint8_t *)game->data, game->size))
+        log_cb(RETRO_LOG_WARN, "nesturbator: cartridge refused: this mapper 69 load does not fit "
+                               "the FC-GMK profile (256 KiB PRG ROM, 128 KiB CHR ROM, no RAM, "
+                               "NTSC); check the cartridge and the Region preference\n");
+    else if (board == NESTURBATOR_BOARD_FC_GMK)
         log_cb(RETRO_LOG_WARN,
                "nesturbator: cartridge refused: the Cartridge board option FC-GMK "
                "accepts only the NTSC FC-GMK profile (mapper 69); set it to Default "

@@ -2095,8 +2095,9 @@ load preserves the current cartridge.
 The **Cartridge board** option applies to every game loaded while it is set,
 and frontends often remember it per core. Set it back to **Default** before
 loading other games: with **FC-GMK** selected, any other cartridge is refused.
-When the core refuses a cartridge and the option is why, it logs one warning to
-the frontend log: with **FC-GMK** selected, for any refused cartridge, and with
+When a refusal involves this option, the core logs one warning to the frontend
+log: with **FC-GMK** selected, for any refused cartridge (a refused mapper 69
+load also names the profile limits and the Region preference), and with
 **Default**, only for a mapper 69 header. A successful load logs nothing.
 
 FC-GMK has three switchable 8 KiB PRG windows and a fixed final bank at
@@ -2108,7 +2109,7 @@ and preserve mapper and PSG continuation.
 The FC-GMK IRQ counter counts completed CPU clocks, including DMA, JAM and
 reset. A JAM opcode is counted for its own cycles only: `nesturbator_run_frame`
 then returns `NESTURBATOR_STOP_JAM` without further clocks, so the IRQ counter
-and the 5B sound generator stay still until reset. Writing command `$0D`
+and the 5B sound generator stay still until reset or until a state saved before the JAM is loaded. Writing command `$0D`
 acknowledges the mapper IRQ without clearing an APU IRQ. The counter advances
 before the write at a shared close edge, so a coincident acknowledge clears the wrap assertion before CPU sampling. Ordinary
 acknowledgement is based on [FME-7 cartridge measurements](https://sourceforge.net/p/fceultra/bugs/690/).

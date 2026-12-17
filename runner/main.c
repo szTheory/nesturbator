@@ -2,7 +2,8 @@
  *
  *   nesturbator-run --frames N [--rom FILE] [--board fc-gmk] [--hash-frame N]... [--hash-audio]
  *                   [--dump-frame N:FILE]...
- *   nesturbator-run --movie FILE [--rom FILE] [--hash-audio] [--dump-frame N:FILE]...
+ *   nesturbator-run --movie FILE [--rom FILE] [--board fc-gmk] [--hash-audio]
+ *                   [--dump-frame N:FILE]...
  *   nesturbator-run --accuracycoin-page N --rom FILE --scoreboard FILE
  *   nesturbator-run --accuracycoin-inventory --rom FILE
  *   nesturbator-run --accuracycoin-observe PAGE --rom FILE --frames N --accuracycoin-output DIR

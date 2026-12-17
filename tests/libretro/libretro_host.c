@@ -4836,13 +4836,16 @@ static void fc_gmk_option_cycle(const char *module_path, unsigned options_versio
     /* A refused region and header replacement keep both the active machine and its bytes. */
     CHECK(p_serialize(module_state, state_size));
     host_region = "PAL";
-    check_board_warning(&game, "FC-GMK", "mapper 69", "Default");
+    check_board_warning(&game, "FC-GMK", "mapper 69", "Region");
     host_region = NULL;
     CHECK(p_serialize(after_state, state_size));
     CHECK(memcmp(module_state, after_state, state_size) == 0);
     invalid_game.data = invalid_image;
     invalid_game.size = sizeof invalid_image;
-    check_board_warning(&invalid_game, "FC-GMK", "mapper 69", "Default");
+    check_board_warning(&invalid_game, "FC-GMK", "mapper 69", "Region");
+    invalid_image[6] &= 0x0fu; /* Now mapper 0 with the option still set. */
+    invalid_image[7] &= 0x0fu;
+    check_board_warning(&invalid_game, "Cartridge board", "FC-GMK", "Default");
     CHECK(p_serialize(after_state, state_size));
     CHECK(memcmp(module_state, after_state, state_size) == 0);
 
