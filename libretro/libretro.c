@@ -19,6 +19,7 @@
 #include "convert.h"
 #include "libretro.h"
 #include "nesturbator.h"
+#include "reject.h"
 
 #define NT_WIDTH 256u
 #define NT_HEIGHT 240u
@@ -622,37 +623,35 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code)
     cheat_rebuild();
 }
 
-/* The mapper number of an iNES or NES 2.0 header is 69 (Sunsoft FME-7/5B), read with the loader's
-   NES 2.0 rule. Source: https://www.nesdev.org/wiki/NES_2.0 and https://www.nesdev.org/wiki/INES */
-static bool is_mapper_69(const uint8_t *b, size_t len)
+/* Tells the player why a load failed, in two independent ways: one WARN line in the frontend's
+   log and one on-screen message (libretro.h: GET_MESSAGE_INTERFACE_VERSION, SET_MESSAGE_EXT,
+   SET_MESSAGE for older frontends). A frontend with neither still just sees the load fail. */
+static void report_refusal(const char *prefix, const char *sentence)
 {
-    uint32_t mapper;
+    /* Static: a frontend should copy the string, but it costs nothing to keep it alive. */
+    static char text[256];
+    unsigned version = 0u;
+    struct retro_message_ext extended;
+    struct retro_message legacy;
 
-    if (len < 16u || b[0] != 'N' || b[1] != 'E' || b[2] != 'S' || b[3] != 0x1au)
-        return false;
-    mapper = (uint32_t)(b[6] >> 4) | (uint32_t)(b[7] & 0xf0u);
-    if ((b[7] & 0x0cu) == 0x08u)
-        mapper |= (uint32_t)(b[8] & 0x0fu) << 8;
-    return mapper == 69u;
-}
+    (void)snprintf(text, sizeof text, "%s%s", prefix, sentence);
+    if (log_cb != NULL)
+        log_cb(RETRO_LOG_WARN, "%s\n", text);
 
-/* Names the Cartridge board option when a refused cartridge depends on it. */
-static void log_board_refusal(const struct retro_game_info *game, enum nesturbator_board board)
-{
-    if (log_cb == NULL)
+    memset(&extended, 0, sizeof extended);
+    extended.msg = text;
+    extended.duration = 5000u;
+    extended.priority = 3u;
+    extended.level = RETRO_LOG_ERROR;
+    extended.target = RETRO_MESSAGE_TARGET_OSD;
+    extended.type = RETRO_MESSAGE_TYPE_NOTIFICATION;
+    extended.progress = -1;
+    if (env_cb(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION, &version) && version >= 1u &&
+        env_cb(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &extended))
         return;
-    if (board == NESTURBATOR_BOARD_FC_GMK && is_mapper_69((const uint8_t *)game->data, game->size))
-        log_cb(RETRO_LOG_WARN, "nesturbator: cartridge refused: this mapper 69 load does not fit "
-                               "the FC-GMK profile (256 KiB PRG ROM, 128 KiB CHR ROM, no RAM, "
-                               "NTSC); check the cartridge and the Region preference\n");
-    else if (board == NESTURBATOR_BOARD_FC_GMK)
-        log_cb(RETRO_LOG_WARN,
-               "nesturbator: cartridge refused: the Cartridge board option FC-GMK "
-               "accepts only the NTSC FC-GMK profile (mapper 69); set it to Default "
-               "for other games\n");
-    else if (is_mapper_69((const uint8_t *)game->data, game->size))
-        log_cb(RETRO_LOG_WARN, "nesturbator: cartridge refused: this is mapper 69; set the core "
-                               "option Cartridge board to FC-GMK and reload\n");
+    legacy.msg = text;
+    legacy.frames = 300u;
+    (void)env_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &legacy);
 }
 
 /* L7761. Stage a replacement machine and its presentation buffer before
@@ -680,8 +679,12 @@ bool retro_load_game(const struct retro_game_info *game)
         board = load_board_preference();
         nesturbator_status status =
             nesturbator_load_cartridge_board(replacement, game->data, game->size, board, region);
-        if (status == NESTURBATOR_ERR_CARTRIDGE)
-            log_board_refusal(game, board);
+        if (status == NESTURBATOR_ERR_CARTRIDGE) {
+            char reason[256];
+            nesturbator_host_reject_reason((const uint8_t *)game->data, game->size, board, region,
+                                           NESTURBATOR_HOST_LIBRETRO, reason, sizeof reason);
+            report_refusal("nesturbator: cartridge refused: ", reason);
+        }
         if (status != NESTURBATOR_OK)
             goto refuse;
     }

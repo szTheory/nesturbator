@@ -140,12 +140,13 @@ install(FILES tests/roms/licenses/DABG-ZLIB-LICENSE.txt
 
 enable_language(CXX)
 
-# D-15: the native-to-XRGB8888 conversion the runner and the libretro adapter
-# share. Not part of the core and not installed. Hidden visibility keeps its
-# symbol out of the libretro module's exports; PIC lets it link into that
-# module.
-add_library(nesturbator_host STATIC host/convert.c)
+# D-15: the code the runner and the libretro adapter share: the
+# native-to-XRGB8888 conversion and the reason a cartridge was refused. Not part
+# of the core and not installed. Hidden visibility keeps its symbols out of the
+# libretro module's exports; PIC lets it link into that module.
+add_library(nesturbator_host STATIC host/convert.c host/reject.c)
 target_include_directories(nesturbator_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/host)
+target_link_libraries(nesturbator_host PUBLIC nesturbator::nesturbator)
 set_target_properties(nesturbator_host PROPERTIES
   C_VISIBILITY_PRESET hidden
   POSITION_INDEPENDENT_CODE ON)

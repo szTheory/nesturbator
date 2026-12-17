@@ -201,6 +201,14 @@ static unsigned region_options_v2_calls, region_variables_calls, region_queries;
 static unsigned board_queries;
 static bool refuse_pixel_format;
 
+/* The frontend's message calls: what it offers and what the core sent. */
+static unsigned host_message_version; /* 0: the version query is unsupported */
+static bool refuse_messages;
+static bool refuse_log_interface;
+static unsigned message_ext_calls, message_calls, message_frames;
+static struct retro_message_ext message_ext;
+static char message_text[256];
+
 static bool RETRO_CALLCONV env(unsigned cmd, void *data)
 {
     env_calls++;
@@ -245,7 +253,28 @@ static bool RETRO_CALLCONV env(unsigned cmd, void *data)
         }
         return false;
     }
+    if (cmd == RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION) {
+        if (refuse_messages || host_message_version == 0u)
+            return false;
+        *(unsigned *)data = host_message_version;
+        return true;
+    }
+    if (cmd == RETRO_ENVIRONMENT_SET_MESSAGE_EXT) {
+        message_ext_calls++;
+        message_ext = *(const struct retro_message_ext *)data;
+        (void)snprintf(message_text, sizeof message_text, "%s", message_ext.msg);
+        return !refuse_messages;
+    }
+    if (cmd == RETRO_ENVIRONMENT_SET_MESSAGE) {
+        const struct retro_message *message = data;
+        message_calls++;
+        message_frames = message->frames;
+        (void)snprintf(message_text, sizeof message_text, "%s", message->msg);
+        return !refuse_messages;
+    }
     if (cmd == RETRO_ENVIRONMENT_GET_LOG_INTERFACE) {
+        if (refuse_log_interface)
+            return false;
         if (data != NULL) {
             ((struct retro_log_callback *)data)->log = log_printf;
         }
@@ -4736,6 +4765,78 @@ static void check_board_warning(const struct retro_game_info *game, const char *
     CHECK(strstr(log_message, third) != NULL);
 }
 
+/* One refused load: one WARN line and one message call, both carrying the reason. version 1
+   offers SET_MESSAGE_EXT; version 0 leaves only the older SET_MESSAGE. */
+static void check_refusal(const struct retro_game_info *game, unsigned version, const char *reason)
+{
+    int logs = log_calls;
+    unsigned extended = message_ext_calls;
+    unsigned legacy = message_calls;
+
+    host_message_version = version;
+    log_message[0] = '\0';
+    message_text[0] = '\0';
+    CHECK(!p_load_game(game));
+    CHECK_EQ_U64((uint64_t)(log_calls - logs), 1u);
+    CHECK_EQ_U64((uint64_t)log_level, (uint64_t)RETRO_LOG_WARN);
+    CHECK(strstr(log_message, reason) != NULL);
+    CHECK_EQ_U64(message_ext_calls - extended, version >= 1u ? 1u : 0u);
+    CHECK_EQ_U64(message_calls - legacy, version >= 1u ? 0u : 1u);
+    CHECK(strstr(message_text, reason) != NULL);
+    CHECK(strncmp(log_message, message_text, strlen(message_text)) == 0);
+    if (version >= 1u) {
+        CHECK_EQ_U64(message_ext.target, RETRO_MESSAGE_TARGET_OSD);
+        CHECK_EQ_U64(message_ext.type, RETRO_MESSAGE_TYPE_NOTIFICATION);
+        CHECK_EQ_U64(message_ext.level, RETRO_LOG_ERROR);
+        CHECK_EQ_U64(message_ext.duration, 5000u);
+        CHECK_EQ_U64(message_ext.priority, 3u);
+        CHECK(message_ext.progress == -1);
+    } else {
+        CHECK_EQ_U64(message_frames, 300u);
+    }
+}
+
+static int refusal_mode(const char *module_path)
+{
+    static uint8_t image[16u + INES_PRG_BANK + INES_CHR_BANK];
+    struct retro_game_info game = {0};
+    struct ines_spec spec = {0};
+
+    CHECK(module_open(module_path));
+    if (module == NULL)
+        CHECK_DONE();
+    resolve_all();
+    CHECK_EQ_U64(missing, 0u);
+    if (missing != 0u) {
+        module_close();
+        CHECK_DONE();
+    }
+    p_set_environment(env);
+    p_init();
+
+    spec.prg_16k = 1u;
+    spec.chr_8k = 1u;
+    game.data = image;
+    game.size = ines_build(image, sizeof image, &spec);
+    CHECK_EQ_U64(game.size, sizeof image);
+    image[6] |= 0x08u; /* four-screen */
+    check_refusal(&game, 1u, "four-screen");
+    check_refusal(&game, 0u, "four-screen");
+
+    /* Every message command refused: the load still just fails, and is still logged once. */
+    refuse_messages = true;
+    {
+        int logs = log_calls;
+        CHECK(!p_load_game(&game));
+        CHECK_EQ_U64((uint64_t)(log_calls - logs), 1u);
+    }
+    refuse_messages = false;
+
+    p_deinit();
+    module_close();
+    CHECK_DONE();
+}
+
 static void fc_gmk_option_cycle(const char *module_path, unsigned options_version)
 {
     static uint8_t image[FC_GMK_FIXTURE_IMAGE_SIZE];
@@ -4893,8 +4994,8 @@ static void fc_gmk_option_cycle(const char *module_path, unsigned options_versio
     p_run();
     CHECK(video_data_nonnull && video_width == W && video_height == H);
 
-    /* With the default board only a mapper 69 header is worth a warning. Mapper 5 is refused
-       quietly, as is NES 2.0 mapper 325, whose low byte alone reads as 69; NROM loads quietly. */
+    /* Every refusal names its reason: mapper 5 by number, and NES 2.0 mapper 325, whose low byte
+       alone reads as 69, with no Cartridge board hint. NROM loads quietly. */
     host_board = "default";
     {
         static uint8_t nrom[16u + 16384u + 8192u] = {'N', 'E', 'S', 0x1a, 1, 1};
@@ -4902,12 +5003,14 @@ static void fc_gmk_option_cycle(const char *module_path, unsigned options_versio
 
         other.data = nrom;
         other.size = sizeof nrom;
-        quiet = log_calls;
         nrom[6] = 0x50u;
-        CHECK(!p_load_game(&other));
+        check_board_warning(&other, "cartridge refused", "mapper 5 ", "not supported");
         nrom[7] = 0x48u;
         nrom[8] = 0x01u;
-        CHECK(!p_load_game(&other));
+        check_board_warning(&other, "cartridge refused", "mapper 325 ", "not supported");
+        CHECK(strstr(log_message, "Cartridge board") == NULL);
+        CHECK(strstr(log_message, "FC-GMK") == NULL);
+        quiet = log_calls;
         nrom[6] = 0u;
         nrom[7] = 0u;
         nrom[8] = 0u;
@@ -5249,6 +5352,9 @@ int main(int argc, char **argv)
     if (argc == 5 && strcmp(argv[1], "--mmc2-parity") == 0) {
         return mmc2_parity(argv[2], argv[3], argv[4]);
     }
+    if (argc == 3 && strcmp(argv[1], "--refusal") == 0) {
+        return refusal_mode(argv[2]);
+    }
     if (argc == 4 && strcmp(argv[1], "--cheats") == 0) {
         return cheats_mode(argv[2], argv[3]);
     }
@@ -5273,6 +5379,7 @@ int main(int argc, char **argv)
                         "       libretro.host --mmc2-parity <module> <runner> <workdir>\n"
                         "       libretro.host --fc-gmk <module>\n"
                         "       libretro.host --cheats <module> <workdir>\n"
+                        "       libretro.host --refusal <module>\n"
                         "       libretro.host --fixture-role-selftest\n"
                         "       libretro.host --serialize <module> <rom>...\n"
                         "       libretro.host --runahead <module> [--short] <rom>...\n"

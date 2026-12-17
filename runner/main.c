@@ -71,6 +71,7 @@
 #include "movie.h"
 #include "nesturbator.h"
 #include "ppm.h"
+#include "reject.h"
 #include "save.h"
 #include "sha256.h"
 #include "state_file.h"
@@ -708,57 +709,6 @@ static int listed(const uint32_t *list, uint32_t count, uint32_t f)
     return 0;
 }
 
-/* Prints why a cartridge was refused (D-15). Reads only the 16 header bytes the caller already
- * holds, with the loader's NES 2.0 bit rule ((b[7] & 0x0c) == 0x08) for mapper and submapper.
- * Source: https://www.nesdev.org/wiki/NES_2.0 and https://www.nesdev.org/wiki/INES */
-static void describe_rejection(const uint8_t *b, size_t len, int status)
-{
-    if (len >= 16u && b[0] == 'N' && b[1] == 'E' && b[2] == 'S' && b[3] == 0x1au) {
-        int nes2 = (b[7] & 0x0cu) == 0x08u;
-        uint32_t mapper = (uint32_t)(b[6] >> 4) | (uint32_t)(b[7] & 0xf0u);
-        uint32_t sub = 0u;
-        if (nes2) {
-            mapper |= (uint32_t)(b[8] & 0x0fu) << 8;
-            sub = (uint32_t)(b[8] >> 4);
-        }
-        if ((b[6] & 0x08u) != 0u) {
-            fprintf(stderr, "nesturbator-run: four-screen cartridges are not supported\n");
-            return;
-        }
-        if (mapper == 4u && sub == 1u) {
-            fprintf(stderr, "nesturbator-run: MMC6 (mapper 4, submapper 1) is not supported\n");
-            return;
-        }
-        if (mapper == 69u) {
-            fprintf(stderr, "nesturbator-run: mapper 69 is not supported by default; for the NTSC "
-                            "FC-GMK profile use --board fc-gmk\n");
-            return;
-        }
-        if (mapper != 0u && mapper != 1u && mapper != 2u && mapper != 3u && mapper != 4u &&
-            mapper != 7u && mapper != 9u) {
-            fprintf(stderr,
-                    "nesturbator-run: mapper %u is not supported; supported mappers are 0, 1, 2, "
-                    "3, 4, 7 and 9\n",
-                    (unsigned)mapper);
-            return;
-        }
-    }
-    fprintf(stderr,
-            "nesturbator-run: malformed or unsupported cartridge (status %d); supported "
-            "mappers are 0, 1, 2, 3, 4, 7 and 9\n",
-            status);
-}
-
-/* The explicit FC-GMK profile has a narrower admission contract than the regional loader. */
-static void describe_fc_gmk_rejection(int status)
-{
-    fprintf(stderr,
-            "nesturbator-run: FC-GMK profile refused (status %d); expected NTSC mapper "
-            "69/submapper 0, 256 KiB PRG, 128 KiB CHR, and no trainer, battery, four-screen or "
-            "cartridge RAM\n",
-            status);
-}
-
 /* The word for a rejected state (D-07), by nesturbator_status 8 to 12. */
 static const char *state_rejection_word(int st)
 {
@@ -1161,10 +1111,13 @@ int main(int argc, char **argv)
         if (st != NESTURBATOR_OK) {
             if (st != NESTURBATOR_ERR_CARTRIDGE)
                 fprintf(stderr, "nesturbator-run: cannot load cartridge (status %d)\n", (int)st);
-            else if (opt.board != NESTURBATOR_BOARD_DEFAULT)
-                describe_fc_gmk_rejection((int)st);
-            else
-                describe_rejection(bytes, size, (int)st);
+            else {
+                /* Why a cartridge was refused (D-15). */
+                char reason[256];
+                nesturbator_host_reject_reason(bytes, size, opt.board, opt.region_preference,
+                                               NESTURBATOR_HOST_RUNNER, reason, sizeof reason);
+                fprintf(stderr, "nesturbator-run: %s\n", reason);
+            }
             free(bytes);
             nesturbator_destroy(inst);
             nesturbator_movie_free(&movie);

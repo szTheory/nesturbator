@@ -1861,6 +1861,11 @@ add_test(NAME libretro.fc_gmk_fixture
   COMMAND libretro.host --fc-gmk $<TARGET_FILE:nesturbator_libretro>)
 set_tests_properties(libretro.fc_gmk_fixture PROPERTIES TIMEOUT 30)
 
+# HOST-02: a refused load sends its reason as a message call and a log line.
+add_test(NAME libretro.refusal
+  COMMAND libretro.host --refusal $<TARGET_FILE:nesturbator_libretro>)
+set_tests_properties(libretro.refusal PROPERTIES TIMEOUT 30)
+
 # Exercise the owned MMC2 fixture through the public library, runner and actual module.
 set(NESTURBATOR_MMC2_PARITY_DIR ${CMAKE_CURRENT_BINARY_DIR}/libretro-mmc2-parity)
 file(MAKE_DIRECTORY ${NESTURBATOR_MMC2_PARITY_DIR})
