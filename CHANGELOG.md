@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.31](https://github.com/szTheory/nesturbator/compare/v0.1.30...v0.1.31) (2026-12-17)
+
+
+### Features
+
+* support explicit NTSC Sunsoft 5B cartridges ([#132](https://github.com/szTheory/nesturbator/issues/132)) ([66b9be5](https://github.com/szTheory/nesturbator/commit/66b9be5400be75e103f79c8c2b3f17884e970e1d))
+
 ## [0.1.30](https://github.com/szTheory/nesturbator/compare/v0.1.29...v0.1.30) (2026-12-16)
 
 
