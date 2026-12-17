@@ -15,20 +15,31 @@ set(NESTURBATOR_CI_JOBS
   hygiene
   "${NESTURBATOR_CI_INVENTORY_JOB}"
   "session-controls (ubuntu-24.04)"
-  "session-controls (macos-15)"
+  "session-controls-hosts (macos-15)"
+  "session-controls-hosts (macos-15-intel)"
   "${NESTURBATOR_CI_LINUX_X64_JOB}"
   "build (ubuntu-24.04-arm, ci, ci-build, linux, arm64)"
-  "build (macos-15, ci, ci-build, macos, arm64)"
-  "build (macos-15-intel, ci, ci-hash, true, macos, x64)"
-  "build (windows-2025, ci-msvc, windows, x64)"
-  "build (windows-11-arm, ci-msvc, windows, arm64)"
+  "build-hosts (macos-15, ci, ci-build, macos, arm64)"
+  "build-hosts (macos-15-intel, ci, ci-build, macos, x64)"
+  "build-hosts (windows-2025, ci-msvc, windows, x64)"
+  "build-hosts (windows-11-arm, ci-msvc, windows, arm64)"
   asan
   "nofp (ubuntu-24.04)"
   "nofp (ubuntu-24.04-arm)"
   hash-equality
+  hash-equality-hosts
   retroarch-e2e
   "${NESTURBATOR_CI_PERF_JOB}"
   "${NESTURBATOR_CI_ROLLUP_JOB}")
+
+# The macOS and Windows jobs run only when ci.yml gets all_platforms. A pull
+# request or main push lists each as one skipped job under its job id, so those
+# runs neither need them nor count as proof for those platforms. A release run
+# needs every expanded name above.
+set(NESTURBATOR_CI_HOST_JOB_IDS
+  build-hosts session-controls-hosts hash-equality-hosts retroarch-e2e)
+set(NESTURBATOR_CI_HOST_JOBS ${NESTURBATOR_CI_JOBS})
+list(FILTER NESTURBATOR_CI_HOST_JOBS INCLUDE REGEX "-hosts|^retroarch-e2e$")
 
 # The display names of one parsed job, appended to the caller's `names`.
 function(nesturbator_ci_job_finish id name shape values)

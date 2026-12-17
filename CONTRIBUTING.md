@@ -46,7 +46,8 @@ cmake --workflow --preset nofp     # the core with no floating-point registers
 cmake --workflow --preset hygiene  # tree contents, action pins, formatting
 ```
 
-CI runs the same commands on Linux, macOS and Windows; see the README.
+CI runs the same commands. Pull requests run Linux only; macOS and Windows run
+before a release, nightly and on demand. See the README.
 
 Every behaviour change lands with a test that `cmake --workflow --preset ci`
 runs, and with the README and the comments in `include/nesturbator.h` updated

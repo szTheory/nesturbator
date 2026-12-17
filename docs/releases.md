@@ -314,7 +314,7 @@ exact-head runs.
 
 The separate `PR title` workflow validates the live title on every open,
 synchronize, reopen and edit event. Full CI remains tied to source events, so
-editing a title does not start or cancel the six-platform CI run. `main` still
+editing a title does not start or cancel the CI run. `main` still
 requires the title check.
 
 Before the candidate PR and Release Please PR merge, the source observer binds
@@ -333,7 +333,7 @@ The new normal published-package flow passes
 proofs in hosted release evidence and in the published receipt. It preserves
 the old receipt structure for historical evidence and legacy callers that do
 not opt in. The title proof does not change emulator behavior, compatibility
-metadata, archive contents or the six-platform source CI requirements.
+metadata, archive contents or the source CI requirements.
 
 ## Historical D-42 hosted release evidence
 
@@ -380,7 +380,10 @@ The normal publisher uses `MODE=release-asset` from a checkout of the exact
 Release Please tag. After the six-platform CI succeeds and the 18 package
 archives plus sums are attached to the draft, it identifies the merged PR that
 last changed the provider profile and reads that exact candidate run plus its
-resulting-main CI run. It requires their complete passing CI job sets and
+resulting-main CI run. Those two runs are Linux only, so it requires their
+complete passing Linux job sets, accepts the macOS and Windows jobs as skipped,
+and never treats them as proof for those platforms; every macOS and Windows job
+must have passed in the Release run itself. It
 records the observed candidate checkout from the CI job log. The publisher then
 reads the live Release run and release asset records, checks package bytes
 against the draft asset IDs and checksums, validates the profile, DABG fixture

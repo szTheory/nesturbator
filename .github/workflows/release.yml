@@ -62,6 +62,10 @@ jobs:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     uses: ./.github/workflows/ci.yml
+    # Every platform: publish depends on this job, and ci.yml's CI required
+    # fails if a macOS or Windows job is skipped or cancelled here.
+    with:
+      all_platforms: true
     permissions:
       contents: read
       pull-requests: read
