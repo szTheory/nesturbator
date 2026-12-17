@@ -152,7 +152,12 @@ if(NOT titles MATCHES "^${split_mark}")
 endif()
 string(SUBSTRING "${titles}" 1 -1 titles)
 string(REPLACE "${split_mark}" ";" titles "${titles}")
+# macOS keeps a file's metadata beside it as ._name on drives that cannot hold it; not a title.
+list(FILTER titles EXCLUDE REGEX "(^|/)[.]_[^/]*$")
 list(LENGTH titles title_count)
+if(title_count EQUAL 0)
+  message(FATAL_ERROR "sweep: no .nes files were found under ${library}")
+endif()
 
 # Both results are emptied now, so that an interrupted run leaves no earlier report beside its
 # own list.
@@ -221,7 +226,9 @@ foreach(title IN LISTS titles)
     set(outcome "crashed")
   endif()
   math(EXPR "count_${outcome}" "${count_${outcome}} + 1")
-  file(APPEND "${out_dir}/titles.tsv" "${outcome}\t${reason}\t${title}\n")
+  # A tab or a line break in a name would break the row.
+  string(REGEX REPLACE "[\t\r\n]" " " row_title "${title}")
+  file(APPEND "${out_dir}/titles.tsv" "${outcome}\t${reason}\t${row_title}\n")
 endforeach()
 file(REMOVE_RECURSE "${work}")
 

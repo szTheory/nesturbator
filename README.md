@@ -2173,7 +2173,7 @@ The `-D` variables come before `-P`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `RUNNER` | required | The `nesturbator-run` program. |
-| `LIBRARY` | required | The folder to search, with its subfolders, for files ending in `.nes` in any letter case. |
+| `LIBRARY` | required | The folder to search, with its subfolders, for files ending in `.nes` in any letter case. Names starting `._` (macOS metadata) are skipped. |
 | `OUT` | `.local/sweep` in the repository | Where the results go. |
 | `FRAMES` | 1800 | Frames to run for each title. |
 | `WINDOW` | `61:FRAMES`, or `1:FRAMES` when `FRAMES` is under 61 | The frames `FIRST:LAST` whose audio decides silent or not, as for `--audio-window`. |
@@ -2189,7 +2189,8 @@ Each title has one of seven outcomes:
 - `failed`: the runner could not read or run the title for a reason that is not a refusal.
 
 `OUT/report.txt` holds the settings and the counts. `OUT/titles.tsv` holds the outcome, the
-refusal reason and the path relative to `LIBRARY` of each title, separated by tabs. Titles
+refusal reason and the path relative to `LIBRARY` of each title, separated by tabs (a tab or line
+break inside a name is written as a space). Titles
 appear only in the output folder, never on the console, so keep that folder private if the list
 of games is. An interrupted run leaves `report.txt` empty and `titles.tsv` partial, and it
 leaves `OUT/sweep-work` behind: remove that folder by hand before the next run.
