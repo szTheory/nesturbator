@@ -618,7 +618,7 @@ Tests never skip: a test that cannot run somewhere is not registered there, and
 `policy.no-skip` fails when any registered test could report itself skipped or
 is disabled.
 
-The pre-push history scan checks each historical ROM name and binary against
+The pre-push commit scan checks each historical ROM name and binary against
 the manifest in that same commit. Retiring or relocating a listed fixture does
 not invalidate the commit that recorded it.
 
@@ -709,16 +709,23 @@ and save files, and any file git treats as binary unless
 `tests/roms/manifest.txt` lists it. It reads file names unquoted, so a name
 with non-ASCII bytes is scanned, and it reports a file it cannot read rather
 than passing it. It runs in the C locale, so text that is not UTF-8 is still
-scanned. The pre-push hook runs `scripts/hygiene.sh --history`, which also
-scans each commit's message; there the noreply address of the AI co-author
-trailer is allowed as well. `hygiene.scan_selftest` builds a scratch
+scanned. The pre-push hook runs `scripts/hygiene.sh --push`, which scans the
+commits of the pushed refs that are not already on origin, including each
+commit's message, and the message and tagger of each annotated tag being
+pushed (through tags of tags, and even when the tagged commit is already on
+origin). In messages the noreply address of the AI co-author trailer is
+allowed as well. The hook fails when it cannot scan, for example on an unknown
+or unreadable object. `scripts/hygiene.sh --history` runs the same commit scan
+over any revisions, all of them by default. `hygiene.push_scan.selftest` makes
+real pushes to a scratch repository and requires planted paths, addresses and
+identities to be rejected. `hygiene.scan_selftest` builds a scratch
 repository and, under a UTF-8 locale, requires the scan to find a home path
 and an address in a file with a non-ASCII name and in a Latin-1 file, and to
 report a file whose name holds a newline as unreadable. It then requires
 `--history` to find a home path and an address in a commit message and to
 pass a clean message that carries the trailer.
-The hook then checks outgoing committed C/C++ blobs with clang-format 18,
-including intermediate local commits. A corrected working tree cannot hide an
+The hook then checks the C/C++ blobs of the same outgoing commits with
+clang-format 18, including intermediate local commits. A corrected working tree cannot hide an
 unformatted commit. It excludes only the vendored `libretro/libretro.h`, checks
 paths with spaces or newlines, and rejects source symlinks. Set `CLANG_FORMAT`
 to the version-18 executable, or put `clang-format-18` on PATH; the helper also

@@ -11,6 +11,9 @@
 # --push reads git's pre-push lines on stdin ("local-ref local-sha remote-ref
 # remote-sha") and scans the commits of the local tips that are not on origin.
 #
+# --push also scans annotated tag objects. --history and --push fail when they
+# cannot read what they scan.
+#
 # Findings name the rule and the file, never the matched text, so the output is
 # safe to paste anywhere. Exit status is 1 if anything was found.
 set -eu
@@ -113,6 +116,10 @@ check_stop_policy() {
   fi
 }
 
+# Scratch space for the commit scan.
+scratch=
+trap 'rm -rf "$scratch"' EXIT
+
 check_identity() { # $1 is an email; $2 says where it came from
   case $1 in
     *@users.noreply.github.com | noreply@github.com) ;;
@@ -127,7 +134,10 @@ check_vector_json_budget() {
   budget_ref=${2:-}
   total=0
   if [ "$budget_mode" = commit ]; then
-    budget_files=$(git ls-tree -r --name-only "$budget_ref" -- tests/vectors)
+    if ! budget_files=$(git ls-tree -r --name-only "$budget_ref" -- tests/vectors); then
+      found 'cannot scan' "files of $budget_ref"
+      return 0
+    fi
   else
     budget_files=$(git ls-files --cached -- tests/vectors)
   fi
@@ -150,26 +160,47 @@ check_vector_json_budget() {
   [ "$total" -le 65536 ] || found 'tracked vector JSON exceeds 65536 bytes' "tests/vectors/*.json ($total bytes)"
 }
 
+# Scan commit $c's tree for lines matching $1 and not $2; $3 is the rule. git
+# grep exits 1 both for "no match" and for a blob it cannot read, so the scan
+# completed only if there is no error text and status 1 came with no output.
+grep_commit() {
+  status=0
+  git grep -I -h -E -e "$1" "$c" -- . ":!$SELF" >"$scratch/out" 2>"$scratch/err" || status=$?
+  case $status in
+    0) [ ! -s "$scratch/err" ] ;;
+    1) [ ! -s "$scratch/err" ] && [ ! -s "$scratch/out" ] ;;
+    *) false ;;
+  esac || found 'cannot scan' "commit $c"
+  if grep -v -E -e "$2" "$scratch/out" | grep -q .; then found "$3" "commit $c"; fi
+}
+
 # Scan one commit: its tree, its message and the binary files it changes.
 scan_commit() {
   c=$1
-  if git grep -I -h -E -e "$HOME_PATH" "$c" -- . ":!$SELF" 2>/dev/null | grep -v -E -e "$HOME_OK" | grep -q .; then
-    found 'home directory path' "commit $c"
-  fi
-  if git grep -I -h -E -e "$EMAIL" "$c" -- . ":!$SELF" 2>/dev/null | grep -v -E -e "$EMAIL_OK" | grep -q .; then
-    found 'email address' "commit $c"
-  fi
+  grep_commit "$HOME_PATH" "$HOME_OK" 'home directory path'
+  grep_commit "$EMAIL" "$EMAIL_OK" 'email address'
   # A squash merge copies the pull request's title and body into the
   # message, so messages are scanned as well.
-  if git log -1 --format=%B "$c" | leaks "$HOME_PATH" "$HOME_OK"; then
-    found 'home directory path' "message of $c"
-  fi
-  if git log -1 --format=%B "$c" | leaks "$EMAIL" "$MESSAGE_EMAIL_OK"; then
-    found 'email address' "message of $c"
+  if message=$(git log -1 --format=%B "$c"); then
+    if printf '%s\n' "$message" | leaks "$HOME_PATH" "$HOME_OK"; then
+      found 'home directory path' "message of $c"
+    fi
+    if printf '%s\n' "$message" | leaks "$EMAIL" "$MESSAGE_EMAIL_OK"; then
+      found 'email address' "message of $c"
+    fi
+  else
+    found 'cannot scan' "message of $c"
   fi
   # --numstat shows a binary file's line counts as "-".
-  for b in $(git diff-tree -r --root --no-commit-id --numstat "$c" |
-    awk -F '\t' '$1 == "-" && $2 == "-" { print $3 }'); do
+  numstat=$(git diff-tree -r --root --no-commit-id --numstat "$c") ||
+    found 'cannot scan' "changes of $c"
+  names=$(git ls-tree -r --name-only "$c") || found 'cannot scan' "files of $c"
+  # One name per line, so a name holding a space stays whole.
+  old_ifs=$IFS
+  IFS='
+'
+  set -f
+  for b in $(printf '%s\n' "$numstat" | awk -F '\t' '$1 == "-" && $2 == "-" { print $3 }'); do
     [ "$b" = "$SELF" ] && continue
     # A submodule entry is a commit, not a file; skip it.
     if [ "$(git cat-file -t "$c:$b" 2>/dev/null)" = commit ]; then continue; fi
@@ -177,18 +208,65 @@ scan_commit() {
       in_manifest_at "$c" "$b" || found 'binary file not in manifest' "$b (in history)"
     fi
   done
-  for n in $(git ls-tree -r --name-only "$c" | grep -i -E -e "$ROM_NAME" || true); do
+  for n in $(printf '%s\n' "$names" | grep -i -E -e "$ROM_NAME" || true); do
     in_manifest_at "$c" "$n" || found 'game image by name' "$n (in history)"
   done
+  set +f
+  IFS=$old_ifs
   check_vector_json_budget commit "$c"
 }
 
 # Scan the commits "git rev-list $@" selects, and the identities on them.
 scan_commits() {
-  commits=$(git rev-list "$@")
+  if ! commits=$(git rev-list "$@"); then
+    found 'cannot scan' 'the commit list'
+    return 0
+  fi
   [ -n "$commits" ] || return 0
+  scratch=$(mktemp -d)
   for c in $commits; do scan_commit "$c"; done
-  for e in $(git log "$@" --format='%ae%n%ce' | sort -u); do check_identity "$e" 'history'; done
+  if ! emails=$(git log "$@" --format='%ae%n%ce'); then
+    found 'cannot scan' 'the commit identities'
+    return 0
+  fi
+  for e in $(printf '%s\n' "$emails" | sort -u); do check_identity "$e" 'history'; done
+}
+
+# git push sends $1. Scan each annotated tag on the way to its commit and add
+# the commit to $tips. This runs even if no commit is new: the tag object is.
+read_tip() {
+  object=$1
+  while :; do
+    if ! type=$(git cat-file -t "$object" 2>/dev/null); then
+      found 'cannot read pushed object' "$object"
+      return 0
+    fi
+    case $type in
+      commit)
+        tips="$tips $object"
+        return 0
+        ;;
+      tag) ;;
+      *)
+        found 'pushed object does not end at a commit' "$1"
+        return 0
+        ;;
+    esac
+    if ! tag=$(git cat-file tag "$object"); then
+      found 'cannot read pushed object' "$object"
+      return 0
+    fi
+    if printf '%s\n' "$tag" | leaks "$HOME_PATH" "$HOME_OK"; then
+      found 'home directory path' "tag $object"
+    fi
+    if printf '%s\n' "$tag" | leaks "$EMAIL" "$MESSAGE_EMAIL_OK"; then
+      found 'email address' "tag $object"
+    fi
+    # The header ends at the first empty line.
+    check_identity "$(printf '%s\n' "$tag" | sed -n -e '/^$/q' -e 's/^tagger .*<\([^>]*\)>.*/\1/p')" \
+      "tagger of $object"
+    object=$(printf '%s\n' "$tag" | sed -n -e '/^$/q' -e 's/^object //p')
+  done
 }
 
 staged_show() { git show ":$1"; }
@@ -224,7 +302,7 @@ case $mode in
         continue
       fi
       # An all-zero local sha deletes the remote ref and sends nothing.
-      case $lsha in *[!0]*) tips="$tips $lsha" ;; esac
+      case $lsha in *[!0]*) read_tip "$lsha" ;; esac
     done
     # With no tips, git rev-list and git log must not run: they would fail or
     # fall back to HEAD.
