@@ -622,6 +622,35 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code)
     cheat_rebuild();
 }
 
+/* The mapper number of an iNES or NES 2.0 header is 69 (Sunsoft FME-7/5B), read with the loader's
+   NES 2.0 rule. Source: https://www.nesdev.org/wiki/NES_2.0 and https://www.nesdev.org/wiki/INES */
+static bool is_mapper_69(const uint8_t *b, size_t len)
+{
+    uint32_t mapper;
+
+    if (len < 16u || b[0] != 'N' || b[1] != 'E' || b[2] != 'S' || b[3] != 0x1au)
+        return false;
+    mapper = (uint32_t)(b[6] >> 4) | (uint32_t)(b[7] & 0xf0u);
+    if ((b[7] & 0x0cu) == 0x08u)
+        mapper |= (uint32_t)(b[8] & 0x0fu) << 8;
+    return mapper == 69u;
+}
+
+/* Names the Cartridge board option when a refused cartridge depends on it. */
+static void log_board_refusal(const struct retro_game_info *game, enum nesturbator_board board)
+{
+    if (log_cb == NULL)
+        return;
+    if (board == NESTURBATOR_BOARD_FC_GMK)
+        log_cb(RETRO_LOG_WARN,
+               "nesturbator: cartridge refused: the Cartridge board option FC-GMK "
+               "accepts only the NTSC FC-GMK profile (mapper 69); set it to Default "
+               "for other games\n");
+    else if (is_mapper_69((const uint8_t *)game->data, game->size))
+        log_cb(RETRO_LOG_WARN, "nesturbator: cartridge refused: this is mapper 69; set the core "
+                               "option Cartridge board to FC-GMK and reload\n");
+}
+
 /* L7761. Stage a replacement machine and its presentation buffer before
    retiring the active game. A refused replacement keeps all adapter state. */
 bool retro_load_game(const struct retro_game_info *game)
@@ -645,8 +674,11 @@ bool retro_load_game(const struct retro_game_info *game)
     if (game != NULL) {
         region = load_region_preference();
         board = load_board_preference();
-        if (nesturbator_load_cartridge_board(replacement, game->data, game->size, board, region) !=
-            NESTURBATOR_OK)
+        nesturbator_status status =
+            nesturbator_load_cartridge_board(replacement, game->data, game->size, board, region);
+        if (status == NESTURBATOR_ERR_CARTRIDGE)
+            log_board_refusal(game, board);
+        if (status != NESTURBATOR_OK)
             goto refuse;
     }
 

@@ -2094,6 +2094,9 @@ load preserves the current cartridge.
 The **Cartridge board** option applies to every game loaded while it is set,
 and frontends often remember it per core. Set it back to **Default** before
 loading other games: with **FC-GMK** selected, any other cartridge is refused.
+When the core refuses a cartridge and the option is why, it logs one warning to
+the frontend log: with **FC-GMK** selected, for any refused cartridge, and with
+**Default**, only for a mapper 69 header. A successful load logs nothing.
 
 FC-GMK has three switchable 8 KiB PRG windows and a fixed final bank at
 `$E000-$FFFF`. The `$6000-$7FFF` window supplies read-only PRG when ROM is
