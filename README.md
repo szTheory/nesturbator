@@ -1766,12 +1766,21 @@ geometries, truncation, trailing bytes, and images larger than 64 MiB; the
 runner prints a diagnostic on stderr and exits 1 for rejected content. It names the
 reason: `nesturbator-run: four-screen cartridges are not supported`,
 `nesturbator-run: MMC6 (mapper 4, submapper 1) is not supported`,
-`nesturbator-run: mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk`, or
-`nesturbator-run: mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 7 and 9`.
-Any other refusal (a supported mapper with a refused size, or a file shorter than the
-16-byte header) gets the generic `malformed or unsupported cartridge` line naming the same seven
-mappers. With `--board fc-gmk` a refused cartridge gets the
-[FC-GMK profile](#sunsoft-5b-fc-gmk) line instead. A load that fails for a reason other than the
+`nesturbator-run: mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk`,
+`nesturbator-run: mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 7 and 9`,
+`nesturbator-run: unrecognised header format in flags 7`,
+`nesturbator-run: Dendy timing is not supported`,
+`nesturbator-run: region conflict: the header declares NTSC, the region preference is PAL` (or the
+reverse),
+`nesturbator-run: iNES 1 header sets console type or reserved bytes`,
+`nesturbator-run: mapper N is not supported with PAL timing` (only when the same image loads with
+NTSC timing), or
+`nesturbator-run: file length does not match the header sizes`.
+Anything that the header and the file size cannot establish, such as a supported mapper with a
+refused layout or a file shorter than the 16-byte header, gets the generic
+`malformed or unsupported cartridge` line naming the same seven mappers. With `--board fc-gmk` a
+refused cartridge with a readable header gets the [FC-GMK profile](#sunsoft-5b-fc-gmk) line
+instead, and one without it gets the generic line. A load that fails for a reason other than the
 cartridge prints `nesturbator-run: cannot load cartridge (status N)`.
 
 ```sh
@@ -2107,10 +2116,11 @@ load preserves the current cartridge.
 The **Cartridge board** option applies to every game loaded while it is set,
 and frontends often remember it per core. Set it back to **Default** before
 loading other games: with **FC-GMK** selected, any other cartridge is refused.
-When a refusal involves this option, the core logs one warning to the frontend
-log: with **FC-GMK** selected, for any refused cartridge (a refused mapper 69
-load also names the profile limits and the Region preference), and with
-**Default**, only for a mapper 69 header. A successful load logs nothing.
+Every refused load gives its reason, as described under
+[the libretro core](#the-libretro-core). With **FC-GMK** selected the reason
+names this option (a refused mapper 69 load also names the profile limits and
+the Region preference), and with **Default** a mapper 69 header gets a hint to
+try **FC-GMK**. A successful load logs nothing.
 
 FC-GMK has three switchable 8 KiB PRG windows and a fixed final bank at
 `$E000-$FFFF`. The `$6000-$7FFF` window supplies read-only PRG when ROM is
@@ -2173,6 +2183,21 @@ soft reset, which keeps RAM and cartridge RAM; it does not unload or reload the
 game. With no content it changes nothing. `libretro.host` compares the frames
 after a reset with those of a direct-API instance given the same frames, reset
 and frames.
+
+The picture is reported with the shape it has on a television, using the pixel
+aspect ratios on the [NESdev Overscan page](https://www.nesdev.org/wiki/Overscan):
+128:105 (about 1.219) for NTSC and 9440000:6384411 (about 1.479) for PAL. The
+frontend's own aspect setting can override it. The remap menu names the buttons
+Up, Down, Left, Right, Select, Start, B and A for both ports.
+
+When a load fails, the core logs one warning to the frontend log and sends the
+same text to the frontend as one on-screen message. A refused cartridge reads
+`nesturbator: cartridge refused:` followed by the reason the runner prints (the
+mapper 69 and FC-GMK hints name the **Cartridge board** option instead of
+`--board`). Other failures read `nesturbator: load failed:` followed by the
+reason. A frontend without the extended message call gets the older message
+call, and a frontend with neither still just sees the load fail. Whether the
+message is drawn after a failed load is up to the frontend.
 
 Game Genie 6- and 8-letter codes are accepted through the libretro cheat
 callbacks, with up to 16 active codes and unsupported codes refused with a

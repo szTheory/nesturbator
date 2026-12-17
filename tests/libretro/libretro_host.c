@@ -209,6 +209,17 @@ static unsigned message_ext_calls, message_calls, message_frames;
 static struct retro_message_ext message_ext;
 static char message_text[256];
 
+/* The NES button each joypad id drives, indexed by RETRO_DEVICE_ID_JOYPAD_*. */
+static const uint8_t button_bits[9] = {NESTURBATOR_BUTTON_B,      0u,
+                                       NESTURBATOR_BUTTON_SELECT, NESTURBATOR_BUTTON_START,
+                                       NESTURBATOR_BUTTON_UP,     NESTURBATOR_BUTTON_DOWN,
+                                       NESTURBATOR_BUTTON_LEFT,   NESTURBATOR_BUTTON_RIGHT,
+                                       NESTURBATOR_BUTTON_A};
+
+/* The remap menu names the core last sent, up to and including the terminator. */
+static unsigned descriptor_calls, descriptor_count;
+static struct retro_input_descriptor descriptors[32];
+
 static bool RETRO_CALLCONV env(unsigned cmd, void *data)
 {
     env_calls++;
@@ -252,6 +263,17 @@ static bool RETRO_CALLCONV env(unsigned cmd, void *data)
             return host_board != NULL;
         }
         return false;
+    }
+    if (cmd == RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS) {
+        const struct retro_input_descriptor *sent = data;
+        descriptor_calls++;
+        descriptor_count = 0u;
+        while (descriptor_count < 31u && sent[descriptor_count].description != NULL) {
+            descriptors[descriptor_count] = sent[descriptor_count];
+            descriptor_count++;
+        }
+        descriptors[descriptor_count] = sent[descriptor_count];
+        return true;
     }
     if (cmd == RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION) {
         if (refuse_messages || host_message_version == 0u)
@@ -356,11 +378,6 @@ static void RETRO_CALLCONV on_poll(void)
 
 static int16_t RETRO_CALLCONV input(unsigned port, unsigned device, unsigned index, unsigned id)
 {
-    static const uint8_t button_bits[9] = {NESTURBATOR_BUTTON_B,      0u,
-                                           NESTURBATOR_BUTTON_SELECT, NESTURBATOR_BUTTON_START,
-                                           NESTURBATOR_BUTTON_UP,     NESTURBATOR_BUTTON_DOWN,
-                                           NESTURBATOR_BUTTON_LEFT,   NESTURBATOR_BUTTON_RIGHT,
-                                           NESTURBATOR_BUTTON_A};
     input_calls++;
     if (port > 1u || device != RETRO_DEVICE_JOYPAD || index != 0u || id >= 9u) {
         CHECK(0);
@@ -370,6 +387,49 @@ static int16_t RETRO_CALLCONV input(unsigned port, unsigned device, unsigned ind
 }
 
 static void compare_with_ppm(const char *path);
+
+/* One load sent one list: eight buttons on each of two ports, each named for the NES button its id
+   drives, then the terminator. */
+static void check_descriptors(unsigned calls_before)
+{
+    static const struct {
+        uint8_t bit;
+        const char *name;
+    } names[8] = {{NESTURBATOR_BUTTON_UP, "Up"},         {NESTURBATOR_BUTTON_DOWN, "Down"},
+                  {NESTURBATOR_BUTTON_LEFT, "Left"},     {NESTURBATOR_BUTTON_RIGHT, "Right"},
+                  {NESTURBATOR_BUTTON_SELECT, "Select"}, {NESTURBATOR_BUTTON_START, "Start"},
+                  {NESTURBATOR_BUTTON_B, "B"},           {NESTURBATOR_BUTTON_A, "A"}};
+    unsigned seen[2] = {0u, 0u};
+
+    CHECK_EQ_U64(descriptor_calls, calls_before + 1u);
+    CHECK_EQ_U64(descriptor_count, 16u);
+    CHECK(descriptors[descriptor_count].description == NULL);
+    for (unsigned n = 0u; n < descriptor_count; ++n) {
+        const struct retro_input_descriptor *d = &descriptors[n];
+        CHECK(d->port < 2u && d->id < 9u);
+        CHECK_EQ_U64(d->device, RETRO_DEVICE_JOYPAD);
+        CHECK_EQ_U64(d->index, 0u);
+        if (d->port >= 2u || d->id >= 9u)
+            continue;
+        for (unsigned button = 0u; button < 8u; ++button) {
+            if (names[button].bit == button_bits[d->id]) {
+                CHECK(strcmp(d->description, names[button].name) == 0);
+                seen[d->port] |= 1u << button;
+            }
+        }
+    }
+    CHECK_EQ_HEX(seen[0], 0xffu);
+    CHECK_EQ_HEX(seen[1], 0xffu);
+}
+
+/* The console's picture shape: the pixel ratio for the region times 256/240. */
+static void check_aspect(float aspect, unsigned region)
+{
+    const double expected = region == RETRO_REGION_PAL ? 9440000.0 / 6384411.0 : 128.0 / 105.0;
+    const double diff = (double)aspect - expected;
+
+    CHECK(diff < 0.000001 && diff > -0.000001);
+}
 
 static void check_input_frame_parity(unsigned char *image, size_t image_size, const char *runner,
                                      const char *rom_path, const char *ppm_path)
@@ -5113,7 +5173,9 @@ static void check_region_controls(const char *runner, const char *rom_path)
     }
     rom[12] = 2u;
     host_region = NULL;
+    unsigned sent = descriptor_calls;
     CHECK(p_load_game(&game));
+    check_descriptors(sent);
     CHECK_EQ_U64(p_get_region(), RETRO_REGION_NTSC);
     uint8_t *save = p_get_memory_data(RETRO_MEMORY_SAVE_RAM);
     CHECK(save != NULL);
@@ -5248,6 +5310,7 @@ static void check_loaded_rates(unsigned region)
     CHECK_EQ_U64(p_get_region(), region);
     CHECK(av.timing.fps > expected - 1e-9 && av.timing.fps < expected + 1e-9);
     CHECK(av.timing.sample_rate == 48000.0);
+    check_aspect(av.geometry.aspect_ratio, region);
 }
 
 static void check_pal_pcm_delivery(nesturbator *direct, nesturbator_frame *io)
@@ -5557,7 +5620,11 @@ int main(int argc, char **argv)
 
     /* No content remains supported: the test card, in XRGB8888. */
     pixel_format_calls = 0;
-    CHECK(p_load_game(NULL));
+    {
+        unsigned sent = descriptor_calls;
+        CHECK(p_load_game(NULL));
+        check_descriptors(sent);
+    }
     CHECK_EQ_U64(pixel_format_calls, 1);
     CHECK_EQ_U64(pixel_format, RETRO_PIXEL_FORMAT_XRGB8888);
 
@@ -5567,6 +5634,7 @@ int main(int argc, char **argv)
     CHECK_EQ_U64(av.geometry.base_height, 240);
     CHECK_EQ_U64(av.geometry.max_width, 256);
     CHECK_EQ_U64(av.geometry.max_height, 240);
+    check_aspect(av.geometry.aspect_ratio, RETRO_REGION_NTSC);
     fps_diff = av.timing.fps - 39375000.0 / 655171.0;
     CHECK(fps_diff < 1e-9 && fps_diff > -1e-9);
     CHECK(av.timing.sample_rate == 48000.0);

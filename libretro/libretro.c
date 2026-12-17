@@ -311,8 +311,11 @@ void retro_get_system_info(struct retro_system_info *info)
 }
 
 /* L7642, L6247-6305: geometry and timing. The rates are exact fractions in
-   the core; dividing them here is the only floating point, and it stays in
-   the adapter. aspect_ratio 0 means width / height. */
+   the core; dividing them here and the two aspect ratios are the only floating
+   point, and it stays in the adapter. aspect_ratio is the shape of the whole
+   256x240 picture on a TV: the pixel aspect, 8:7 for NTSC and 2950000:2128137
+   for PAL (https://www.nesdev.org/wiki/Overscan), times 256/240. The region
+   changes only at load, so no geometry update is needed later. */
 void retro_get_system_av_info(struct retro_system_av_info *info)
 {
     nesturbator_info ni;
@@ -327,7 +330,9 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
     info->geometry.base_height = NT_HEIGHT;
     info->geometry.max_width = NT_WIDTH;
     info->geometry.max_height = NT_HEIGHT;
-    info->geometry.aspect_ratio = 0.0f;
+    info->geometry.aspect_ratio = nesturbator_get_region(inst) == NESTURBATOR_REGION_PAL
+                                      ? (float)(9440000.0 / 6384411.0)
+                                      : (float)(128.0 / 105.0);
     if (ni.fps_den != 0u) {
         info->timing.fps = (double)ni.fps_num / (double)ni.fps_den;
     }
@@ -626,6 +631,27 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code)
 /* Tells the player why a load failed, in two independent ways: one WARN line in the frontend's
    log and one on-screen message (libretro.h: GET_MESSAGE_INTERFACE_VERSION, SET_MESSAGE_EXT,
    SET_MESSAGE for older frontends). A frontend with neither still just sees the load fail. */
+/* The names in the frontend's remap menu (libretro.h: SET_INPUT_DESCRIPTORS), matching the ids
+   retro_run reads. File scope because the strings must stay valid until the game is unloaded. */
+static const struct retro_input_descriptor input_descriptors[17] = {
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_UP, "Up"},
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_DOWN, "Down"},
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_LEFT, "Left"},
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_RIGHT, "Right"},
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_SELECT, "Select"},
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_START, "Start"},
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_B, "B"},
+    {0u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_A, "A"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_UP, "Up"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_DOWN, "Down"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_LEFT, "Left"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_RIGHT, "Right"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_SELECT, "Select"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_START, "Start"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_B, "B"},
+    {1u, RETRO_DEVICE_JOYPAD, 0u, RETRO_DEVICE_ID_JOYPAD_A, "A"},
+    {0u, 0u, 0u, 0u, NULL}};
+
 #define NT_LOAD_FAILED "nesturbator: load failed: "
 
 static void report_refusal(const char *prefix, const char *sentence)
@@ -728,6 +754,8 @@ bool retro_load_game(const struct retro_game_info *game)
     save_size = replacement_save_size;
     nesturbator_get_palette(inst, palette, 512u);
     cheat_clear_all();
+    /* The environment call takes a non-const pointer; the frontend only reads it. */
+    (void)env_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void *)input_descriptors);
     return true;
 
 refuse:
