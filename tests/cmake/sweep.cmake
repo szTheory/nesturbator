@@ -280,6 +280,13 @@ if(NOT EXISTS "${out}/sweep-work/marker")
   message(FATAL_ERROR "runner.sweep leftover: the marker was removed")
 endif()
 
+# Elsewhere than on Windows a backslash is part of a name, which the script cannot resolve.
+if(NOT CMAKE_HOST_WIN32)
+  set(backslash "a folder path with a backslash is not supported")
+  refused(library-backslash "${WORK}/lib\\one" "${WORK}/out-backslash" "${backslash}")
+  refused(out-backslash "${one}" "${WORK}/out\\backslash" "${backslash}")
+endif()
+
 # Windows needs a privilege to make symbolic links.
 if(NOT CMAKE_HOST_WIN32)
   file(CREATE_LINK "${names}/sub [x]" "${WORK}/link-into" SYMBOLIC)

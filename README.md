@@ -2202,6 +2202,8 @@ found, is an error.
 Limits:
 
 - Zipped files are not read.
+- Outside Windows, `RUNNER`, `LIBRARY` and `OUT` may not contain a backslash. File names under
+  `LIBRARY` may.
 - Symbolic links to folders are not followed.
 - Only the default board is used, so mapper 69 titles are counted as refused.
 - Old-format (iNES 1) images run with NTSC timing.
