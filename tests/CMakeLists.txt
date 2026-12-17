@@ -362,9 +362,15 @@ nesturbator_runner_test(NAME runner.audio_window.stop_after
   EXIT 0 EXPECT "audio frames 1-2 silent")
 
 # SWEEP-02, SWEEP-03: the library sweep, on copies of tracked and generated images only.
+add_executable(runner.sweep_fixture runner/sweep_fixture.c)
+target_include_directories(runner.sweep_fixture PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+nesturbator_warnings(runner.sweep_fixture)
+target_compile_definitions(runner.sweep_fixture PRIVATE
+  $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
 add_test(NAME runner.sweep
   COMMAND ${CMAKE_COMMAND}
     -DRUNNER=$<TARGET_FILE:nesturbator-run>
+    -DFIXTURE=$<TARGET_FILE:runner.sweep_fixture>
     -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/sweep
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/sweep.cmake)

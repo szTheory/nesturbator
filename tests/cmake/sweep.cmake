@@ -1,34 +1,295 @@
-# End-to-end test of scripts/sweep.cmake on copies of tracked test ROMs.
+# End-to-end test of scripts/sweep.cmake on copies of tracked test ROMs, fuzz seeds and images
+# generated here.
 #
-#   cmake -DRUNNER=<nesturbator-run> -DSOURCE_DIR=<repository> -DWORK=<scratch dir> -P sweep.cmake
+#   cmake -DRUNNER=<nesturbator-run> -DFIXTURE=<runner.sweep_fixture> -DSOURCE_DIR=<repository>
+#         -DWORK=<scratch dir> -P sweep.cmake
 
 cmake_minimum_required(VERSION 3.25)
 
-foreach(var RUNNER SOURCE_DIR WORK)
+foreach(var RUNNER FIXTURE SOURCE_DIR WORK)
   if(NOT DEFINED ${var} OR "${${var}}" STREQUAL "")
     message(FATAL_ERROR "runner.sweep: -D${var}=... is required")
   endif()
 endforeach()
 
+set(silent_rom "${SOURCE_DIR}/tests/roms/nesteroids.nes")
+set(sound_rom "${SOURCE_DIR}/tests/roms/dabg.nes")
+set(corpus "${SOURCE_DIR}/tests/fuzz/corpus")
+
 file(REMOVE_RECURSE "${WORK}")
-file(MAKE_DIRECTORY "${WORK}/two")
-# nesteroids is silent over these frames, dabg is not.
-file(COPY_FILE "${SOURCE_DIR}/tests/roms/nesteroids.nes" "${WORK}/two/nesteroids.nes")
-file(COPY_FILE "${SOURCE_DIR}/tests/roms/dabg.nes" "${WORK}/two/dabg.nes")
+file(MAKE_DIRECTORY "${WORK}")
 
-execute_process(
-  COMMAND "${CMAKE_COMMAND}" "-DRUNNER=${RUNNER}" "-DLIBRARY=${WORK}/two" "-DOUT=${WORK}/out"
-    -DFRAMES=600 -DWINDOW=1:600 -P "${SOURCE_DIR}/scripts/sweep.cmake"
-  OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+# Runs the script. Extra arguments are passed as they are, so they must hold no semicolon or
+# bracket.
+function(run_sweep runner library out)
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" "-DRUNNER=${runner}" "-DLIBRARY=${library}" "-DOUT=${out}"
+      ${ARGN} -P "${SOURCE_DIR}/scripts/sweep.cmake"
+    WORKING_DIRECTORY "${WORK}"
+    OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr RESULT_VARIABLE rc)
+  set(sweep_rc "${rc}" PARENT_SCOPE)
+  # CMake wraps error messages, so compare with the white space collapsed.
+  string(REGEX REPLACE "[ \r\n]+" " " log "${stdout} ${stderr}")
+  set(sweep_log "${log}" PARENT_SCOPE)
+endfunction()
+
+function(expect_success case)
+  if(NOT sweep_rc STREQUAL "0")
+    message(FATAL_ERROR "runner.sweep ${case}: exit ${sweep_rc}\n${sweep_log}")
+  endif()
+endfunction()
+
+function(expect_failure case text)
+  string(FIND "${sweep_log}" "${text}" position)
+  if(sweep_rc STREQUAL "0" OR position EQUAL -1)
+    message(FATAL_ERROR
+      "runner.sweep ${case}: wanted a failure saying '${text}', got exit ${sweep_rc}\n${sweep_log}")
+  endif()
+endfunction()
+
+function(read_text path out_var)
+  file(READ "${path}" text)
+  string(REPLACE "\r" "" text "${text}")
+  set(${out_var} "${text}" PARENT_SCOPE)
+endfunction()
+
+# The whole report, from its settings, the seven counts and the reason lines.
+function(expect_report case out titles frames window timeout non_silent silent refused jammed
+    timed_out crashed failed reasons)
+  read_text("${out}/report.txt" report)
+  set(wanted "titles: ${titles}\nframes: ${frames}\nwindow: ${window}\ntimeout: ${timeout}\n")
+  string(APPEND wanted "ran non-silent: ${non_silent}\nran silent: ${silent}\n")
+  string(APPEND wanted "refused: ${refused}\njammed: ${jammed}\ntimed out: ${timed_out}\n")
+  string(APPEND wanted "crashed: ${crashed}\nfailed: ${failed}\nrefused by reason:\n${reasons}")
+  if(NOT report STREQUAL wanted)
+    message(FATAL_ERROR
+      "runner.sweep ${case}: report differs\n--- got\n${report}--- wanted\n${wanted}")
+  endif()
+endfunction()
+
+# The library files made here, so that each can be checked after a sweep.
+set_property(GLOBAL PROPERTY file_count 0)
+function(remember path)
+  get_property(n GLOBAL PROPERTY file_count)
+  file(SHA256 "${path}" hash)
+  set_property(GLOBAL PROPERTY file_${n} "${path}")
+  set_property(GLOBAL PROPERTY hash_${n} "${hash}")
+  math(EXPR n "${n} + 1")
+  set_property(GLOBAL PROPERTY file_count ${n})
+endfunction()
+
+function(add_file source target)
+  file(COPY_FILE "${source}" "${target}")
+  remember("${target}")
+endfunction()
+
+function(snapshot out_var)
+  file(GLOB_RECURSE entries LIST_DIRECTORIES true "${WORK}/lib-names [[]x]/*"
+    "${WORK}/lib-mixed/*" "${WORK}/lib-one/*" "${WORK}/lib-seeds/*")
+  set(${out_var} "${entries}" PARENT_SCOPE)
+endfunction()
+
+function(expect_library_unchanged case)
+  get_property(n GLOBAL PROPERTY file_count)
+  math(EXPR last "${n} - 1")
+  foreach(i RANGE ${last})
+    get_property(path GLOBAL PROPERTY file_${i})
+    get_property(wanted GLOBAL PROPERTY hash_${i})
+    if(NOT EXISTS "${path}")
+      message(FATAL_ERROR "runner.sweep ${case}: library file is gone: ${path}")
+    endif()
+    file(SHA256 "${path}" hash)
+    if(NOT hash STREQUAL wanted)
+      message(FATAL_ERROR "runner.sweep ${case}: library file changed: ${path}")
+    endif()
+  endforeach()
+  snapshot(now)
+  if(NOT now STREQUAL library_entries)
+    message(FATAL_ERROR "runner.sweep ${case}: library entries differ\n${now}\n${library_entries}")
+  endif()
+endfunction()
+
+# Names that CMake's lists would merge or split.
+set(names "${WORK}/lib-names [x]")
+file(MAKE_DIRECTORY "${names}/sub [x]")
+add_file("${silent_rom}" "${names}/a [.nes")
+add_file("${silent_rom}" "${names}/c [!].nes")
+add_file("${silent_rom}" "${names}/d;e.nes")
+add_file("${silent_rom}" "${names}/e ].nes")
+add_file("${silent_rom}" "${names}/g \$x {y}.nes")
+add_file("${silent_rom}" "${names}/UPPER.NES")
+add_file("${silent_rom}" "${names}/sub [x]/inner.nes")
+file(WRITE "${names}/notes.txt" "not a game\n")
+remember("${names}/notes.txt")
+
+# One or more titles for each outcome that needs no special settings.
+set(mixed "${WORK}/lib-mixed")
+file(MAKE_DIRECTORY "${mixed}")
+add_file("${silent_rom}" "${mixed}/silent.nes")
+add_file("${sound_rom}" "${mixed}/sound.nes")
+add_file("${corpus}/mapper-118" "${mixed}/mapper-118.nes")
+add_file("${corpus}/mapper-118" "${mixed}/mapper-118 again.nes")
+add_file("${corpus}/mmc3-four-screen" "${mixed}/four-screen.nes")
+add_file("${corpus}/truncated-header" "${mixed}/truncated.nes")
+execute_process(COMMAND "${FIXTURE}" jam "${mixed}/jam.nes" RESULT_VARIABLE rc)
 if(NOT rc STREQUAL "0")
-  message(FATAL_ERROR "runner.sweep two: exit ${rc}\n${out}${err}")
+  message(FATAL_ERROR "runner.sweep: the fixture could not write the JAM image (${rc})")
+endif()
+remember("${mixed}/jam.nes")
+file(WRITE "${mixed}/zero.nes" "")
+remember("${mixed}/zero.nes")
+
+set(one "${WORK}/lib-one")
+file(MAKE_DIRECTORY "${one}")
+add_file("${silent_rom}" "${one}/one.nes")
+
+# Every other loader seed: none may crash the runner or fail to be read.
+set(seeds "${WORK}/lib-seeds")
+file(MAKE_DIRECTORY "${seeds}")
+file(GLOB seed_files RELATIVE "${corpus}" "${corpus}/*")
+list(REMOVE_ITEM seed_files empty)
+list(LENGTH seed_files seed_count)
+foreach(seed IN LISTS seed_files)
+  add_file("${corpus}/${seed}" "${seeds}/${seed}.nes")
+endforeach()
+
+snapshot(library_entries)
+
+set(out "${WORK}/out-names")
+run_sweep("${RUNNER}" "${names}" "${out}" -DFRAMES=60)
+expect_success(names)
+expect_report(names "${out}" 7 60 1:60 60 0 7 0 0 0 0 0 "")
+read_text("${out}/titles.tsv" tsv)
+foreach(name IN ITEMS "a [.nes" "c [!].nes" "d\\;e.nes" "e ].nes" "g \$x {y}.nes" "UPPER.NES"
+    "sub [x]/inner.nes")
+  # A quoted ITEMS entry keeps its semicolon only when escaped.
+  string(REPLACE "\\;" ";" name "${name}")
+  string(FIND "${tsv}" "ran silent\t\t${name}\n" position)
+  if(position EQUAL -1)
+    message(FATAL_ERROR "runner.sweep names: titles.tsv lacks '${name}':\n${tsv}")
+  endif()
+endforeach()
+
+set(out "${WORK}/out-mixed")
+# dabg sounds only in the first second.
+run_sweep("${RUNNER}" "${mixed}" "${out}" -DFRAMES=600 -DWINDOW=1:600)
+expect_success(mixed)
+# Sorted by sentence.
+set(reasons "  1 four-screen cartridges are not supported\n")
+string(APPEND reasons "  1 malformed or unsupported cartridge (status 7), supported mappers are "
+  "0, 1, 2, 3, 4, 7 and 9\n")
+string(APPEND reasons "  2 mapper 118 is not supported, supported mappers are "
+  "0, 1, 2, 3, 4, 7 and 9\n")
+expect_report(mixed "${out}" 8 600 1:600 60 1 1 4 1 0 0 1 "${reasons}")
+
+set(out "${WORK}/out-timeout")
+run_sweep("${RUNNER}" "${one}" "${out}" -DFRAMES=4294967295 -DTIMEOUT=1)
+expect_success(timeout)
+expect_report(timeout "${out}" 1 4294967295 61:4294967295 1 0 0 0 0 1 0 0 "")
+
+set(out "${WORK}/out-crash")
+run_sweep("${FIXTURE}" "${one}" "${out}" -DFRAMES=60)
+expect_success(crash)
+expect_report(crash "${out}" 1 60 1:60 60 0 0 0 0 0 1 0 "")
+
+set(out "${WORK}/out-seeds")
+run_sweep("${RUNNER}" "${seeds}" "${out}" -DFRAMES=1)
+expect_success(seeds)
+read_text("${out}/report.txt" report)
+foreach(line IN ITEMS "titles: ${seed_count}" "timed out: 0" "crashed: 0" "failed: 0")
+  string(FIND "${report}" "${line}\n" position)
+  if(position EQUAL -1)
+    message(FATAL_ERROR "runner.sweep seeds: report lacks '${line}':\n${report}")
+  endif()
+endforeach()
+
+expect_library_unchanged(sweeps)
+foreach(case IN ITEMS names mixed timeout crash seeds)
+  if(EXISTS "${WORK}/out-${case}/sweep-work")
+    message(FATAL_ERROR "runner.sweep ${case}: sweep-work was left behind")
+  endif()
+endforeach()
+
+# Nothing to sweep.
+file(MAKE_DIRECTORY "${WORK}/none" "${WORK}/text-only")
+file(WRITE "${WORK}/text-only/notes.txt" "not a game\n")
+foreach(library IN ITEMS none text-only)
+  run_sweep("${RUNNER}" "${WORK}/${library}" "${WORK}/out-${library}")
+  expect_failure(${library} "no .nes files were found")
+endforeach()
+
+# Bad settings stop before any title runs and before anything is made.
+set(out "${WORK}/out-bad")
+run_sweep("${WORK}/no-such-runner" "${one}" "${out}")
+expect_failure(missing-runner "RUNNER")
+run_sweep("${CMAKE_COMMAND}" "${one}" "${out}")
+expect_failure(wrong-runner "RUNNER")
+foreach(window IN ITEMS 0:10 10:9 1:601 600)
+  run_sweep("${RUNNER}" "${one}" "${out}" -DFRAMES=600 -DWINDOW=${window})
+  expect_failure(window-${window} "WINDOW")
+endforeach()
+if(EXISTS "${out}")
+  message(FATAL_ERROR "runner.sweep: a refused run made ${out}")
 endif()
 
-file(READ "${WORK}/out/report.txt" report)
-string(REPLACE "\r" "" report "${report}")
-set(wanted "titles: 2\nframes: 600\nwindow: 1:600\ntimeout: 60\n")
-string(APPEND wanted "ran non-silent: 1\nran silent: 1\nrefused: 0\njammed: 0\n")
-string(APPEND wanted "timed out: 0\ncrashed: 0\nfailed: 0\nrefused by reason:\n")
-if(NOT report STREQUAL wanted)
-  message(FATAL_ERROR "runner.sweep two: report differs\n--- got\n${report}--- wanted\n${wanted}")
+# The library is never written: OUT in it, or it in the work folder.
+function(refused case library out text)
+  run_sweep("${RUNNER}" "${library}" "${out}" -DFRAMES=60)
+  expect_failure(${case} "${text}")
+  expect_library_unchanged(${case})
+endfunction()
+
+set(inside "OUT must not be LIBRARY or inside it")
+refused(out-is-library "${names}" "${names}" "${inside}")
+refused(out-under-library "${mixed}" "${mixed}/results/new" "${inside}")
+string(TOUPPER "${mixed}" upper)
+refused(out-other-case "${mixed}" "${upper}/results" "${inside}")
+
+set(work_message "LIBRARY must not be OUT/sweep-work or inside it")
+foreach(case IN ITEMS equal under)
+  set(out "${WORK}/out-work-${case}")
+  if(case STREQUAL "equal")
+    set(library "${out}/sweep-work")
+  else()
+    set(library "${out}/sweep-work/games")
+  endif()
+  file(MAKE_DIRECTORY "${library}")
+  file(COPY_FILE "${silent_rom}" "${library}/kept.nes")
+  refused(library-work-${case} "${library}" "${out}" "${work_message}")
+  if(NOT EXISTS "${library}/kept.nes")
+    message(FATAL_ERROR "runner.sweep library-work-${case}: the title is gone")
+  endif()
+endforeach()
+
+set(out "${WORK}/out-leftover")
+file(MAKE_DIRECTORY "${out}/sweep-work")
+file(WRITE "${out}/sweep-work/marker" "mine\n")
+refused(leftover "${one}" "${out}" "remove it")
+if(NOT EXISTS "${out}/sweep-work/marker")
+  message(FATAL_ERROR "runner.sweep leftover: the marker was removed")
 endif()
+
+# Windows needs a privilege to make symbolic links.
+if(NOT CMAKE_HOST_WIN32)
+  file(CREATE_LINK "${names}/sub [x]" "${WORK}/link-into" SYMBOLIC)
+  refused(out-through-link "${names}" "${WORK}/link-into/results" "${inside}")
+  file(CREATE_LINK "${WORK}/nowhere" "${WORK}/link-dangling" SYMBOLIC)
+  refused(out-dangling-link "${one}" "${WORK}/link-dangling/results" "symbolic link")
+  foreach(result IN ITEMS report.txt titles.tsv)
+    set(out "${WORK}/out-linked-${result}")
+    file(MAKE_DIRECTORY "${out}")
+    file(CREATE_LINK "${one}/one.nes" "${out}/${result}" SYMBOLIC)
+    refused(linked-${result} "${one}" "${out}" "symbolic link")
+  endforeach()
+endif()
+
+# A second run into the same OUT, with relative paths, describes only itself.
+set(out "${WORK}/out-mixed")
+run_sweep("${RUNNER}" lib-one out-mixed -DFRAMES=600)
+expect_success(again)
+expect_report(again "${out}" 1 600 61:600 60 0 1 0 0 0 0 0 "")
+read_text("${out}/titles.tsv" tsv)
+if(NOT tsv STREQUAL "ran silent\t\tone.nes\n")
+  message(FATAL_ERROR "runner.sweep again: titles.tsv differs:\n${tsv}")
+endif()
+expect_library_unchanged(again)
