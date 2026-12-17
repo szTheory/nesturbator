@@ -626,7 +626,9 @@ not invalidate the commit that recorded it.
 cartridge load/unload lifecycle on every CI platform. The Linux nightly builds
 that same entry point with Clang libFuzzer and ASan/UBSan, then runs it for a
 bounded minute. The corpus is manifest-listed and local; CI does not download
-ROMs or fuzz seeds.
+ROMs or fuzz seeds. An input that begins `GMK` is a descriptor for explicit
+FC-GMK selection: the harness builds the board's test fixture, patches its
+header and length, and calls `nesturbator_load_cartridge_board`.
 
 `fuzz.state.regress` does the same for the save-state loader: it replays the
 committed seeds in `tests/fuzz/corpus_state` through `nesturbator_load_state` on

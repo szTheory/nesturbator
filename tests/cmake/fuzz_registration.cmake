@@ -23,7 +23,8 @@ function(require_registration inventory required out_ok)
   endif()
 endfunction()
 
-foreach(required fuzz.regress fuzz.state fuzz.state.regress
+foreach(required fuzz.regress fuzz.rom_loader.fc_gmk_accept fuzz.rom_loader.fc_gmk_refuse
+                 fuzz.state fuzz.state.regress
                  fuzz.execution.regress fuzz.execution.seeds fuzz.execution.controls
                  fuzz.execution.oracle_failure fuzz.execution.campaign_controls)
   require_registration("${inventory}" "${required}" registered)
