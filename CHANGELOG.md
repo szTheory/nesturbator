@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.35](https://github.com/szTheory/nesturbator/compare/v0.1.34...v0.1.35) (2026-12-17)
+
+
+### Bug Fixes
+
+* bind the provider profile to a commit with a pull request ([#144](https://github.com/szTheory/nesturbator/issues/144)) ([48a4681](https://github.com/szTheory/nesturbator/commit/48a4681006e083fba3fbd7fd802f9fafeb7688f0))
+
 ## [0.1.34](https://github.com/szTheory/nesturbator/compare/v0.1.33...v0.1.34) (2026-12-17)
 
 
