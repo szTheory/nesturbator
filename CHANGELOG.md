@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.39](https://github.com/szTheory/nesturbator/compare/v0.1.38...v0.1.39) (2026-12-18)
+
+
+### Features
+
+* pick PAL from the European file name in RetroArch and the runner ([#155](https://github.com/szTheory/nesturbator/issues/155)) ([4c38470](https://github.com/szTheory/nesturbator/commit/4c3847073eb3e89243a4ca2618db750826d14bf8))
+
 ## [0.1.38](https://github.com/szTheory/nesturbator/compare/v0.1.37...v0.1.38) (2026-12-18)
 
 
