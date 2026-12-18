@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.40](https://github.com/szTheory/nesturbator/compare/v0.1.39...v0.1.40) (2026-12-18)
+
+
+### Bug Fixes
+
+* clear the four-screen flag without an MSVC truncating-cast error ([#157](https://github.com/szTheory/nesturbator/issues/157)) ([eae1fd1](https://github.com/szTheory/nesturbator/commit/eae1fd1f9f9974497dcbb8cefe02ea1cc1b3c4e4))
+
 ## [0.1.39](https://github.com/szTheory/nesturbator/compare/v0.1.38...v0.1.39) (2026-12-18)
 
 
