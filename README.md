@@ -7,8 +7,8 @@ automation, and a libretro adapter.
 
 <!-- x-release-please-start-version -->
 
-**Released version v0.1.41.**
-[Open the release downloads](https://github.com/szTheory/nesturbator/releases/tag/v0.1.41).
+**Released version v0.1.40.**
+[Open the release downloads](https://github.com/szTheory/nesturbator/releases/tag/v0.1.40).
 
 <!-- x-release-please-end -->
 
@@ -1880,7 +1880,8 @@ cartridge prints `nesturbator-run: cannot load cartridge (status N)`.
 
 ```sh
 nesturbator-run --frames N [--rom FILE] [--board fc-gmk] [--region auto|ntsc|pal] [--info]
-                [--hash-frame N]... [--hash-audio] [--dump-frame N:FILE]...
+                [--hash-frame N]... [--press BUTTON@FRAME]... [--hash-audio]
+                [--dump-frame N:FILE]...
                 [--save-dir DIR [--save-interval N]]
                 [--state-at-frame N:FILE]... [--hash-state N]... [--load-state FILE]
                 [--audio-window FIRST:LAST] [--raise-after N[:SIG[:K]]]
@@ -1930,6 +1931,13 @@ nesturbator-run --version
   cannot be combined with `--accuracycoin-page`.
 - `--movie FILE` replays a validated two-port movie (see above) instead of running `--frames N`,
   and prints a SHA-256 line for every frame.
+- `--press` holds a button on player 1 for one frame. Its argument is BUTTON@FRAME, where FRAME
+  is 1 or more and the option may be repeated; BUTTON is `Up`, `Down`, `Left`, `Right`, `Select`,
+  `Start`, `B` or `A`, the libretro descriptors on player 1, in any case. A press sequence is
+  exactly the scripted input a movie carries, so a script can tap Start once a game has booted
+  instead of writing a movie. It cannot be combined with `--movie`, `--bench` or an AccuracyCoin
+  mode; its frame may not exceed `--frames` and must come after a loaded state's frame; each of
+  these exits 2. Without the option the runner submits no input and its output is unchanged.
 - `--help` prints the usage and the exit statuses to stdout and exits 0.
 - `--accuracycoin-page N` runs a strict AccuracyCoin page (2, 14 or 17) for
   1800 frames and compares its RAM results to the scoreboard. It needs `--rom`
@@ -2182,7 +2190,7 @@ On SIGTERM or SIGINT the runner finishes the current frame, writes the battery s
 
 On Linux and macOS the `runner.signal.*` tests send real SIGTERM and SIGINT from another process and require exit 0 within 2 s with the whole save and no temp file, and a second SIGTERM to end a runner that is blocked writing to a full pipe. They also show that a signal during loading leaves a load error's status in charge, and that a second SIGTERM ends a runner held inside its exit flush.
 
-A stopped run exits 1 when something requested was not produced: a `--hash-frame`, `--hash-state`, `--state-at-frame` or `--dump-frame` beyond the last finished frame, an `--audio-window` ending beyond it, `--hash-audio`, or a movie that did not reach its end. The line after the stop line names the first such option on the command line, for example `nesturbator-run: not reached: --hash-frame 6`, and standard output gains nothing. A stopped run prints no audio hash, because it would cover a truncated run. A `--frames` count not reached is not a failure, so a launcher that runs open-ended (`--frames 4294967295 --save-dir DIR`, no hash or dump options) and stops it gets 0. A signal that arrives after the last frame changes nothing: the run is complete, exits 0 and prints its audio hash.
+A stopped run exits 1 when something requested was not produced: a `--hash-frame`, `--hash-state`, `--state-at-frame` or `--dump-frame` beyond the last finished frame, an `--audio-window` ending beyond it, `--hash-audio`, a `--press` whose frame was not reached, or a movie that did not reach its end. The line after the stop line names the first such option on the command line, for example `nesturbator-run: not reached: --hash-frame 6`, and standard output gains nothing. A stopped run prints no audio hash, because it would cover a truncated run. A `--frames` count not reached is not a failure, so a launcher that runs open-ended (`--frames 4294967295 --save-dir DIR`, no hash or dump options) and stops it gets 0. A signal that arrives after the last frame changes nothing: the run is complete, exits 0 and prints its audio hash.
 
 On Windows the runner handles Ctrl+C, Ctrl+Break and console close the same way. SIGTERM is not a Windows mechanism. A forced termination (TerminateProcess, taskkill /F, power loss) cannot be handled; the last committed .sav survives it. Logoff and shutdown are not handled. `--accuracycoin-page` installs no stop handlers. On Windows `runner.stop.win_handler` calls the console handler directly (Ctrl+C and Ctrl+Break handled once and declined after, logoff and shutdown declined, a close event held until the exit sequence is done or its cap passes), and `runner.stop.win_console` sends a real Ctrl+Break through the runner's own console and requires exit 0 with a whole save and no temp file.
 
@@ -2258,9 +2266,11 @@ low and a nonzero noise seed, and keeps its phase across soft reset.
 ### Sweeping a game library
 
 `scripts/sweep.cmake` runs every `.nes` file under a folder, each in its own runner process,
-and counts how the titles behave. It needs CMake and a `nesturbator-run` that has
-`--audio-window`: one built from this source, or a download newer than 0.1.35. With an older one
-the script stops before writing anything.
+and counts how the titles behave. Each title runs with `--info`, so the report records the
+effective region and where it came from, and with one scripted press so a game that waits for
+Start is heard rather than reported silent. It needs CMake and a `nesturbator-run` that has
+`--info`, `--press` and `--audio-window`: one built from this source, or a download of 0.1.42 or
+newer. With an older one the script stops before writing anything.
 
 ```sh
 cmake -DRUNNER=build/ci/runner/nesturbator-run -DLIBRARY=/path/to/games -P scripts/sweep.cmake
@@ -2276,6 +2286,7 @@ The `-D` variables come before `-P`.
 | `FRAMES` | 1800 | Frames to run for each title. |
 | `WINDOW` | `61:FRAMES`, or `1:FRAMES` when `FRAMES` is under 61 | The frames `FIRST:LAST` whose audio decides silent or not, as for `--audio-window`. |
 | `TIMEOUT` | 60 | Seconds allowed for each title. |
+| `PRESS` | `Start@120` | A `button@frame` value passed to every title as `--press`; empty presses nothing. The frame must not exceed `FRAMES`. |
 
 Each title has one of seven outcomes:
 
@@ -2286,9 +2297,23 @@ Each title has one of seven outcomes:
 - `crashed`: the runner ended abnormally.
 - `failed`: the runner could not read or run the title for a reason that is not a refusal.
 
-`OUT/report.txt` holds the settings and the counts. `OUT/titles.tsv` holds the outcome, the
-refusal reason and the path relative to `LIBRARY` of each title, separated by tabs (a tab or line
-break inside a name is written as a space). Titles
+Each title runs with `--info`. A title that loaded has a region, `pal` or `ntsc`, and a source
+that says why: `option` (an explicit choice), `header` (a NES 2.0 region declaration), `name`
+(the file name), or `default` (NTSC). A refused, timed-out or crashed title may have no region,
+because the info line never reached the output.
+
+A European-named title is counted `pal` with source `name` when the header does not declare a
+region. When such a title cannot load at PAL and runs at NTSC instead, it is counted on the `pal
+name fell back to ntsc` line; when it ran, its row carries the runner's notice that the name
+selected PAL but the cartridge loads only at NTSC, while a title that fell back and then failed
+names its first error line instead.
+
+`OUT/report.txt` holds the settings, the seven outcome counts, the three region counts, the four
+source counts, `pal by name` (a PAL chosen from the file name), `ntsc by default`, `pal name fell
+back to ntsc`, then the refusal reasons. `OUT/titles.tsv` holds five tab-separated columns for
+each title: the outcome, the region, the source, a reason and the path relative to `LIBRARY` (a
+tab or line break inside a name is written as a space). The reason is the refusal sentence, the
+fallback notice, or for a failed title the runner's first error line, and empty otherwise. Titles
 appear only in the output folder, never on the console, so keep that folder private if the list
 of games is. An interrupted run leaves `report.txt` empty and `titles.tsv` partial, and it
 leaves `OUT/sweep-work` behind: remove that folder by hand before the next run.
@@ -2300,8 +2325,9 @@ found, is an error.
 
 Limits:
 
-- No buttons are pressed, so a title that only makes a sound at start-up, or waits at a silent
-  menu, is counted `ran silent`. `-DWINDOW=1:1800` includes the first second.
+- Start is pressed once at frame 120 by default. Repeated Start can pause a game and report false
+  silence, so the sweep presses once. A title that only makes a sound later in a menu can still be
+  counted `ran silent`; `-DWINDOW=1:1800` includes the first second.
 - Zipped files are not read.
 - Outside Windows, `RUNNER`, `LIBRARY` and `OUT` may not contain a backslash. File names under
   `LIBRARY` may.
@@ -2503,7 +2529,7 @@ first sets the version; the second downloads and extracts:
 
 <!-- x-release-please-start-version -->
 ```sh
-NESTURBATOR_VERSION=0.1.41
+NESTURBATOR_VERSION=0.1.40
 mkdir -p ~/Library/Application\ Support/RetroArch && curl -fsSL "https://github.com/szTheory/nesturbator/releases/download/v$NESTURBATOR_VERSION/nesturbator-$NESTURBATOR_VERSION-libretro-macos-arm64.zip" | tar -xf - -C ~/Library/Application\ Support/RetroArch cores info
 ```
 <!-- x-release-please-end -->

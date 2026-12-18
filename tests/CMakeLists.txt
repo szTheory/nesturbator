@@ -4,11 +4,11 @@
 #   nesturbator_runner_test(NAME <test> ARGS <arg>... EXIT <code>
 #                           [IGNORE_STDOUT] [EXPECT <line>...] [EXPECT_ERR <text>]
 #                           [EXPECT_NO_ERR <text>]
-#                           [FIXTURES_REQUIRED <fixture>])
+#                           [FIXTURES_REQUIRED <fixture>] [LABELS <label>])
 #
 # Without EXPECT and IGNORE_STDOUT the output must be empty.
 function(nesturbator_runner_test)
-  cmake_parse_arguments(T "IGNORE_STDOUT" "NAME;EXIT;CLEAN_DIR;EXPECT_ERR;EXPECT_NO_ERR;FIXTURES_REQUIRED" "ARGS;EXPECT" ${ARGN})
+  cmake_parse_arguments(T "IGNORE_STDOUT" "NAME;EXIT;CLEAN_DIR;EXPECT_ERR;EXPECT_NO_ERR;FIXTURES_REQUIRED;LABELS" "ARGS;EXPECT" ${ARGN})
   # A quoted add_test argument keeps its semicolons, so each list arrives
   # whole as one -D value.
   set(cmd "$<TARGET_FILE:nesturbator-run>" ${T_ARGS})
@@ -22,6 +22,9 @@ function(nesturbator_runner_test)
       "-DEXPECT_ERR=${T_EXPECT_ERR}"
       "-DEXPECT_NO_ERR=${T_EXPECT_NO_ERR}"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_output.cmake")
+  if(T_LABELS)
+    set_tests_properties(${T_NAME} PROPERTIES LABELS ${T_LABELS})
+  endif()
   if(T_FIXTURES_REQUIRED)
     set_tests_properties(${T_NAME} PROPERTIES FIXTURES_REQUIRED ${T_FIXTURES_REQUIRED})
   endif()
@@ -247,12 +250,14 @@ runner_stop_case(double)
 runner_stop_case(double.int)
 runner_stop_case(load_state_at)
 runner_stop_case(load_state_below)
+runner_stop_case(load_state_press)
 # D-08 to D-10: a stop that missed a requested output exits 1 and names it.
 runner_stop_case(unmet_hash_frame)
 runner_stop_case(unmet_hash_state)
 runner_stop_case(unmet_state_at_frame)
 runner_stop_case(unmet_dump_frame)
 runner_stop_case(unmet_hash_audio)
+runner_stop_case(unmet_press)
 runner_stop_case(unmet_movie)
 runner_stop_case(unmet_order)
 runner_stop_case(met_at_stop)
@@ -1823,6 +1828,62 @@ foreach(scenario pos none attract startonly)
   set_tests_properties(runner.nesrunner_movie.${scenario} PROPERTIES
     FIXTURES_SETUP nesrunner_movies)
 endforeach()
+
+# MEAS-01 / 59-01: --press parses the eight libretro player-1 names, holds a
+# button for one frame, and four Start presses equal the startonly movie's
+# scripted input while reaching the guest.
+add_executable(runner.press.test runner/test_press.c ${PROJECT_SOURCE_DIR}/runner/press.c)
+target_include_directories(runner.press.test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/include)
+target_compile_definitions(runner.press.test PRIVATE
+  $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+nesturbator_warnings(runner.press.test)
+add_test(NAME runner.press
+  COMMAND runner.press.test $<TARGET_FILE:nesturbator-run>
+    ${CMAKE_CURRENT_BINARY_DIR}/nesrunner-movies/nesrunner-startonly.nmovie
+    ${PROJECT_SOURCE_DIR}/tests/roms/runner.nes
+    ${CMAKE_CURRENT_BINARY_DIR}/press.out)
+set_tests_properties(runner.press PROPERTIES
+  FIXTURES_REQUIRED nesrunner_movies TIMEOUT 120)
+
+# MEAS-01 / 59-01: every malformed --press and every refused combination exits 2.
+nesturbator_runner_test(NAME runner.usage.press.no_at
+  ARGS --frames 1 --press Start
+  EXIT 2 IGNORE_STDOUT LABELS exit_status EXPECT_ERR "--press needs BUTTON@FRAME")
+nesturbator_runner_test(NAME runner.usage.press.unknown_button
+  ARGS --frames 1 --press Turbo@5
+  EXIT 2 IGNORE_STDOUT LABELS exit_status EXPECT_ERR "--press needs BUTTON@FRAME")
+nesturbator_runner_test(NAME runner.usage.press.frame_zero
+  ARGS --frames 1 --press Start@0
+  EXIT 2 IGNORE_STDOUT LABELS exit_status EXPECT_ERR "--press needs BUTTON@FRAME")
+nesturbator_runner_test(NAME runner.usage.press.with_movie
+  ARGS --frames 1 --press Start@1 --movie m.mov
+  EXIT 2 IGNORE_STDOUT LABELS exit_status EXPECT_ERR "--press cannot be combined with --movie")
+nesturbator_runner_test(NAME runner.usage.press.with_bench
+  ARGS --rom ${bench_rom} --bench 2 --press Start@1
+  EXIT 2 IGNORE_STDOUT LABELS exit_status EXPECT_ERR "--press cannot be combined with --bench")
+nesturbator_runner_test(NAME runner.usage.press.beyond_frames
+  ARGS --frames 1 --press Start@2
+  EXIT 2 IGNORE_STDOUT LABELS exit_status
+  EXPECT_ERR "--press 2 is beyond the requested frame count")
+# Each AccuracyCoin mode refuses a press with its own "needs ... only" message.
+nesturbator_runner_test(NAME runner.usage.press.with_accuracycoin_page
+  ARGS --accuracycoin-page 2 --rom ${window_rom} --scoreboard s --press Start@1
+  EXIT 2 IGNORE_STDOUT LABELS exit_status
+  EXPECT_ERR "AccuracyCoin page mode needs --rom and --scoreboard only")
+nesturbator_runner_test(NAME runner.usage.press.with_accuracycoin_inventory
+  ARGS --accuracycoin-inventory --rom ${window_rom} --press Start@1
+  EXIT 2 IGNORE_STDOUT LABELS exit_status
+  EXPECT_ERR "AccuracyCoin inventory needs --rom only")
+nesturbator_runner_test(NAME runner.usage.press.with_accuracycoin_collect
+  ARGS --accuracycoin-collect d --rom ${window_rom} --press Start@1
+  EXIT 2 IGNORE_STDOUT LABELS exit_status
+  EXPECT_ERR "AccuracyCoin collection needs --rom and one campaign directory only")
+nesturbator_runner_test(NAME runner.usage.press.with_accuracycoin_observe
+  ARGS --accuracycoin-observe 2 --rom ${window_rom} --frames 200 --accuracycoin-output d
+  --press Start@1
+  EXIT 2 IGNORE_STDOUT LABELS exit_status
+  EXPECT_ERR "AccuracyCoin observation needs --rom, --frames and --accuracycoin-output only")
 
 # PLAY-01 / D-08: one program replays the movies through the library, reads
 # nes-runner's RAM and judges the positive run and every control.

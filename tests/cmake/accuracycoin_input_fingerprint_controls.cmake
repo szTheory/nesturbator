@@ -46,7 +46,11 @@ if(header_v11_hash STREQUAL header_abi_v2_hash)
   message(FATAL_ERROR "non-version public header change did not change its input hash")
 endif()
 
-accuracycoin_compute_input_fingerprint("${SOURCE_DIR}" current_hash current_count)
+# The live closure is a file-set pin: it must still hold the exact set of AccuracyCoin
+# measurement inputs, so a file added or removed changes the count. It does not authenticate their
+# contents; the candidate controls and the binding below do that.
+accuracycoin_input_paths("${SOURCE_DIR}" current_inputs)
+list(LENGTH current_inputs current_count)
 file(STRINGS "${SOURCE_DIR}/tests/accuracy/baseline-metadata.txt" fingerprint_rows
   REGEX "^(build_inputs_sha256|build_inputs_count)=")
 set(expected_hash "")
@@ -64,9 +68,10 @@ foreach(row IN LISTS fingerprint_rows)
     set(expected_count "${CMAKE_MATCH_1}")
   endif()
 endforeach()
-# The live path pin includes the PAL lookup header and the FC-GMK mapper module.
+# The live file-set pin counts 62 inputs; the PAL lookup header, the FC-GMK mapper module and the
+# runner's scripted press module are among them.
 if(NOT expected_hash STREQUAL "78822adfa35ac2b0e2f562cfb0067ae08db7e76c3e6e4027fa63d7bcca400de2" OR
-   NOT expected_count STREQUAL "56" OR NOT current_count EQUAL 60)
+   NOT expected_count STREQUAL "56" OR NOT current_count EQUAL 62)
   message(FATAL_ERROR
     "historical baseline identity is not pinned: ${expected_hash}/${expected_count}, current path count ${current_count}")
 endif()
