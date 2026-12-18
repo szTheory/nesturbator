@@ -80,6 +80,7 @@
 #include "nesturbator.h"
 #include "ppm.h"
 #include "reject.h"
+#include "region.h"
 #include "save.h"
 #include "sha256.h"
 #include "state_file.h"
@@ -264,15 +265,30 @@ static void print_audio_hash(nesturbator_run_audio_hash *hash)
     printf("audio pcm sha256 %s\n", pcm_hex);
 }
 
-static int print_profile_info(const nesturbator *inst)
+static const char *region_source_name(enum nesturbator_host_region_source source)
+{
+    switch (source) {
+    case NESTURBATOR_HOST_REGION_OPTION:
+        return "option";
+    case NESTURBATOR_HOST_REGION_HEADER:
+        return "header";
+    case NESTURBATOR_HOST_REGION_NAME:
+        return "name";
+    case NESTURBATOR_HOST_REGION_DEFAULT:
+        return "default";
+    }
+    return "default";
+}
+
+static int print_profile_info(const nesturbator *inst, enum nesturbator_host_region_source source)
 {
     nesturbator_info info = {0};
     info.size = (uint32_t)sizeof info;
     nesturbator_get_info(inst, &info);
     const char *region = nesturbator_get_region(inst) == NESTURBATOR_REGION_PAL ? "pal" : "ntsc";
-    return printf("info region=%s fps=%u/%u sample_rate=%u/%u\n", region, (unsigned)info.fps_num,
-                  (unsigned)info.fps_den, (unsigned)info.sample_rate_num,
-                  (unsigned)info.sample_rate_den);
+    return printf("info region=%s fps=%u/%u sample_rate=%u/%u source=%s\n", region,
+                  (unsigned)info.fps_num, (unsigned)info.fps_den, (unsigned)info.sample_rate_num,
+                  (unsigned)info.sample_rate_den, region_source_name(source));
 }
 
 /* The runner's options. Each list has room for one entry per argument. */
@@ -1119,6 +1135,8 @@ int main(int argc, char **argv)
     cfg.size = (uint32_t)sizeof cfg;
     cfg.abi = NESTURBATOR_ABI_VERSION;
     nesturbator *inst = NULL;
+    enum nesturbator_host_region_source region_source = NESTURBATOR_HOST_REGION_DEFAULT;
+    int fallback_notice = 0;
     nesturbator_status st = nesturbator_create(&cfg, &inst);
     if (st != NESTURBATOR_OK) {
         fprintf(stderr, "nesturbator-run: nesturbator_create failed with status %d\n", (int)st);
@@ -1148,20 +1166,42 @@ int main(int argc, char **argv)
                 return RUNNER_EXIT_FAILURE;
             }
         }
+        struct nesturbator_host_region_choice choice = {NESTURBATOR_REGION_PREFERENCE_AUTO,
+                                                        NESTURBATOR_HOST_REGION_DEFAULT};
+        enum nesturbator_region_preference effective = opt.region_preference;
         if (opt.accuracy_page != 0u || opt.accuracy_observe_page != 0u)
             st = nesturbator_load_cartridge(inst, bytes, size);
-        else if (opt.board != NESTURBATOR_BOARD_DEFAULT)
-            st = nesturbator_load_cartridge_board(inst, bytes, size, opt.board,
-                                                  opt.region_preference);
-        else
-            st = nesturbator_load_cartridge_region(inst, bytes, size, opt.region_preference);
+        else {
+            choice = nesturbator_host_region_choose(opt.region_preference, opt.board, bytes, size,
+                                                    opt.rom_path);
+            effective = choice.preference;
+            if (opt.board != NESTURBATOR_BOARD_DEFAULT)
+                st = nesturbator_load_cartridge_board(inst, bytes, size, opt.board, effective);
+            else
+                st = nesturbator_load_cartridge_region(inst, bytes, size, effective);
+            if (st == NESTURBATOR_ERR_CARTRIDGE && choice.source == NESTURBATOR_HOST_REGION_NAME) {
+                /* A name-picked PAL that cannot load runs as it did before the change, and the
+                   refusal path below reports the retry's own answer. The notice waits until the
+                   battery load has succeeded, so a later failure never says the game runs at
+                   NTSC when it did not load. */
+                effective = NESTURBATOR_REGION_PREFERENCE_AUTO;
+                if (opt.board != NESTURBATOR_BOARD_DEFAULT)
+                    st = nesturbator_load_cartridge_board(inst, bytes, size, opt.board, effective);
+                else
+                    st = nesturbator_load_cartridge_region(inst, bytes, size, effective);
+                if (st == NESTURBATOR_OK) {
+                    fallback_notice = 1;
+                    choice.source = NESTURBATOR_HOST_REGION_DEFAULT;
+                }
+            }
+        }
         if (st != NESTURBATOR_OK) {
             if (st != NESTURBATOR_ERR_CARTRIDGE)
                 fprintf(stderr, "nesturbator-run: cannot load cartridge (status %d)\n", (int)st);
             else {
                 /* Why a cartridge was refused (D-15). */
                 char reason[256];
-                nesturbator_host_reject_reason(bytes, size, opt.board, opt.region_preference,
+                nesturbator_host_reject_reason(bytes, size, opt.board, effective,
                                                NESTURBATOR_HOST_RUNNER, reason, sizeof reason);
                 fprintf(stderr, "nesturbator-run: %s\n", reason);
             }
@@ -1171,6 +1211,7 @@ int main(int argc, char **argv)
             free_options(&opt);
             return RUNNER_EXIT_FAILURE;
         }
+        region_source = choice.source;
         free(bytes);
         if (opt.save_dir != NULL) {
             nesturbator_status mst =
@@ -1202,6 +1243,8 @@ int main(int argc, char **argv)
                 save.generation = nesturbator_save_generation(inst);
             }
         }
+        if (fallback_notice)
+            fprintf(stderr, "nesturbator-run: %s\n", nesturbator_host_region_fallback_notice());
     }
     /* D-10: the state load follows the battery load, so the .sav rule below sees the state's
        battery bytes as a change. */
@@ -1275,7 +1318,7 @@ int main(int argc, char **argv)
 
     /* A 64-bit count, so the loop ends when --frames is 4294967295. */
     done_frame = start_frame;
-    if (opt.info != 0 && print_profile_info(inst) < 0) {
+    if (opt.info != 0 && print_profile_info(inst, region_source) < 0) {
         fprintf(stderr, "nesturbator-run: cannot write output\n");
         status = RUNNER_EXIT_FAILURE;
     }

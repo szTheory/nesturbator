@@ -19,6 +19,7 @@
 #include "convert.h"
 #include "libretro.h"
 #include "nesturbator.h"
+#include "region.h"
 #include "reject.h"
 
 #define NT_WIDTH 256u
@@ -682,6 +683,35 @@ static void report_refusal(const char *prefix, const char *sentence)
     (void)env_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &legacy);
 }
 
+/* Tells the player that a name-picked PAL could not load and the game runs at NTSC instead. One
+   WARN line and one on-screen message, through the same interface chain as report_refusal. */
+static void report_notice(const char *sentence)
+{
+    static char text[256];
+    unsigned version = 0u;
+    struct retro_message_ext extended;
+    struct retro_message legacy;
+
+    (void)snprintf(text, sizeof text, "nesturbator: %s", sentence);
+    if (log_cb != NULL)
+        log_cb(RETRO_LOG_WARN, "%s\n", text);
+
+    memset(&extended, 0, sizeof extended);
+    extended.msg = text;
+    extended.duration = 5000u;
+    extended.priority = 3u;
+    extended.level = RETRO_LOG_WARN;
+    extended.target = RETRO_MESSAGE_TARGET_OSD;
+    extended.type = RETRO_MESSAGE_TYPE_NOTIFICATION;
+    extended.progress = -1;
+    if (env_cb(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION, &version) && version >= 1u &&
+        env_cb(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &extended))
+        return;
+    legacy.msg = text;
+    legacy.frames = 300u;
+    (void)env_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &legacy);
+}
+
 /* L7761. Stage a replacement machine and its presentation buffer before
    retiring the active game. A refused replacement keeps all adapter state and tells the player
    why through report_refusal. */
@@ -697,6 +727,7 @@ bool retro_load_game(const struct retro_game_info *game)
     size_t replacement_scratch_size;
     const char *failure = "out of memory";
     char detail[64];
+    int fallback_notice = 0;
 
     /* Without an environment there is no frontend to tell. */
     if (env_cb == NULL)
@@ -712,14 +743,50 @@ bool retro_load_game(const struct retro_game_info *game)
         return false;
     }
     if (game != NULL) {
+        struct retro_game_info_ext *ext = NULL;
+        const char *content_name = NULL;
+        bool in_archive = false;
+        struct nesturbator_host_region_choice choice;
+        nesturbator_status status;
+
         region = load_region_preference();
         board = load_board_preference();
-        nesturbator_status status =
-            nesturbator_load_cartridge_board(replacement, game->data, game->size, board, region);
+        /* The content name the frontend knows. GET_GAME_INFO_EXT is restricted to this call
+           (L2247-2253), and with need_fullpath false game->path may be NULL (L6059-6062). For
+           an archive, name is the archive's basename, so archive_file is the content that
+           carries the region tag (L6186-6202). If the reply described an archive but omitted
+           archive_file, the archive's own name is never used as a fallback. The strings are
+           read now; none is retained. */
+        if (env_cb(RETRO_ENVIRONMENT_GET_GAME_INFO_EXT, &ext) && ext != NULL) {
+            in_archive = ext->file_in_archive;
+            if (in_archive)
+                content_name = ext->archive_file;
+            else
+                content_name = ext->full_path != NULL ? ext->full_path : ext->name;
+        }
+        if (content_name == NULL && !in_archive && game->path != NULL)
+            content_name = game->path;
+        choice = nesturbator_host_region_choose(region, board, (const uint8_t *)game->data,
+                                                game->size, content_name);
+        status = nesturbator_load_cartridge_board(replacement, game->data, game->size, board,
+                                                  choice.preference);
+        if (status == NESTURBATOR_ERR_CARTRIDGE && choice.source == NESTURBATOR_HOST_REGION_NAME) {
+            /* A name-picked PAL that cannot load runs as it did before the change: retry with
+               AUTO on the same instance, then report the retry's own answer. The notice waits
+               until the load is fully committed, so a later failure never tells the player the
+               game runs at NTSC when it did not load. */
+            status = nesturbator_load_cartridge_board(replacement, game->data, game->size, board,
+                                                      NESTURBATOR_REGION_PREFERENCE_AUTO);
+            if (status == NESTURBATOR_OK)
+                fallback_notice = 1;
+            else
+                choice.preference = NESTURBATOR_REGION_PREFERENCE_AUTO;
+        }
         if (status == NESTURBATOR_ERR_CARTRIDGE) {
             char reason[256];
-            nesturbator_host_reject_reason((const uint8_t *)game->data, game->size, board, region,
-                                           NESTURBATOR_HOST_LIBRETRO, reason, sizeof reason);
+            nesturbator_host_reject_reason((const uint8_t *)game->data, game->size, board,
+                                           choice.preference, NESTURBATOR_HOST_LIBRETRO, reason,
+                                           sizeof reason);
             report_refusal("nesturbator: cartridge refused: ", reason);
             failure = NULL; /* Already reported. */
         } else if (status != NESTURBATOR_OK && status != NESTURBATOR_ERR_NO_MEMORY) {
@@ -756,6 +823,8 @@ bool retro_load_game(const struct retro_game_info *game)
     cheat_clear_all();
     /* The environment call takes a non-const pointer; the frontend only reads it. */
     (void)env_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void *)input_descriptors);
+    if (fallback_notice)
+        report_notice(nesturbator_host_region_fallback_notice());
     return true;
 
 refuse:
