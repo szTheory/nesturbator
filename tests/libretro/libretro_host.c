@@ -201,6 +201,12 @@ static unsigned region_options_v2_calls, region_variables_calls, region_queries;
 static unsigned board_queries;
 static bool refuse_pixel_format;
 
+/* The fake frontend's extended game info (GET_GAME_INFO_EXT). Off by default, so existing loads
+   take the game->path or no-name path; a test enables it and sets the fields it needs. */
+static bool host_game_info_ext_available;
+static unsigned game_info_ext_queries;
+static struct retro_game_info_ext host_game_info_ext;
+
 /* The frontend's message calls: what it offers and what the core sent. */
 static unsigned host_message_version; /* 0: the version query is unsupported */
 static bool refuse_messages;
@@ -293,6 +299,13 @@ static bool RETRO_CALLCONV env(unsigned cmd, void *data)
         message_frames = message->frames;
         (void)snprintf(message_text, sizeof message_text, "%s", message->msg);
         return !refuse_messages;
+    }
+    if (cmd == RETRO_ENVIRONMENT_GET_GAME_INFO_EXT) {
+        game_info_ext_queries++;
+        if (!host_game_info_ext_available)
+            return false;
+        *(struct retro_game_info_ext **)data = &host_game_info_ext;
+        return true;
     }
     if (cmd == RETRO_ENVIRONMENT_GET_LOG_INTERFACE) {
         if (refuse_log_interface)
@@ -5307,6 +5320,297 @@ static void check_region_controls(const char *runner, const char *rom_path)
     host_options_version = 0u;
 }
 
+/* A legacy NROM image declares no region; an NES 2.0 image with timing 0 or 1 does. Byte 12's
+   low two bits are 0 NTSC, 1 PAL, 2 either and 3 Dendy.
+   Source: https://www.nesdev.org/wiki/NES_2.0 */
+static size_t build_region_image(uint8_t *out, size_t cap, uint8_t nes2, uint8_t timing)
+{
+    struct ines_spec spec;
+    size_t size;
+
+    memset(&spec, 0, sizeof spec);
+    spec.prg_16k = 1u;
+    spec.chr_8k = 1u;
+    spec.nes2 = nes2;
+    size = ines_build(out, cap, &spec);
+    if (size != 0u && nes2 != 0u)
+        out[12] = timing;
+    return size;
+}
+
+static void reset_notice_counters(void)
+{
+    message_ext_calls = 0u;
+    message_calls = 0u;
+    log_calls = 0;
+    log_level = -1;
+    log_message[0] = '\0';
+    message_text[0] = '\0';
+}
+
+/* REG-01 and REG-03: the adapter matches the content name the frontend supplies, never overrides
+   an explicit option or a header declaration, and falls back to NTSC with one WARN notice. Every
+   load asks GET_GAME_INFO_EXT exactly once. */
+static void check_region_name_detection(void)
+{
+    static uint8_t nrom[16u + INES_PRG_BANK + INES_CHR_BANK];
+    static uint8_t mmc2[MMC2_FIXTURE_CAP];
+    static uint8_t fc_gmk[FC_GMK_FIXTURE_IMAGE_SIZE];
+    static const char notice[] =
+        "the file name selects PAL, but this cartridge loads only at NTSC; running it at NTSC";
+    struct retro_game_info game = {0};
+    unsigned before;
+    size_t nrom_size = build_region_image(nrom, sizeof nrom, 0u, 0u);
+
+    CHECK(nrom_size == sizeof nrom);
+    if (nrom_size != sizeof nrom)
+        return;
+    host_region = NULL;
+    host_board = "default";
+    host_message_version = 1u;
+    game.data = nrom;
+    game.size = nrom_size;
+
+    /* A direct file: the extended info names it, and both full_path and name carry the tag. */
+    memset(&host_game_info_ext, 0, sizeof host_game_info_ext);
+    host_game_info_ext.full_path = "/roms/Game (Europe).nes";
+    host_game_info_ext.name = "Game (Europe)";
+    host_game_info_ext.file_in_archive = false;
+    host_game_info_ext_available = true;
+    reset_notice_counters();
+    before = game_info_ext_queries;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_PAL);
+    /* A successful name-picked PAL load is silent. */
+    CHECK_EQ_U64(message_ext_calls, 0u);
+    CHECK_EQ_U64(message_calls, 0u);
+    CHECK_EQ_U64((uint64_t)log_calls, 0u);
+
+    /* The name branch: full_path is NULL and name still carries the tag. */
+    host_game_info_ext.full_path = NULL;
+    host_game_info_ext.name = "Game (Europe)";
+    reset_notice_counters();
+    before = game_info_ext_queries;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_PAL);
+    CHECK_EQ_U64(message_ext_calls, 0u);
+    CHECK_EQ_U64(message_calls, 0u);
+    CHECK_EQ_U64((uint64_t)log_calls, 0u);
+
+    /* A dot in the title before the region group is not an extension: the extension-less name
+       still selects PAL. */
+    host_game_info_ext.full_path = NULL;
+    host_game_info_ext.name = "Super Mario Bros. (Europe)";
+    reset_notice_counters();
+    before = game_info_ext_queries;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_PAL);
+    CHECK_EQ_U64(message_ext_calls, 0u);
+    CHECK_EQ_U64(message_calls, 0u);
+    CHECK_EQ_U64((uint64_t)log_calls, 0u);
+
+    /* An archive: archive_file is the content inside it and the archive's own name is not used. */
+    host_game_info_ext.full_path = NULL;
+    host_game_info_ext.archive_file = "Game (Europe).nes";
+    host_game_info_ext.name = "Collection";
+    host_game_info_ext.file_in_archive = true;
+    reset_notice_counters();
+    before = game_info_ext_queries;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_PAL);
+    CHECK_EQ_U64(message_ext_calls, 0u);
+    CHECK_EQ_U64(message_calls, 0u);
+    CHECK_EQ_U64((uint64_t)log_calls, 0u);
+
+    /* The archive's name looks European but the content inside does not: stays NTSC. */
+    host_game_info_ext.archive_file = "Game (USA).nes";
+    host_game_info_ext.name = "Europe Collection (Europe)";
+    host_game_info_ext.file_in_archive = true;
+    reset_notice_counters();
+    before = game_info_ext_queries;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_NTSC);
+    CHECK_EQ_U64(message_ext_calls, 0u);
+    CHECK_EQ_U64(message_calls, 0u);
+    CHECK_EQ_U64((uint64_t)log_calls, 0u);
+
+    /* The reply describes an archive but omits archive_file: the archive's own path is not a
+       fallback, so a European archive name cannot select PAL. */
+    host_game_info_ext.archive_file = NULL;
+    host_game_info_ext.name = "Europe Collection (Europe)";
+    host_game_info_ext.file_in_archive = true;
+    game.path = "/roms/Europe Collection (Europe).zip";
+    reset_notice_counters();
+    before = game_info_ext_queries;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_NTSC);
+    CHECK_EQ_U64(message_ext_calls, 0u);
+    CHECK_EQ_U64(message_calls, 0u);
+    CHECK_EQ_U64((uint64_t)log_calls, 0u);
+    game.path = NULL;
+
+    /* No extended info: game->path is the fallback. */
+    host_game_info_ext_available = false;
+    game.path = "Game (Europe).nes";
+    reset_notice_counters();
+    before = game_info_ext_queries;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_PAL);
+    CHECK_EQ_U64(message_ext_calls, 0u);
+    CHECK_EQ_U64(message_calls, 0u);
+    CHECK_EQ_U64((uint64_t)log_calls, 0u);
+
+    /* No extended info and no path: no name, NTSC, and no crash. */
+    game.path = NULL;
+    reset_notice_counters();
+    before = game_info_ext_queries;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_NTSC);
+    CHECK_EQ_U64(message_ext_calls, 0u);
+    CHECK_EQ_U64(message_calls, 0u);
+    CHECK_EQ_U64((uint64_t)log_calls, 0u);
+
+    /* An NES 2.0 timing 0 declaration wins over a European name; timing 2 does not declare one. */
+    host_game_info_ext_available = true;
+    host_game_info_ext.file_in_archive = false;
+    host_game_info_ext.full_path = "/roms/Game (Europe).nes";
+    host_game_info_ext.name = "Game (Europe)";
+    game.data = nrom;
+    game.size = build_region_image(nrom, sizeof nrom, 1u, 0u);
+    CHECK_EQ_U64(game.size, sizeof nrom);
+    reset_notice_counters();
+    before = game_info_ext_queries;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_NTSC);
+    CHECK_EQ_U64(message_ext_calls, 0u);
+    CHECK_EQ_U64(message_calls, 0u);
+    CHECK_EQ_U64((uint64_t)log_calls, 0u);
+
+    game.size = build_region_image(nrom, sizeof nrom, 1u, 2u);
+    CHECK_EQ_U64(game.size, sizeof nrom);
+    reset_notice_counters();
+    before = game_info_ext_queries;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_PAL);
+    CHECK_EQ_U64(message_ext_calls, 0u);
+    CHECK_EQ_U64(message_calls, 0u);
+    CHECK_EQ_U64((uint64_t)log_calls, 0u);
+
+    /* An explicit option is never overridden by the name, and sends no message. */
+    host_region = "NTSC";
+    host_game_info_ext.full_path = "/roms/Game (Europe).nes";
+    reset_notice_counters();
+    before = game_info_ext_queries;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_NTSC);
+    CHECK_EQ_U64(message_ext_calls, 0u);
+    CHECK_EQ_U64(message_calls, 0u);
+    CHECK_EQ_U64((uint64_t)log_calls, 0u);
+
+    host_region = "PAL";
+    host_game_info_ext.full_path = "/roms/Game (USA).nes";
+    reset_notice_counters();
+    before = game_info_ext_queries;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_PAL);
+    CHECK_EQ_U64(message_ext_calls, 0u);
+    CHECK_EQ_U64(message_calls, 0u);
+    CHECK_EQ_U64((uint64_t)log_calls, 0u);
+    host_region = NULL;
+
+    /* A name-picked PAL that cannot load runs NTSC after the retry, with one WARN notice. */
+    game.data = mmc2;
+    game.size = mmc2_fixture_build_format(mmc2, sizeof mmc2, 0u, 0u);
+    CHECK(game.size == MMC2_FIXTURE_CAP);
+    if (game.size == MMC2_FIXTURE_CAP) {
+        host_game_info_ext.full_path = "/roms/Game (Europe) MMC2.nes";
+        reset_notice_counters();
+        before = game_info_ext_queries;
+        CHECK(p_load_game(&game));
+        CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+        CHECK_EQ_U64(p_get_region(), RETRO_REGION_NTSC);
+        CHECK_EQ_U64(message_ext_calls, 1u);
+        CHECK_EQ_U64(message_calls, 0u);
+        CHECK_EQ_U64(message_ext.level, RETRO_LOG_WARN);
+        CHECK_EQ_U64(message_ext.target, RETRO_MESSAGE_TARGET_OSD);
+        CHECK(strstr(message_text, notice) != NULL);
+        CHECK(strstr(message_text, "cartridge refused") == NULL);
+        CHECK_EQ_U64((uint64_t)log_calls, 1u);
+        CHECK_EQ_U64((uint64_t)log_level, (uint64_t)RETRO_LOG_WARN);
+        CHECK(strstr(log_message, notice) != NULL);
+    }
+
+    /* An explicit Region=PAL on the same image still fails with its own sentence and no notice. */
+    if (game.size == MMC2_FIXTURE_CAP) {
+        host_region = "PAL";
+        reset_notice_counters();
+        before = game_info_ext_queries;
+        CHECK(!p_load_game(&game));
+        CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+        CHECK_EQ_U64(message_ext_calls, 1u);
+        CHECK_EQ_U64(message_ext.level, RETRO_LOG_ERROR);
+        CHECK(strstr(message_text, "mapper 9 is not supported with PAL timing") != NULL);
+        CHECK(strstr(message_text, notice) == NULL);
+        CHECK_EQ_U64((uint64_t)log_calls, 1u);
+        host_region = NULL;
+    }
+
+    /* A name-picked PAL refused under both PAL and AUTO: the retry's refusal is reported and no
+       fallback notice is sent. A four-screen image is refused regardless of region, so the
+       surfaced reason is the retry's (AUTO) answer. */
+    game.data = nrom;
+    game.size = build_region_image(nrom, sizeof nrom, 0u, 0u);
+    CHECK_EQ_U64(game.size, sizeof nrom);
+    if (game.size == sizeof nrom) {
+        nrom[6] |= 0x08u; /* four-screen */
+        host_game_info_ext.full_path = "/roms/Game (Europe) Four Screen.nes";
+        reset_notice_counters();
+        before = game_info_ext_queries;
+        CHECK(!p_load_game(&game));
+        CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+        CHECK_EQ_U64(message_ext_calls, 1u);
+        CHECK_EQ_U64(message_calls, 0u);
+        CHECK_EQ_U64(message_ext.level, RETRO_LOG_ERROR);
+        CHECK(strstr(message_text, "four-screen cartridges are not supported") != NULL);
+        CHECK(strstr(message_text, notice) == NULL);
+        CHECK_EQ_U64((uint64_t)log_calls, 1u);
+        CHECK(strstr(log_message, "four-screen cartridges are not supported") != NULL);
+        nrom[6] &= (uint8_t)~0x08u;
+    }
+
+    /* FC-GMK under Auto keeps its NTSC profile; the name is not consulted. */
+    fc_gmk_fixture_make(fc_gmk);
+    host_board = "fc-gmk";
+    game.data = fc_gmk;
+    game.size = sizeof fc_gmk;
+    host_game_info_ext.full_path = "/roms/Game (Europe) FC-GMK.nes";
+    reset_notice_counters();
+    before = game_info_ext_queries;
+    CHECK(p_load_game(&game));
+    CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+    CHECK_EQ_U64(p_get_region(), RETRO_REGION_NTSC);
+    CHECK_EQ_U64(message_ext_calls, 0u);
+    CHECK_EQ_U64(message_calls, 0u);
+    CHECK_EQ_U64((uint64_t)log_calls, 0u);
+    host_board = "default";
+
+    host_game_info_ext_available = false;
+    host_message_version = 0u;
+    p_unload_game();
+}
+
 static void check_loaded_rates(unsigned region)
 {
     struct retro_system_av_info av;
@@ -5431,8 +5735,9 @@ static void check_regional_picture(const char *runner, const char *rom_path, con
         CHECK_EQ_U64(test_process_status(command, report), 0u);
         CHECK(frame_equals_ppm(ppm_path));
         CHECK_EQ_U64(test_process_status(plain, without_report), 0u);
-        const char *line = mode == 0u ? "info region=ntsc fps=39375000/655171 sample_rate=48000/1"
-                                      : "info region=pal fps=322445/6448 sample_rate=48000/1";
+        const char *line =
+            mode == 0u ? "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=header"
+                       : "info region=pal fps=322445/6448 sample_rate=48000/1 source=header";
         uint8_t *with = NULL, *without = NULL;
         size_t with_size = 0u, without_size = 0u, prefix = strlen(line);
         CHECK(read_file(report, &with, &with_size));
@@ -5611,6 +5916,7 @@ int main(int argc, char **argv)
     check_test_card_reset();
     check_save_memory();
     check_region_controls(argv[4], argv[5]);
+    check_region_name_detection();
     check_regional_picture(argv[4], argv[5], argv[3]);
     check_lifecycle_reuse();
     check_unload_then_no_content(argv[2]);

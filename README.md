@@ -39,10 +39,55 @@ See [archive contents and installation](#downloads-and-archives) and
   [bounded mapper 69 cartridge profile](#sunsoft-5b-fc-gmk).
 
 The runner (`--region auto|ntsc|pal`) and RetroArch (**Region preference**)
-default to Auto. Auto follows single-region NES 2.0 metadata and selects NTSC
-for legacy iNES and multi-region images. Choose PAL explicitly for a supported
-legacy or multi-region PAL image. RetroArch applies the preference the next
-time it loads content.
+default to Auto. An explicit choice always wins. Otherwise Auto reads a
+single-region NES 2.0 declaration, then the content's base name, then NTSC.
+Only the base name is read, and a group that mixes a PAL name with another
+region, such as `(USA, Europe)` or `(World)`, stays NTSC. When a name-picked
+PAL cannot load, the game runs as it did before at NTSC and one notice says so.
+[How the region is chosen](#how-the-region-is-chosen) gives the exact rules.
+RetroArch applies the preference the next time it loads content.
+
+### How the region is chosen
+
+The runner and the libretro adapter choose the preference before they call the
+loader, so both pick the same region for the same content. Under Auto they use
+this order:
+
+1. An explicit choice: RetroArch's **Region preference** set to NTSC or PAL, or
+   the runner's `--region ntsc` or `--region pal`.
+2. A NES 2.0 header that declares a single region, timing 0 (NTSC) or 1 (PAL).
+3. The content's base name.
+4. NTSC.
+
+The library itself does not guess. It maps Auto to NTSC for legacy iNES and
+multi-region images, and the hosts pass the preference above before the call.
+
+Under Auto the FC-GMK board does not consult the name: a legacy or NES 2.0
+timing 2 image keeps its NTSC profile and reports `source=default`, a NES 2.0
+timing 0 header reports `source=header`, and a timing 1 header is refused.
+
+Only the base name is read: the last path component with the extension removed,
+compared case-insensitively. A folder named `(Europe)` is ignored. A
+parenthesised group marks a PAL game when every comma-separated token in that
+group is one of Europe, Australia, France, Germany, Italy, Netherlands, Spain,
+Sweden, PAL or E. For example:
+
+- `Game (Europe).nes` and `Game (Europe) (En,Fr,De).nes` run PAL.
+- `Game (USA, Europe).nes`, `Game (World).nes` and `Game (Japan, Europe).nes`
+  run NTSC, because not every token in the group is a PAL token.
+- Language groups such as `(En,Fr,De)` are ignored; they are not region tokens.
+
+For a game inside a zip, the name of the file inside the archive is used, not
+the archive's own name.
+
+The runner reports why it chose the region as `source=option`,
+`source=header`, `source=name` or `source=default` at the end of its `--info`
+line. The adapter reports the region through the libretro region query and
+shows no message for a choice that works.
+
+When the name selects PAL but the cartridge cannot load that way, it runs as it
+did before at NTSC and one notice says so. In the runner the notice is one line
+on standard error; in RetroArch it is one warning-level on-screen message.
 
 ## Save compatibility
 
@@ -1390,7 +1435,10 @@ checks still apply. The opt-in `nesturbator_load_cartridge_region` uses NES 2.0
 timing values 0 (NTSC), 1 (PAL), 2 (multi-region) and 3 (Dendy). Bits 2-7 of
 byte 12 must be zero. Explicit NTSC or PAL metadata accepts `Auto` or a matching
 preference; a mismatch and Dendy are refused. Multi-region and legacy iNES
-images use the supplied preference, with `Auto` selecting NTSC. The active
+images use the supplied preference. The library maps `Auto` to NTSC for them;
+the runner and the libretro adapter read a single-region NES 2.0 declaration,
+otherwise the content's base name, and pass the resulting preference before
+the call ([How the region is chosen](#how-the-region-is-chosen)). The active
 region stays fixed through soft reset; unload and no-content queries report
 NTSC.
 
@@ -1660,6 +1708,20 @@ bounds are loaded and run for a frame. After every refusal the instance and
 `nesturbator_save_generation` are unchanged. The same test runs under the
 address and undefined-behaviour sanitizers in the `asan` preset.
 
+### Old save states after a region change
+
+Region is byte 23 of the state header: 0 for NTSC and 1 for PAL. A state saved
+for the other region is refused as `wrong game`
+(`NESTURBATOR_ERR_STATE_CARTRIDGE`), because the loaded cartridge's resolved
+region is part of state identity. A game that now runs PAL under Auto therefore
+cannot load a state saved when it ran NTSC.
+
+To recover such a state, back up your states before updating. Set Region to
+NTSC (or run the runner with `--region ntsc`), load the state, and save in-game
+where the game supports battery saves. Then set Region back to Auto. Auto-save
+can overwrite a state, so disable it or copy the state aside first. Battery
+saves are unaffected: they carry no region and move between settings unchanged.
+
 ### Status codes
 
 Every call returns one of these. An error changes no state.
@@ -1901,15 +1963,19 @@ nesturbator-run --version
   no ABI or behaviour revision.
 - `--board fc-gmk` explicitly selects the NTSC Sunsoft 5B profile and requires
   `--rom`. It is unavailable in AccuracyCoin modes.
-- `--region auto|ntsc|pal` sets the preference when a ROM loads. Auto honors
-  single-region NES 2.0 metadata and defaults legacy iNES and multi-region
-  images to NTSC. Conflicting preferences and Dendy are refused. The libretro
-  **Region preference** core option follows the same rules and applies on the
-  next content load.
-- `--info` prints the resolved region and exact frame and PCM rates once
-  on stdout before frame, state or hash output, for example
-  `info region=pal fps=322445/6448 sample_rate=48000/1`. It works with frame,
-  movie and benchmark runs. AccuracyCoin modes reject it.
+- `--region auto|ntsc|pal` sets the preference when a ROM loads. An explicit
+  `ntsc` or `pal` always wins. Auto reads a single-region NES 2.0 declaration,
+  then the content's base name, then NTSC; see
+  [How the region is chosen](#how-the-region-is-chosen) for the base-name
+  tokens, the FC-GMK exception and the fallback. Conflicting preferences and
+  Dendy are refused. The libretro **Region preference** core option follows the
+  same rules and applies on the next content load.
+- `--info` prints the resolved region, exact frame and PCM rates, and the
+  choice's source once on stdout before frame, state or hash output, for
+  example
+  `info region=pal fps=322445/6448 sample_rate=48000/1 source=name`. The source
+  is `source=option`, `source=header`, `source=name` or `source=default`. It
+  works with frame, movie and benchmark runs. AccuracyCoin modes reject it.
 - `--rom FILE` loads a bounded iNES 1.0 or NES 2.0 image. Accepted
   geometry is 8 KiB CHR ROM or declared 8 KiB CHR RAM with 16 or 32 KiB PRG
   for mapper 0 (NROM), or PRG in 16 KiB banks up to 4 MiB for mapper 2
@@ -2406,6 +2472,20 @@ and the metadata extracted from each libretro archive.
 `libretro/libretro.h` is the libretro API header, copied unchanged from
 RetroArch; its source and licence are in
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+### 50 Hz on Steam Deck
+
+The Steam Deck's LCD and OLED gamescope display definitions both list 50 Hz
+([LCD](https://github.com/ValveSoftware/gamescope/blob/a493c58773c774c832ef426b5712b6f20629ee12/scripts/00-gamescope/displays/valve.steamdeck.lcd.lua),
+[OLED](https://github.com/ValveSoftware/gamescope/blob/a493c58773c774c832ef426b5712b6f20629ee12/scripts/00-gamescope/displays/valve.steamdeck.oled.lua)),
+so PAL content can run at its intended rate. In RetroArch, leave the maximum
+timing skew at its default of 0.05
+([`config.def.h`](https://github.com/libretro/RetroArch/blob/7f52456fdaaa7f21b2498d68d6f3bffbd682631a/config.def.h));
+turning threaded video off is commonly recommended for PAL content, though
+this is not verified here. 50 Hz over docked HDMI is unverified; do not assume
+a docked Deck shows PAL content at 50 Hz. An unadapted PAL port that runs about
+17 percent slow with borders is showing the original behaviour, not a core
+fault.
 
 ## Install in RetroArch (Apple Silicon)
 

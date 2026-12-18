@@ -2,11 +2,13 @@
 # checks the exact standard output and exit status.
 #
 #   nesturbator_runner_test(NAME <test> ARGS <arg>... EXIT <code>
-#                           [IGNORE_STDOUT] [EXPECT <line>...] [EXPECT_ERR <text>])
+#                           [IGNORE_STDOUT] [EXPECT <line>...] [EXPECT_ERR <text>]
+#                           [EXPECT_NO_ERR <text>]
+#                           [FIXTURES_REQUIRED <fixture>])
 #
 # Without EXPECT and IGNORE_STDOUT the output must be empty.
 function(nesturbator_runner_test)
-  cmake_parse_arguments(T "IGNORE_STDOUT" "NAME;EXIT;CLEAN_DIR;EXPECT_ERR" "ARGS;EXPECT" ${ARGN})
+  cmake_parse_arguments(T "IGNORE_STDOUT" "NAME;EXIT;CLEAN_DIR;EXPECT_ERR;EXPECT_NO_ERR;FIXTURES_REQUIRED" "ARGS;EXPECT" ${ARGN})
   # A quoted add_test argument keeps its semicolons, so each list arrives
   # whole as one -D value.
   set(cmd "$<TARGET_FILE:nesturbator-run>" ${T_ARGS})
@@ -18,7 +20,11 @@ function(nesturbator_runner_test)
       "-DIGNORE_STDOUT=${T_IGNORE_STDOUT}"
       "-DCLEAN_DIR=${T_CLEAN_DIR}"
       "-DEXPECT_ERR=${T_EXPECT_ERR}"
+      "-DEXPECT_NO_ERR=${T_EXPECT_NO_ERR}"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_output.cmake")
+  if(T_FIXTURES_REQUIRED)
+    set_tests_properties(${T_NAME} PROPERTIES FIXTURES_REQUIRED ${T_FIXTURES_REQUIRED})
+  endif()
 endfunction()
 
 # FRAME-03: the test card's hash. The expected value comes from an
@@ -422,6 +428,79 @@ foreach(case selection default usage refusal)
       -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/runner_fc_gmk.cmake)
   set_tests_properties(runner.fc_gmk.${case} PROPERTIES FIXTURES_REQUIRED runner_fc_gmk TIMEOUT 60)
 endforeach()
+
+# REG-02/REG-03: the runner chooses the region from the content name and reports
+# why. The images are authored at test time; no ROM is committed.
+add_executable(runner.region_fixture runner/region_fixture.c)
+target_include_directories(runner.region_fixture PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(runner.region_fixture PRIVATE
+  $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+nesturbator_warnings(runner.region_fixture)
+set(region_work ${CMAKE_CURRENT_BINARY_DIR}/runner-region)
+file(MAKE_DIRECTORY "${region_work}")
+add_test(NAME runner.region_fixture COMMAND runner.region_fixture setup "${region_work}")
+set_tests_properties(runner.region_fixture PROPERTIES FIXTURES_SETUP runner_region TIMEOUT 30)
+
+nesturbator_runner_test(NAME runner.region.name_pal
+  ARGS --frames 1 --rom "${region_work}/Game (Europe).nes" --info
+  EXIT 0
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name"
+  FIXTURES_REQUIRED runner_region)
+nesturbator_runner_test(NAME runner.region.name_ntsc
+  ARGS --frames 1 --rom "${region_work}/Game.nes" --info
+  EXIT 0
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
+  FIXTURES_REQUIRED runner_region)
+nesturbator_runner_test(NAME runner.region.mixed_ntsc
+  ARGS --frames 1 --rom "${region_work}/Game (USA, Europe).nes" --info
+  EXIT 0
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
+  FIXTURES_REQUIRED runner_region)
+nesturbator_runner_test(NAME runner.region.header_ntsc
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) Header NTSC.nes" --info
+  EXIT 0
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=header"
+  FIXTURES_REQUIRED runner_region)
+nesturbator_runner_test(NAME runner.region.either_name_pal
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) Either.nes" --info
+  EXIT 0
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name"
+  FIXTURES_REQUIRED runner_region)
+nesturbator_runner_test(NAME runner.region.option_ntsc
+  ARGS --frames 1 --rom "${region_work}/Game (Europe).nes" --region ntsc --info
+  EXIT 0
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=option"
+  FIXTURES_REQUIRED runner_region)
+nesturbator_runner_test(NAME runner.region.option_pal
+  ARGS --frames 1 --rom "${region_work}/Game.nes" --region pal --info
+  EXIT 0
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option"
+  FIXTURES_REQUIRED runner_region)
+nesturbator_runner_test(NAME runner.region.fc_gmk_default
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) FC-GMK.nes" --board fc-gmk --info
+  EXIT 0
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
+  FIXTURES_REQUIRED runner_region)
+nesturbator_runner_test(NAME runner.region.fallback_mapper9
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC2.nes" --info
+  EXIT 0
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
+  EXPECT_ERR "the file name selects PAL, but this cartridge loads only at NTSC; running it at NTSC"
+  FIXTURES_REQUIRED runner_region)
+# A name-picked PAL refused under both PAL and AUTO: the retry's refusal is
+# reported and the fallback notice is not sent.
+nesturbator_runner_test(NAME runner.region.fallback_refused
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) Four Screen.nes" --info
+  EXIT 1
+  EXPECT_ERR "nesturbator-run: four-screen cartridges are not supported"
+  EXPECT_NO_ERR "the file name selects PAL, but this cartridge loads only at NTSC; running it at NTSC"
+  FIXTURES_REQUIRED runner_region)
+nesturbator_runner_test(NAME runner.region.explicit_pal_refused
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC2.nes" --region pal --info
+  EXIT 1
+  EXPECT_ERR "mapper 9 is not supported with PAL timing"
+  FIXTURES_REQUIRED runner_region)
 
 function(runner_state_case case)
   add_test(NAME runner.state.${case}
@@ -1574,6 +1653,13 @@ add_executable(host.reject host/test_reject.c)
 target_link_libraries(host.reject PRIVATE nesturbator_host nesturbator::nesturbator)
 nesturbator_warnings(host.reject)
 add_test(NAME host.reject COMMAND host.reject)
+
+# REG-02/REG-03: the name matcher, the ordered choice, and agreement with the
+# loader's own region resolution.
+add_executable(host.region host/test_region.c)
+target_link_libraries(host.region PRIVATE nesturbator_host nesturbator::nesturbator)
+nesturbator_warnings(host.region)
+add_test(NAME host.region COMMAND host.region)
 
 # D-11: the public header alone, as C17 and as C++, warnings as errors in
 # every preset. Building is the test; running only shows it linked.

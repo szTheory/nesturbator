@@ -2,9 +2,11 @@
 #
 #   cmake -DCMD=<program;arg;...> -DEXPECT=<line;line;...> -DEXPECT_EXIT=<code>
 #         [-DEXPECT_NONZERO=ON]
-#         [-DIGNORE_STDOUT=ON] [-DEXPECT_ERR=<text>] [-DCLEAN_DIR=<directory>] -P expect_output.cmake
+#         [-DIGNORE_STDOUT=ON] [-DEXPECT_ERR=<text>] [-DEXPECT_NO_ERR=<text>]
+#         [-DCLEAN_DIR=<directory>] -P expect_output.cmake
 #
 # EXPECT_ERR, when set and non-empty, must appear as a substring of standard error.
+# EXPECT_NO_ERR, when set and non-empty, must not appear as a substring of standard error.
 #
 # CLEAN_DIR, when set, is emptied (removed and created again) before the
 # command runs, so a test that writes there can be repeated.
@@ -57,6 +59,13 @@ if(DEFINED EXPECT_ERR AND NOT EXPECT_ERR STREQUAL "")
     set(failed TRUE)
   endif()
 endif()
+if(DEFINED EXPECT_NO_ERR AND NOT EXPECT_NO_ERR STREQUAL "")
+  string(REPLACE "\r" "" err_text "${actual_err}")
+  string(FIND "${err_text}" "${EXPECT_NO_ERR}" err_pos)
+  if(NOT err_pos EQUAL -1)
+    set(failed TRUE)
+  endif()
+endif()
 if(failed)
   message(FATAL_ERROR
     "expect_output: mismatch\n"
@@ -66,5 +75,6 @@ if(failed)
     "expected stdout:\n[${expected}]\n"
     "actual stdout:\n[${actual}]\n"
     "expected stderr to contain: [${EXPECT_ERR}]\n"
+    "expected stderr not to contain: [${EXPECT_NO_ERR}]\n"
     "stderr:\n${actual_err}")
 endif()
