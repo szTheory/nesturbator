@@ -100,6 +100,34 @@ static int mmc2(const char *dir, const char *name)
     return write_image(dir, name, image, size);
 }
 
+/* A mapper 4/submapper 4 NES 2.0 image with "either" timing (byte 12 = 2). Under
+ * a PAL preference the timing resolves PAL and the board is refused; under Auto
+ * it resolves NTSC and the board loads, which is the name-picked fallback path. */
+static int mmc3_sub4(const char *dir, const char *name)
+{
+    static const uint8_t jump[] = {0x4cu, 0x00u, 0x80u}; /* JMP $8000 */
+    static uint8_t image[16u + 2u * INES_PRG_BANK + INES_CHR_BANK];
+    struct ines_spec spec;
+    size_t size;
+
+    memset(&spec, 0, sizeof spec);
+    spec.mapper = 4u;
+    spec.submapper = 4u;
+    spec.nes2 = 1u;
+    spec.prg_16k = 2u;
+    spec.chr_8k = 1u;
+    spec.prg_code = jump;
+    spec.prg_code_len = sizeof jump;
+    spec.nmi_vector = 0x8000u;
+    spec.reset_vector = 0x8000u;
+    spec.irq_vector = 0x8000u;
+    size = ines_build(image, sizeof image, &spec);
+    if (size == 0u)
+        return 0;
+    image[12] = 2u; /* NES 2.0 timing "either" */
+    return write_image(dir, name, image, size);
+}
+
 /* A mapper 69 image for the FC-GMK profile. It maps its fixed last 8 KiB bank
  * (bank 31) at $E000, prg[1] at $A000 and prg[2] at $C000, so the entry sits at
  * the start of the last 8 KiB. */
@@ -141,6 +169,7 @@ int main(int argc, char **argv)
         !nrom(argv[2], "Game (Europe) Either.nes", 1u, 2u) ||
         !nrom_four_screen(argv[2], "Game (Europe) Four Screen.nes") ||
         !mmc2(argv[2], "Game (Europe) MMC2.nes") || !mmc2(argv[2], "Game MMC2.nes") ||
+        !mmc3_sub4(argv[2], "Game (Europe) MMC3 Sub4.nes") ||
         !fc_gmk(argv[2], "Game (Europe) FC-GMK.nes")) {
         fprintf(stderr, "runner.region_fixture: cannot write the images\n");
         return 1;

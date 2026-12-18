@@ -385,9 +385,10 @@ static void check_regional_board_admission(void)
     static const struct {
         uint16_t mapper;
         uint8_t submapper;
-    } pal_nes2[] = {{0u, 0u}, {1u, 0u}, {2u, 0u}, {2u, 1u}, {3u, 0u}, {3u, 1u}, {4u, 0u}, {7u, 0u}},
-      pal_legacy[] = {{0u, 0u}, {1u, 0u}, {2u, 0u}, {3u, 0u}, {4u, 0u}, {7u, 0u}},
-      ntsc_only[] = {{1u, 5u}, {2u, 2u}, {3u, 2u}, {4u, 4u}, {7u, 2u}, {9u, 0u}};
+    } pal_nes2[] = {{0u, 0u}, {1u, 0u}, {2u, 0u}, {2u, 1u}, {3u, 0u},
+                    {3u, 1u}, {4u, 0u}, {7u, 0u}, {9u, 0u}},
+      pal_legacy[] = {{0u, 0u}, {1u, 0u}, {2u, 0u}, {3u, 0u}, {4u, 0u}, {7u, 0u}, {9u, 0u}},
+      ntsc_only[] = {{1u, 5u}, {2u, 2u}, {3u, 2u}, {4u, 4u}, {7u, 2u}};
 
     for (size_t i = 0u; i < sizeof pal_nes2 / sizeof pal_nes2[0]; ++i)
         check_pal_admission_row(pal_nes2[i].mapper, pal_nes2[i].submapper, 1, 1u,
@@ -406,19 +407,6 @@ static void check_regional_board_admission(void)
                                                        NESTURBATOR_REGION_PREFERENCE_NTSC),
                      NESTURBATOR_OK);
         CHECK_EQ_U64(nesturbator_get_region(inst), NESTURBATOR_REGION_NTSC);
-        if (ntsc_only[i].mapper == 9u) {
-            static uint16_t video[256u * 240u];
-            static int16_t audio[1024];
-            nesturbator_frame io;
-            memset(&io, 0, sizeof io);
-            io.size = (uint32_t)sizeof io;
-            io.video = video;
-            io.video_pitch = 256u;
-            io.audio = audio;
-            io.audio_capacity = 1024u;
-            CHECK_EQ_U64(nesturbator_run_frame(inst, &io), NESTURBATOR_OK);
-            CHECK_EQ_U64(io.frame_number, 1u);
-        }
         CHECK_EQ_U64(
             nesturbator_load_cartridge_region(inst, image, size, NESTURBATOR_REGION_PREFERENCE_PAL),
             NESTURBATOR_ERR_CARTRIDGE);

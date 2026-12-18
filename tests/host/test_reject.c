@@ -15,7 +15,6 @@
 #define CONFLICT_PAL "region conflict: the header declares NTSC, the region preference is PAL"
 #define CONFLICT_NTSC "region conflict: the header declares PAL, the region preference is NTSC"
 #define DIRTY "iNES 1 header sets console type or reserved bytes"
-#define PAL_9 "mapper 9 is not supported with PAL timing"
 #define LENGTH "file length does not match the header sizes"
 #define GMK_RUNNER                                                                                 \
     "FC-GMK profile refused (status 7); expected NTSC mapper 69/submapper 0, 256 KiB PRG, "        \
@@ -168,21 +167,15 @@ static void check_timing(void)
     image[7] |= 0x01u;
     ROW(size, AUTO, DIRTY);
 
-    /* PAL timing is the reason only when the same image loads with NTSC timing. */
-    size = build(9u, 8u, 16u, 0u);
-    ROW(size, PAL, PAL_9);
-    size = build(9u, 8u, 16u, 1u);
-    image[12] = 1u;
-    ROW(size, AUTO, PAL_9);
-    image[12] = 2u;
-    ROW(size, PAL, PAL_9);
+    /* A valid-geometry mapper 9 image now loads under PAL, so only the wrong
+       geometry rows remain: the board profile refuses them generically. */
     size = build(9u, 2u, 16u, 1u);
     image[12] = 1u;
     ROW(size, AUTO, GENERIC);
     size = build(9u, 2u, 16u, 0u);
     ROW(size, PAL, GENERIC);
 
-    /* When only the submapper is refused at PAL timing, the sentence names it. */
+    /* PAL timing is the reason only when the same image loads with NTSC timing. */
     size = build(2u, 2u, 0u, 1u);
     image[8] = 0x20u;
     image[11] = 7u; /* 8 KiB of CHR RAM */

@@ -554,6 +554,100 @@ static void test_pal_frame_rates_and_nominal_cadence(void)
     nesturbator_destroy(ntsc);
 }
 
+/* PAL output blanks row 0 and the two outer pixels of every line to palette
+   entry 0x0F, independent of the backdrop, while NTSC output keeps the backdrop
+   in row 0 and the side columns. Source: NESdev Overscan's PAL section, whose
+   wording is cited to NESdev BBS threads rather than hardware documentation. */
+static void test_pal_black_border(void)
+{
+    static const uint8_t loop[] = {0x4cu, 0x00u, 0x80u}; /* JMP $8000 */
+    uint8_t image[16u + INES_PRG_BANK + INES_CHR_BANK];
+    struct ines_spec spec;
+    nesturbator *pal = make();
+    nesturbator *ntsc = make();
+    CHECK(pal != NULL);
+    CHECK(ntsc != NULL);
+    if (pal == NULL || ntsc == NULL) {
+        nesturbator_destroy(pal);
+        nesturbator_destroy(ntsc);
+        return;
+    }
+    memset(&spec, 0, sizeof spec);
+    spec.nes2 = 1u;
+    spec.prg_16k = 1u;
+    spec.chr_8k = 1u;
+    spec.prg_code = loop;
+    spec.prg_code_len = sizeof loop;
+    spec.nmi_vector = 0x8000u;
+    spec.reset_vector = 0x8000u;
+    spec.irq_vector = 0x8000u;
+    CHECK_EQ_U64(ines_build(image, sizeof image, &spec), sizeof image);
+
+    image[12] = 1u; /* NES 2.0 PAL timing. */
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(pal, image, sizeof image,
+                                                   NESTURBATOR_REGION_PREFERENCE_AUTO),
+                 NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_get_region(pal), NESTURBATOR_REGION_PAL);
+    struct nesturbator *nes = (struct nesturbator *)pal;
+    nes->ppu.palette[0] = 0x21u; /* a non-black backdrop the border must not take. */
+
+    for (size_t i = 0u; i < WIDE * H; i++) {
+        video[i] = POISON;
+    }
+    nesturbator_frame io;
+    frame_io(&io, video, WIDE, audio, AUDIO_CAP);
+    CHECK_EQ_U64(nesturbator_run_frame(pal, &io), NESTURBATOR_OK);
+
+    unsigned bad = 0u;
+    for (uint32_t x = 0u; x < W; x++) {
+        bad += video[x] != 0x0Fu;
+    }
+    for (uint32_t y = 1u; y < H; y++) {
+        const uint16_t *row = video + (size_t)y * WIDE;
+        bad += row[0] != 0x0Fu;
+        bad += row[1] != 0x0Fu;
+        bad += row[W - 2u] != 0x0Fu;
+        bad += row[W - 1u] != 0x0Fu;
+    }
+    CHECK_EQ_U64(bad, 0u);
+    /* The backdrop survives in the interior, so the border is not a full clear. */
+    CHECK_EQ_HEX(video[(size_t)120u * WIDE + 128u], 0x21u);
+    /* The fill never reaches the pitch padding: every row keeps its POISON. */
+    unsigned padding = 0u;
+    for (uint32_t y = 0u; y < H; y++) {
+        const uint16_t *row = video + (size_t)y * WIDE;
+        for (uint32_t x = W; x < WIDE; x++) {
+            padding += row[x] != POISON;
+        }
+    }
+    CHECK_EQ_U64(padding, 0u);
+
+    /* NTSC is unchanged: no pixel is blanked and the backdrop fills row 0 and
+       the side columns. */
+    image[12] = 0u;
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(ntsc, image, sizeof image,
+                                                   NESTURBATOR_REGION_PREFERENCE_NTSC),
+                 NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_get_region(ntsc), NESTURBATOR_REGION_NTSC);
+    struct nesturbator *ntsc_nes = (struct nesturbator *)ntsc;
+    ntsc_nes->ppu.palette[0] = 0x21u;
+    for (size_t i = 0u; i < WIDE * H; i++) {
+        video[i] = POISON;
+    }
+    frame_io(&io, video, WIDE, audio, AUDIO_CAP);
+    CHECK_EQ_U64(nesturbator_run_frame(ntsc, &io), NESTURBATOR_OK);
+    unsigned ntsc_bad = 0u;
+    for (uint32_t x = 0u; x < W; x++) {
+        ntsc_bad += video[x] != 0x21u;
+    }
+    ntsc_bad += video[(size_t)120u * WIDE] != 0x21u;
+    ntsc_bad += video[(size_t)120u * WIDE + 128u] != 0x21u;
+    CHECK_EQ_U64(ntsc_bad, 0u);
+
+    nesturbator_destroy(pal);
+    nesturbator_destroy(ntsc);
+}
+
 int main(void)
 {
     test_refusals();
@@ -565,5 +659,6 @@ int main(void)
     test_big_frame();
     test_pal_raster_and_physical_rows();
     test_pal_frame_rates_and_nominal_cadence();
+    test_pal_black_border();
     CHECK_DONE();
 }

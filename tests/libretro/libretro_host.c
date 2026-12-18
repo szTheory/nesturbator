@@ -4918,23 +4918,6 @@ static int refusal_mode(const char *module_path)
     image[12] = 1u;
     check_refusal(&game, 1u, "console type or reserved bytes");
 
-    /* Mapper 9 loads with NTSC timing and not with PAL timing. */
-    {
-        static uint8_t mmc2[16u + 8u * INES_PRG_BANK + 16u * INES_CHR_BANK];
-        struct ines_spec nine = {0};
-        struct retro_game_info other = {0};
-
-        nine.mapper = 9u;
-        nine.prg_16k = 8u;
-        nine.chr_8k = 16u;
-        other.data = mmc2;
-        other.size = ines_build(mmc2, sizeof mmc2, &nine);
-        CHECK_EQ_U64(other.size, sizeof mmc2);
-        host_region = "PAL";
-        check_refusal(&other, 1u, "mapper 9 is not supported with PAL timing");
-        host_region = NULL;
-    }
-
     /* Failures that are not about the cartridge. */
     spec.nes2 = 0u;
     game.size = ines_build(image, sizeof image, &spec);
@@ -5338,6 +5321,32 @@ static size_t build_region_image(uint8_t *out, size_t cap, uint8_t nes2, uint8_t
     return size;
 }
 
+/* A mapper 4/submapper 4 NES 2.0 image with "either" timing (byte 12 = 2). A PAL
+   preference resolves the timing to PAL and refuses the submapper; Auto resolves it
+   to NTSC and loads, which is the name-picked fallback path. */
+static size_t build_mmc3_sub4(uint8_t *out, size_t cap)
+{
+    static const uint8_t jump[] = {0x4cu, 0x00u, 0x80u}; /* JMP $8000 */
+    struct ines_spec spec;
+    size_t size;
+
+    memset(&spec, 0, sizeof spec);
+    spec.mapper = 4u;
+    spec.submapper = 4u;
+    spec.prg_16k = 2u;
+    spec.chr_8k = 1u;
+    spec.nes2 = 1u;
+    spec.prg_code = jump;
+    spec.prg_code_len = sizeof jump;
+    spec.nmi_vector = 0x8000u;
+    spec.reset_vector = 0x8000u;
+    spec.irq_vector = 0x8000u;
+    size = ines_build(out, cap, &spec);
+    if (size != 0u)
+        out[12] = 2u; /* NES 2.0 timing "either" */
+    return size;
+}
+
 static void reset_notice_counters(void)
 {
     message_ext_calls = 0u;
@@ -5355,6 +5364,7 @@ static void check_region_name_detection(void)
 {
     static uint8_t nrom[16u + INES_PRG_BANK + INES_CHR_BANK];
     static uint8_t mmc2[MMC2_FIXTURE_CAP];
+    static uint8_t mmc3_sub4[16u + 2u * INES_PRG_BANK + INES_CHR_BANK];
     static uint8_t fc_gmk[FC_GMK_FIXTURE_IMAGE_SIZE];
     static const char notice[] =
         "the file name selects PAL, but this cartridge loads only at NTSC; running it at NTSC";
@@ -5530,12 +5540,30 @@ static void check_region_name_detection(void)
     CHECK_EQ_U64((uint64_t)log_calls, 0u);
     host_region = NULL;
 
-    /* A name-picked PAL that cannot load runs NTSC after the retry, with one WARN notice. */
+    /* A European mapper 9 name now loads at PAL: 9/0 is in the PAL allowlist. */
     game.data = mmc2;
     game.size = mmc2_fixture_build_format(mmc2, sizeof mmc2, 0u, 0u);
     CHECK(game.size == MMC2_FIXTURE_CAP);
     if (game.size == MMC2_FIXTURE_CAP) {
         host_game_info_ext.full_path = "/roms/Game (Europe) MMC2.nes";
+        reset_notice_counters();
+        before = game_info_ext_queries;
+        CHECK(p_load_game(&game));
+        CHECK_EQ_U64(game_info_ext_queries, before + 1u);
+        CHECK_EQ_U64(p_get_region(), RETRO_REGION_PAL);
+        CHECK_EQ_U64(message_ext_calls, 0u);
+        CHECK_EQ_U64(message_calls, 0u);
+        CHECK_EQ_U64((uint64_t)log_calls, 0u);
+    }
+
+    /* A name-picked PAL that still cannot load runs NTSC after the retry, with one WARN
+       notice. This NES 2.0 image declares "either" timing: PAL refuses submapper 4, Auto
+       resolves the timing to NTSC and loads. */
+    game.data = mmc3_sub4;
+    game.size = build_mmc3_sub4(mmc3_sub4, sizeof mmc3_sub4);
+    CHECK(game.size != 0u);
+    if (game.size != 0u) {
+        host_game_info_ext.full_path = "/roms/Game (Europe) MMC3 Sub4.nes";
         reset_notice_counters();
         before = game_info_ext_queries;
         CHECK(p_load_game(&game));
@@ -5552,8 +5580,9 @@ static void check_region_name_detection(void)
         CHECK(strstr(log_message, notice) != NULL);
     }
 
-    /* An explicit Region=PAL on the same image still fails with its own sentence and no notice. */
-    if (game.size == MMC2_FIXTURE_CAP) {
+    /* An explicit Region=PAL on the same image still fails with its own sentence and no
+       notice. */
+    if (game.size != 0u) {
         host_region = "PAL";
         reset_notice_counters();
         before = game_info_ext_queries;
@@ -5561,7 +5590,8 @@ static void check_region_name_detection(void)
         CHECK_EQ_U64(game_info_ext_queries, before + 1u);
         CHECK_EQ_U64(message_ext_calls, 1u);
         CHECK_EQ_U64(message_ext.level, RETRO_LOG_ERROR);
-        CHECK(strstr(message_text, "mapper 9 is not supported with PAL timing") != NULL);
+        CHECK(strstr(message_text, "mapper 4 submapper 4 is not supported with PAL timing") !=
+              NULL);
         CHECK(strstr(message_text, notice) == NULL);
         CHECK_EQ_U64((uint64_t)log_calls, 1u);
         host_region = NULL;
@@ -5709,13 +5739,26 @@ static void check_regional_picture(const char *runner, const char *rom_path, con
             p_run();
             CHECK_EQ_U64(nesturbator_run_frame(direct, &io), NESTURBATOR_OK);
         }
-        for (size_t px = 0u; px < W * H; ++px) {
-            if (native[px] != native_indices[mode] || frame[px] != colors[mode]) {
-                CHECK_EQ_HEX(native[px], native_indices[mode]);
-                CHECK_EQ_HEX(frame[px], colors[mode]);
-                break;
+        /* Mode 0 is NTSC and keeps the backdrop everywhere. The PAL modes blank
+           row 0 and the two outer pixels of every line to palette entry 0x0F,
+           independent of the backdrop; the rest stays the backdrop. */
+        unsigned mismatches = 0u;
+        for (uint32_t y = 0u; y < H; ++y) {
+            for (uint32_t x = 0u; x < W; ++x) {
+                const size_t px = (size_t)y * W + x;
+                const int border = mode != 0u && (y == 0u || x < 2u || x >= W - 2u);
+                const uint16_t want_native = border ? 0x0Fu : native_indices[mode];
+                const uint32_t want_color = border ? 0x000000u : colors[mode];
+                if (native[px] != want_native || frame[px] != want_color) {
+                    if (mismatches < 4u) {
+                        CHECK_EQ_HEX(native[px], want_native);
+                        CHECK_EQ_HEX(frame[px], want_color);
+                    }
+                    mismatches++;
+                }
             }
         }
+        CHECK_EQ_U64(mismatches, 0u);
 
         FILE *file = fopen(rom_path, "wb");
         CHECK(file != NULL);

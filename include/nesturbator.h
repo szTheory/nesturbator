@@ -54,7 +54,11 @@ extern "C" {
 #define NESTURBATOR_ABI_VERSION 1
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
-   the same inputs. Revision 26 adds explicit FC-GMK banking, cycle-counted IRQ and expansion
+   the same inputs. Revision 27 blanks PAL output's top scanline and the two outer pixels of every
+   line to palette entry 0x0F, independent of the backdrop, while NTSC output is unchanged
+   (NESdev Overscan; its PAL border wording rests on NESdev BBS threads rather than hardware
+   documentation, so it is the best available statement, not a measured spec).
+   Revision 26 adds explicit FC-GMK banking, cycle-counted IRQ and expansion
    audio. Revision 25 gates regular PAL DMC halts on opcode and interrupt-entry SYNC
    reads. Revision 24 adds opt-in PAL admission and integer PAL CPU, PPU and APU timing. Deferred
    PAL PPU address writes step complete ten-tick dots. NTSC frame and PCM behavior stays fixed.
@@ -206,7 +210,7 @@ extern "C" {
    write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
    that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
    pipeline. */
-#define NESTURBATOR_BEHAVIOUR_REVISION 26
+#define NESTURBATOR_BEHAVIOUR_REVISION 27
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with
@@ -420,7 +424,13 @@ typedef struct nesturbator_info {
 /* In/out of nesturbator_run_frame. The caller owns both buffers.
  *
  * Video: native pixels, one uint16_t each, rows 0-239 in physical visible
- * scanline order. Row 0 follows pre-render scanline 261 NTSC or 311 PAL. The
+ * scanline order. Row 0 follows pre-render scanline 261 NTSC or 311 PAL. PAL
+ * output blanks row 0 and the two outer pixels of every row to palette entry
+ * 0x0F (black), independent of the backdrop, and does not crop the bottom
+ * line; NTSC output is unchanged. Source: the NESdev Overscan page's PAL
+ * section, whose wording is cited to NESdev BBS threads rather than hardware
+ * documentation, so it is the best available statement, not a measured
+ * specification. The
  * pre-render line does not evaluate sprites; its fetch loads stale secondary OAM
  * through a range test on the low eight bits of the line, so row 0 can show a
  * stale sprite but not a hidden Y=$FF one. Row y starts at

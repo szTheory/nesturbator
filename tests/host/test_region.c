@@ -225,7 +225,7 @@ int main(void)
     AGREEMENT(timing3, "Game.nes", 0, 1);
     mmc2 = build_mmc2();
     CHECK(mmc2 != 0u);
-    AGREEMENT(mmc2, "Game (Europe).nes", 0, 1);
+    AGREEMENT(mmc2, "Game (Europe).nes", 1, 0);
 
     /* The shared fallback notice reads as advice, not as a refusal. */
     notice = nesturbator_host_region_fallback_notice();
