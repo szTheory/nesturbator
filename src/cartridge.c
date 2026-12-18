@@ -200,10 +200,13 @@ static int validate_image(const uint8_t *image, size_t size, struct cartridge_la
         size_t prg_ram, prg_nvram, chr_ram, chr_nvram;
         mapper = (uint16_t)(mapper | ((image[8] & 0x0fu) << 8));
         submapper = (uint8_t)(image[8] >> 4);
-        if ((image[7] & 3u) != 0u || image[13] != 0u || image[14] != 0u || image[15] != 0u ||
+        if ((image[7] & 3u) != 0u || image[13] != 0u || image[14] != 0u ||
             (regional ? (image[12] & 0xfcu) != 0u : image[12] != 0u))
             return 0;
-        if (fc_gmk && (image[9] != 0u ||
+        /* NES 2 byte 15 is the default expansion device (NESdev Wiki, NES 2 page). The core
+           models no expansion-port device, so any value is accepted and ignored; the FC-GMK
+           profile still needs a clean header. */
+        if (fc_gmk && (image[9] != 0u || image[15] != 0u ||
                        (image[12] == 2u && preference != NESTURBATOR_REGION_PREFERENCE_NTSC)))
             return 0;
         if (regional) {
@@ -460,7 +463,10 @@ static nesturbator_status load_cartridge(nesturbator *inst, const void *data, si
     /* The ROM's identity for save states: the header, PRG ROM and CHR ROM, computed once from
        bytes that never change. The trainer only seeds RAM and CHR RAM starts zeroed, so neither
        is hashed. */
-    inst->cart.rom_crc32 = nesturbator__crc32(0u, copy, 16u);
+    /* Header byte 15 is counted as zero: it never changes behaviour, so two files that differ
+       only there are the same ROM for save states. Images loaded before had it zero already. */
+    inst->cart.rom_crc32 = nesturbator__crc32(0u, copy, 15u);
+    inst->cart.rom_crc32 = nesturbator__crc32(inst->cart.rom_crc32, (const uint8_t[1]){0u}, 1u);
     inst->cart.rom_crc32 =
         nesturbator__crc32(inst->cart.rom_crc32, inst->cart.prg, layout.prg_size);
     if (!layout.chr_is_ram)

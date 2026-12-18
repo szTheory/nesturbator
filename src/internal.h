@@ -330,8 +330,9 @@ struct nesturbator__cartridge {
     uint8_t chr_is_ram;
     uint8_t m2_delta; /* additional half-master ticks per M2 interval */
     uint8_t region;   /* enum nesturbator_region; NTSC when no cartridge is loaded */
-    /* CRC-32 of the 16 header bytes, the PRG ROM and the CHR ROM (not CHR RAM, not the trainer),
-       set once by nesturbator_load_cartridge. A state carries it as the ROM's identity. */
+    /* CRC-32 of the 16 header bytes (byte 15 counted as zero), the PRG ROM and the CHR ROM (not CHR
+       RAM, not the trainer), set once by nesturbator_load_cartridge. A state carries it as the
+       ROM's identity. */
     uint32_t rom_crc32;
 };
 

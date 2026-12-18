@@ -1327,6 +1327,75 @@ static void test_fcgmk_explicit_admission(void)
     nesturbator_destroy(inst);
 }
 
+static void test_nes2_byte15_is_ignored(void)
+{
+    /* NES 2 byte 15 is the default expansion device; the core has no such device, so any value
+       is accepted and the machine, its states and its ROM identity match the byte 15 = 0 image. */
+    enum { SIZE = 16 + 16384 + 8192 };
+    static const uint8_t values[] = {0x01u, 0x24u, 0x80u, 0xffu};
+    uint8_t base[SIZE], image[SIZE];
+    region_make_loop_image(base, sizeof base, 0u);
+    for (size_t v = 0; v < sizeof values; v++) {
+        nesturbator *a = region_new_instance();
+        nesturbator *b = region_new_instance();
+        nesturbator *r = region_new_instance();
+        nesturbator *d = region_new_instance();
+        size_t na, nb;
+        uint8_t *sa, *sb;
+        memcpy(image, base, sizeof image);
+        image[15] = values[v];
+        CHECK_EQ_U64(nesturbator_load_cartridge(a, base, sizeof base), NESTURBATOR_OK);
+        CHECK_EQ_U64(nesturbator_load_cartridge(b, image, sizeof image), NESTURBATOR_OK);
+        CHECK_EQ_U64(nesturbator_load_cartridge_region(r, image, sizeof image,
+                                                       NESTURBATOR_REGION_PREFERENCE_AUTO),
+                     NESTURBATOR_OK);
+        CHECK_EQ_U64(nesturbator_load_cartridge_board(d, image, sizeof image,
+                                                      NESTURBATOR_BOARD_DEFAULT,
+                                                      NESTURBATOR_REGION_PREFERENCE_NTSC),
+                     NESTURBATOR_OK);
+        uf_same_frames(a, b, 4u);
+        na = nesturbator_state_size(a);
+        nb = nesturbator_state_size(b);
+        CHECK_EQ_U64(na, nb);
+        sa = malloc(na);
+        sb = malloc(nb);
+        CHECK(sa != NULL && sb != NULL);
+        if (sa != NULL && sb != NULL) {
+            CHECK_EQ_U64(nesturbator_save_state(a, sa, na), NESTURBATOR_OK);
+            CHECK_EQ_U64(nesturbator_save_state(b, sb, nb), NESTURBATOR_OK);
+            CHECK(memcmp(sa, sb, na) == 0);
+            CHECK_EQ_U64(nesturbator_load_state(b, sa, na), NESTURBATOR_OK);
+            CHECK_EQ_U64(nesturbator_load_state(a, sb, nb), NESTURBATOR_OK);
+        }
+        free(sa);
+        free(sb);
+        nesturbator_destroy(a);
+        nesturbator_destroy(b);
+        nesturbator_destroy(r);
+        nesturbator_destroy(d);
+    }
+    {
+        /* Bytes 13 and 14 and iNES 1 stay refused. */
+        nesturbator *inst = region_new_instance();
+        memcpy(image, base, sizeof image);
+        image[13] = 1u;
+        CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, sizeof image),
+                     NESTURBATOR_ERR_CARTRIDGE);
+        image[15] = 1u;
+        CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, sizeof image),
+                     NESTURBATOR_ERR_CARTRIDGE);
+        memcpy(image, base, sizeof image);
+        image[14] = 1u;
+        CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, sizeof image),
+                     NESTURBATOR_ERR_CARTRIDGE);
+        make_image(image, sizeof image, 0, 0);
+        image[15] = 1u;
+        CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, sizeof image),
+                     NESTURBATOR_ERR_CARTRIDGE);
+        nesturbator_destroy(inst);
+    }
+}
+
 int main(void)
 {
     test_formats_and_lifetime();
@@ -1346,5 +1415,6 @@ int main(void)
     test_regional_failure_keeps_battery_span();
     test_unload_equals_fresh();
     test_fcgmk_explicit_admission();
+    test_nes2_byte15_is_ignored();
     CHECK_DONE();
 }
