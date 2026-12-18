@@ -2,7 +2,12 @@
 # process and counts the outcomes. See "Sweeping a game library" in the README.
 #
 #   cmake -DRUNNER=<nesturbator-run> -DLIBRARY=<dir> [-DOUT=<dir>] [-DFRAMES=<n>]
-#         [-DWINDOW=<first:last>] [-DTIMEOUT=<seconds>] -P scripts/sweep.cmake
+#         [-DWINDOW=<first:last>] [-DTIMEOUT=<seconds>] [-DPRESS=<button>@<frame>]
+#         -P scripts/sweep.cmake
+#
+# Each title reports its effective region and where that region came from, so the report counts
+# both. PRESS is passed to every title as --press; an empty PRESS presses nothing. One press
+# is the default because repeated Start can pause a game and report false silence.
 #
 # The library is only read. The script writes OUT/report.txt, OUT/titles.tsv and the folder
 # OUT/sweep-work, which it makes itself and removes; it deletes nothing else but an earlier run's
@@ -43,6 +48,9 @@ if(NOT DEFINED TIMEOUT)
 endif()
 if(NOT TIMEOUT MATCHES "^[1-9][0-9]*$")
   message(FATAL_ERROR "sweep: TIMEOUT must be a whole number of seconds, at least 1")
+endif()
+if(NOT DEFINED PRESS)
+  set(PRESS "Start@120")
 endif()
 
 # Makes path absolute and resolves symbolic links in the part of it that exists.
@@ -115,6 +123,18 @@ if(EXISTS "${work}" OR IS_SYMLINK "${work}")
     "sweep: ${work} already exists, perhaps left by an interrupted run; remove it and run again")
 endif()
 
+# The press is checked after the safety failures above, so their messages keep their order, and
+# before the probe, so a typo never reaches a title.
+if(NOT PRESS STREQUAL "")
+  if(NOT PRESS MATCHES "^[A-Za-z]+@[1-9][0-9]*$")
+    message(FATAL_ERROR "sweep: PRESS must be <button>@<frame>, for example Start@120, or empty")
+  endif()
+  string(REGEX REPLACE "^[A-Za-z]+@" "" press_frame "${PRESS}")
+  if(press_frame GREATER FRAMES)
+    message(FATAL_ERROR "sweep: PRESS frame ${press_frame} is beyond FRAMES ${FRAMES}")
+  endif()
+endif()
+
 sweep_resolve("${RUNNER}" runner)
 execute_process(COMMAND "${runner}" --version
   TIMEOUT 60 OUTPUT_VARIABLE version ERROR_VARIABLE version_err RESULT_VARIABLE rc)
@@ -122,11 +142,24 @@ if(NOT rc STREQUAL "0" OR NOT version MATCHES "^nesturbator-run ")
   message(FATAL_ERROR "sweep: RUNNER is not nesturbator-run (--version gave ${rc}): ${runner}")
 endif()
 # An older runner answers --version but exits 2 on --audio-window, which would count every title
-# as failed. Without --rom it runs the built-in test card, so this needs no title.
-execute_process(COMMAND "${runner}" --frames 1 --audio-window 1:1
+# as failed. The probe uses a small fixed frame with the configured button, so it proves the
+# runner accepts --press and --audio-window without running to the real press frame (whose bound
+# is already checked above). Without --rom it runs the built-in test card, so this needs no title.
+if(PRESS STREQUAL "")
+  set(probe_frames 1)
+  set(probe_press "")
+else()
+  string(REGEX REPLACE "@[1-9][0-9]*$" "" probe_button "${PRESS}")
+  set(probe_frames 1)
+  set(probe_press "--press" "${probe_button}@1")
+endif()
+execute_process(COMMAND "${runner}" --frames ${probe_frames} ${probe_press} --info
+  --audio-window 1:1
   TIMEOUT 60 OUTPUT_VARIABLE probe ERROR_VARIABLE probe_err RESULT_VARIABLE rc)
-if(NOT rc STREQUAL "0" OR NOT probe MATCHES "audio frames 1-1 ")
-  message(FATAL_ERROR "sweep: RUNNER cannot do --audio-window, use a newer one: ${runner}")
+if(NOT rc STREQUAL "0" OR NOT probe MATCHES "(^|\n)info region=(pal|ntsc) "
+    OR NOT probe MATCHES "audio frames 1-1 silent")
+  message(FATAL_ERROR
+    "sweep: RUNNER failed the --press/--audio-window probe (exit ${rc}): ${probe_err}")
 endif()
 
 # File names may hold the characters CMake lists are made of. A semicolon separates two results
@@ -173,7 +206,24 @@ set(outcomes "ran non-silent" "ran silent" "refused" "jammed" "timed out" "crash
 foreach(outcome IN LISTS outcomes)
   set("count_${outcome}" 0)
 endforeach()
+foreach(region_name IN ITEMS pal ntsc unknown)
+  set("count_region_${region_name}" 0)
+endforeach()
+foreach(source_name IN ITEMS option header name default)
+  set("count_source_${source_name}" 0)
+endforeach()
+set(count_pal_by_name 0)
+set(count_ntsc_by_default 0)
+set(count_pal_name_fell_back 0)
 set(reasons "")
+
+set(press_arg "")
+if(NOT PRESS STREQUAL "")
+  set(press_arg "--press" "${PRESS}")
+endif()
+
+# The one sentence both hosts print when a name-picked PAL loads only at NTSC.
+set(fallback_notice "the file name selects PAL, but this cartridge loads only at NTSC; running it at NTSC")
 
 # The sentences of host/reject.c, anchored at the start of the runner's line so that a path in
 # another message cannot pass for one.
@@ -191,11 +241,20 @@ foreach(title IN LISTS titles)
   file(MAKE_DIRECTORY "${save}")
   execute_process(
     COMMAND "${runner}" --rom "${root}/${title}" --frames ${FRAMES}
-      --audio-window ${WINDOW} --save-dir "${save}"
+      --audio-window ${WINDOW} --save-dir "${save}" --info ${press_arg}
     TIMEOUT ${TIMEOUT}
     OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr RESULT_VARIABLE rc)
   file(REMOVE_RECURSE "${save}")
   string(REPLACE "\r" "" stderr "${stderr}")
+
+  # The info line is anchored at a line start so that a path in another message cannot pass for
+  # one. A title that never loaded has no line, so its region stays unknown and its source "-".
+  set(region unknown)
+  set(source "-")
+  if(stdout MATCHES "(^|\n)info region=(pal|ntsc) fps=[0-9]+/[0-9]+ sample_rate=[0-9]+/[0-9]+ source=(option|header|name|default)")
+    set(region "${CMAKE_MATCH_2}")
+    set(source "${CMAKE_MATCH_3}")
+  endif()
 
   # A result that is not a number is CMake's description of a timeout or a fatal signal. The
   # runner's own statuses are in runner/exit_status.h; any other number is a crash.
@@ -222,16 +281,90 @@ foreach(title IN LISTS titles)
     math(EXPR "reason_${key}" "${reason_${key}} + 1")
   elseif(rc EQUAL 0 OR rc EQUAL 1 OR rc EQUAL 2 OR rc EQUAL 4)
     set(outcome "failed")
+    # The first error line names the cause; a run that printed nothing gets a fixed cause so a
+    # loaded title cannot silently lose its region.
+    if(stderr MATCHES "(^|\n)([^\n]+)")
+      set(reason "${CMAKE_MATCH_2}")
+      string(REGEX REPLACE "^nesturbator-run: " "" reason "${reason}")
+      string(REPLACE ";" "," reason "${reason}")
+      string(REGEX REPLACE "[\t\r\n]" " " reason "${reason}")
+    elseif(source STREQUAL "-")
+      set(reason "no --info line")
+    endif()
   else()
     set(outcome "crashed")
   endif()
+  # A name-picked PAL that ran only at NTSC carries the shared notice as its reason, and is
+  # counted apart from the titles that chose NTSC by default. A title that fell back and then
+  # failed keeps its first error line, and a jammed, timed-out or crashed one keeps its empty
+  # reason: the notice explains the region, not that outcome.
+  set(fell_back 0)
+  string(FIND "${stderr}" "${fallback_notice}" fallback_pos)
+  if(NOT fallback_pos EQUAL -1)
+    set(fell_back 1)
+    math(EXPR count_pal_name_fell_back "${count_pal_name_fell_back} + 1")
+    if(reason STREQUAL "" AND (outcome STREQUAL "ran silent" OR outcome STREQUAL "ran non-silent"))
+      string(REPLACE ";" "," reason "${fallback_notice}")
+    endif()
+  endif()
   math(EXPR "count_${outcome}" "${count_${outcome}} + 1")
+  math(EXPR "count_region_${region}" "${count_region_${region}} + 1")
+  if(NOT source STREQUAL "-")
+    math(EXPR "count_source_${source}" "${count_source_${source}} + 1")
+  endif()
+  if(region STREQUAL "pal" AND source STREQUAL "name")
+    math(EXPR count_pal_by_name "${count_pal_by_name} + 1")
+  endif()
+  if(region STREQUAL "ntsc" AND source STREQUAL "default" AND NOT fell_back)
+    math(EXPR count_ntsc_by_default "${count_ntsc_by_default} + 1")
+  endif()
   # A tab or a line break in a name would break the row.
   string(REGEX REPLACE "[\t\r\n]" " " row_title "${title}")
-  file(APPEND "${out_dir}/titles.tsv" "${outcome}\t${reason}\t${row_title}\n")
+  file(APPEND "${out_dir}/titles.tsv"
+    "${outcome}\t${region}\t${source}\t${reason}\t${row_title}\n")
 endforeach()
 file(REMOVE_RECURSE "${work}")
 
+# The rows written to titles.tsv are an independent oracle: every title enumerated from the
+# library must have exactly one row, and the per-outcome, per-region and per-source counters must
+# add up to those rows, so a title skipped or counted twice fails here. The rows say how many
+# titles the loop wrote, not whether each one was classified correctly.
+file(READ "${out_dir}/titles.tsv" tsv_text)
+string(REGEX MATCHALL "\n" tsv_rows "${tsv_text}")
+list(LENGTH tsv_rows row_count)
+if(NOT row_count EQUAL title_count)
+  message(FATAL_ERROR "sweep: ${row_count} rows were written for ${title_count} titles")
+endif()
+set(outcome_sum 0)
+foreach(outcome IN LISTS outcomes)
+  math(EXPR outcome_sum "${outcome_sum} + ${count_${outcome}}")
+endforeach()
+if(NOT outcome_sum EQUAL row_count)
+  message(FATAL_ERROR "sweep: the outcome counts add up to ${outcome_sum}, not the ${row_count} rows")
+endif()
+set(region_sum 0)
+foreach(region_name IN ITEMS pal ntsc unknown)
+  math(EXPR region_sum "${region_sum} + ${count_region_${region_name}}")
+endforeach()
+if(NOT region_sum EQUAL row_count)
+  message(FATAL_ERROR "sweep: the region counts add up to ${region_sum}, not the ${row_count} rows")
+endif()
+# A loaded row names its region, so its region column is pal or ntsc.
+string(REGEX MATCHALL "\tpal\t|\tntsc\t" tsv_loaded "${tsv_text}")
+list(LENGTH tsv_loaded loaded_row_count)
+set(source_sum 0)
+foreach(source_name IN ITEMS option header name default)
+  math(EXPR source_sum "${source_sum} + ${count_source_${source_name}}")
+endforeach()
+if(NOT source_sum EQUAL loaded_row_count)
+  message(FATAL_ERROR
+    "sweep: the source counts add up to ${source_sum}, not the ${loaded_row_count} loaded rows")
+endif()
+
+set(press_line "${PRESS}")
+if(PRESS STREQUAL "")
+  set(press_line "none")
+endif()
 set(counts "")
 foreach(outcome IN LISTS outcomes)
   string(APPEND counts "${outcome}: ${count_${outcome}}\n")
@@ -244,5 +377,13 @@ foreach(reason IN LISTS reasons)
 endforeach()
 file(WRITE "${out_dir}/report.txt"
   "titles: ${title_count}\nframes: ${FRAMES}\nwindow: ${WINDOW}\ntimeout: ${TIMEOUT}\n"
-  "${counts}refused by reason:\n${by_reason}")
+  "press: ${press_line}\n"
+  "${counts}"
+  "region pal: ${count_region_pal}\nregion ntsc: ${count_region_ntsc}\n"
+  "region unknown: ${count_region_unknown}\n"
+  "source option: ${count_source_option}\nsource header: ${count_source_header}\n"
+  "source name: ${count_source_name}\nsource default: ${count_source_default}\n"
+  "pal by name: ${count_pal_by_name}\nntsc by default: ${count_ntsc_by_default}\n"
+  "pal name fell back to ntsc: ${count_pal_name_fell_back}\n"
+  "refused by reason:\n${by_reason}")
 message(STATUS "${title_count} titles\n${counts}results in ${out_dir}")

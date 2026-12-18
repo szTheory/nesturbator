@@ -5,10 +5,17 @@
  *                            Source: https://www.nesdev.org/wiki/CPU_unofficial_opcodes
  *   sweep_fixture pal FILE   writes a mapper 4, submapper 4 image with PAL timing, which the
  *                            loader refuses for its submapper
+ *   sweep_fixture fallback FILE
+ *                            writes a mapper 4, submapper 4 image with "either" timing: a
+ *                            name-picked PAL is refused, and Auto loads it at NTSC with the
+ *                            shared fallback notice
  *   sweep_fixture --version  answers as a runner does, so that this program can stand in for one
- *   sweep_fixture --frames 1 --audio-window 1:1
- *                            answers the sweep's probe as a runner does; with SWEEP_FIXTURE_OLD
- *                            set in the environment it exits 2, as a runner without the option
+ *   sweep_fixture ... --frames N [--press BUTTON@FRAME] --info --audio-window FIRST:LAST
+ *                            answers the sweep's probe as a runner does, with or without a press;
+ *                            with SWEEP_FIXTURE_OLD set in the environment it exits 2, as a runner
+ *                            without the option
+ *   sweep_fixture ... --rom FILE ... --press BUTTON@FRAME
+ *                            answers a pressed title run: PAL from the name, and non-silent
  *   sweep_fixture ...        anything else aborts: a runner that crashes
  */
 #include <stdio.h>
@@ -16,6 +23,15 @@
 #include <string.h>
 
 #include "ines.h"
+
+static int has_argument(int argc, char **argv, const char *wanted)
+{
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], wanted) == 0)
+            return 1;
+    }
+    return 0;
+}
 
 static int write_image(const char *path, int pal)
 {
@@ -49,20 +65,65 @@ static int write_image(const char *path, int pal)
     return fclose(file) != 0;
 }
 
+/* A mapper 4/submapper 4 NES 2.0 image with "either" timing (byte 12 = 2). Under a PAL
+ * preference the timing resolves PAL and the board is refused; under Auto it resolves NTSC and
+ * the board loads, which is the name-picked fallback path. */
+static int write_fallback(const char *path)
+{
+    static const uint8_t jump[] = {0x4cu, 0x00u, 0x80u}; /* JMP $8000 */
+    static uint8_t image[16u + 2u * INES_PRG_BANK + INES_CHR_BANK];
+    struct ines_spec spec;
+    size_t size;
+    FILE *file;
+
+    memset(&spec, 0, sizeof spec);
+    spec.mapper = 4u;
+    spec.submapper = 4u;
+    spec.nes2 = 1u;
+    spec.prg_16k = 2u;
+    spec.chr_8k = 1u;
+    spec.prg_code = jump;
+    spec.prg_code_len = sizeof jump;
+    spec.nmi_vector = 0x8000u;
+    spec.reset_vector = 0x8000u;
+    spec.irq_vector = 0x8000u;
+    size = ines_build(image, sizeof image, &spec);
+    if (size == 0u)
+        return 1;
+    image[12] = 2u; /* NES 2.0 timing "either" */
+    if ((file = fopen(path, "wb")) == NULL)
+        return 1;
+    if (fwrite(image, 1u, size, file) != size) {
+        fclose(file);
+        return 1;
+    }
+    return fclose(file) != 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "jam") == 0)
         return write_image(argv[2], 0);
     if (argc == 3 && strcmp(argv[1], "pal") == 0)
         return write_image(argv[2], 1);
+    if (argc == 3 && strcmp(argv[1], "fallback") == 0)
+        return write_fallback(argv[2]);
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
         puts("nesturbator-run 0.0.0");
         return 0;
     }
-    if (argc == 5 && strcmp(argv[1], "--frames") == 0 && strcmp(argv[3], "--audio-window") == 0) {
+    /* The probe carries no title and may carry the configured press. */
+    if (!has_argument(argc, argv, "--rom")) {
         if (getenv("SWEEP_FIXTURE_OLD") != NULL)
             return 2;
+        puts("info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default");
         puts("audio frames 1-1 silent");
+        return 0;
+    }
+    /* A pressed title run stands in for a game that answers Start and is heard. */
+    if (has_argument(argc, argv, "--press")) {
+        puts("info region=pal fps=322445/6448 sample_rate=48000/1 source=name");
+        puts("audio frames 1-1 non-silent");
         return 0;
     }
 #ifdef _MSC_VER

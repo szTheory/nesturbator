@@ -1,12 +1,5 @@
 # Changelog
 
-## [0.1.41](https://github.com/szTheory/nesturbator/compare/v0.1.40...v0.1.41) (2026-12-18)
-
-
-### Features
-
-* load Punch-Out!!'s board under PAL and draw the PAL black border ([#159](https://github.com/szTheory/nesturbator/issues/159)) ([e192e47](https://github.com/szTheory/nesturbator/commit/e192e4727260108a31d5186d9c73363221d81bd6))
-
 ## [0.1.40](https://github.com/szTheory/nesturbator/compare/v0.1.39...v0.1.40) (2026-12-18)
 
 

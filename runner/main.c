@@ -1,7 +1,8 @@
 /* nesturbator-run: the headless runner.
  *
  *   nesturbator-run --frames N [--rom FILE] [--board fc-gmk] [--hash-frame N]... [--hash-audio]
- *                   [--audio-window FIRST:LAST] [--dump-frame N:FILE]...
+ *                   [--press BUTTON@FRAME]... [--audio-window FIRST:LAST]
+ *                   [--dump-frame N:FILE]...
  *   nesturbator-run --movie FILE [--rom FILE] [--board fc-gmk] [--hash-audio]
  *                   [--dump-frame N:FILE]...
  *   nesturbator-run --accuracycoin-page N --rom FILE --scoreboard FILE
@@ -25,6 +26,13 @@
  *
  * The hash is SHA-256 over the 256x240 native pixels as little-endian
  * uint16_t, row-major, top row first; never over the image (D-16).
+ *
+ * With --press BUTTON@FRAME (repeatable) the runner submits input on every frame instead of only
+ * under --movie: the named frame holds that button on player 1 and the next frame releases it.
+ * BUTTON is one of Up, Down, Left, Right, Select, Start, B or A, the libretro descriptors on
+ * player 1, in any case. A press sequence is exactly the scripted input a movie carries. It
+ * cannot be combined with --movie, --bench or an AccuracyCoin mode, its frame may not exceed
+ * --frames and must come after a loaded state's frame, and without the option nothing changes.
  *
  * With --audio-window FIRST:LAST (1-based, inclusive) it prints one line after the run, after
  * the audio hash lines: "audio frames FIRST-LAST silent" when every PCM sample of those frames is
@@ -59,7 +67,7 @@
  * (default break). --accuracycoin-page installs no stop handlers; a signal there has its default
  * action. A stop that missed a requested output (a --hash-frame, --hash-state, --state-at-frame
  * or --dump-frame beyond the last finished frame, an --audio-window ending beyond it,
- * --hash-audio, the end of a --movie) exits 1,
+ * --hash-audio, a --press whose frame was not reached, the end of a --movie) exits 1,
  * names the first such option on stderr after "not reached:" and prints no audio hash; a
  * --frames count not reached is not a failure. See runner/stop.h and the README section Stopping
  * the runner.
@@ -79,6 +87,7 @@
 #include "movie.h"
 #include "nesturbator.h"
 #include "ppm.h"
+#include "press.h"
 #include "reject.h"
 #include "region.h"
 #include "save.h"
@@ -96,7 +105,7 @@ static void print_usage(FILE *out)
         "usage: nesturbator-run (--frames N | --movie FILE | --bench N) [--rom FILE] [--board "
         "fc-gmk] [--region "
         "auto|ntsc|pal] [--info] [--hash-frame "
-        "N]... "
+        "N]... [--press BUTTON@FRAME]... "
         "[--hash-audio] [--dump-frame N:FILE]... [--save-dir DIR [--save-interval N]]\n"
         "                      [--state-at-frame N:FILE]... [--hash-state N]... "
         "[--load-state FILE]\n"
@@ -110,6 +119,9 @@ static void print_usage(FILE *out)
         "       nesturbator-run --help\n"
         "  --frames N           run N frames (N >= 1)\n"
         "  --movie FILE         replay a validated two-port movie\n"
+        "  --press BUTTON@FRAME hold BUTTON on player 1 for frame FRAME, then release it; "
+        "repeatable; BUTTON is Up, Down, Left, Right, Select, Start, B or A in any case; not "
+        "with --movie, --bench or AccuracyCoin\n"
         "  --bench N            time N frames (1 to 1000000) and print frame-time statistics to "
         "stderr; needs --rom\n"
         "  --bench-state        with --bench, also save and load the state after every frame and "
@@ -301,6 +313,9 @@ typedef struct options {
     uint64_t *bench_load_ns;
     uint8_t *bench_state_buf;
     const char *movie_path;
+    nesturbator_press *presses;
+    uint32_t press_count;
+    int *press_argi;
     const char *rom_path;
     enum nesturbator_board board;
     enum nesturbator_region_preference region_preference;
@@ -350,6 +365,8 @@ typedef struct options {
 
 static void free_options(options *o)
 {
+    free(o->presses);
+    free(o->press_argi);
     free(o->hash_frames);
     free(o->dump_frames);
     free((void *)o->dump_paths);
@@ -405,6 +422,8 @@ static int parse_raise_after(const char *text, options *o)
 static int parse_options(int argc, char **argv, options *o)
 {
     size_t n_args = (size_t)argc;
+    o->presses = (nesturbator_press *)malloc(n_args * sizeof *o->presses);
+    o->press_argi = (int *)malloc(n_args * sizeof *o->press_argi);
     o->hash_frames = (uint32_t *)malloc(n_args * sizeof *o->hash_frames);
     o->dump_frames = (uint32_t *)malloc(n_args * sizeof *o->dump_frames);
     o->dump_paths = (const char **)malloc(n_args * sizeof *o->dump_paths);
@@ -415,10 +434,10 @@ static int parse_options(int argc, char **argv, options *o)
     o->dump_argi = (int *)malloc(n_args * sizeof *o->dump_argi);
     o->state_argi = (int *)malloc(n_args * sizeof *o->state_argi);
     o->hash_state_argi = (int *)malloc(n_args * sizeof *o->hash_state_argi);
-    if (o->hash_states == NULL || o->hash_frames == NULL || o->dump_frames == NULL ||
-        o->dump_paths == NULL || o->state_frames == NULL || o->state_paths == NULL ||
-        o->hash_frame_argi == NULL || o->dump_argi == NULL || o->state_argi == NULL ||
-        o->hash_state_argi == NULL) {
+    if (o->presses == NULL || o->press_argi == NULL || o->hash_states == NULL ||
+        o->hash_frames == NULL || o->dump_frames == NULL || o->dump_paths == NULL ||
+        o->state_frames == NULL || o->state_paths == NULL || o->hash_frame_argi == NULL ||
+        o->dump_argi == NULL || o->state_argi == NULL || o->hash_state_argi == NULL) {
         fprintf(stderr, "nesturbator-run: out of memory\n");
         return RUNNER_EXIT_FAILURE;
     }
@@ -544,6 +563,11 @@ static int parse_options(int argc, char **argv, options *o)
                 return usage("--movie needs one file path");
             o->movie_path = value;
             o->movie_argi = i - 2;
+        } else if (strcmp(arg, "--press") == 0) {
+            if (!nesturbator_press_parse(value, &o->presses[o->press_count]))
+                return usage("--press needs BUTTON@FRAME, for example Start@120");
+            o->press_argi[o->press_count] = i - 2;
+            o->press_count++;
         } else if (strcmp(arg, "--dump-frame") == 0) {
             const char *path;
             if (!parse_dump(value, &n, &path)) {
@@ -615,6 +639,8 @@ static int parse_options(int argc, char **argv, options *o)
         (o->accuracy_page != 0u || o->accuracy_observe_page != 0u || o->accuracy_inventory != 0 ||
          o->accuracy_collect_dir != NULL))
         return usage("--audio-window cannot be combined with AccuracyCoin modes");
+    if (o->movie_path != NULL && o->press_count != 0u)
+        return usage("--press cannot be combined with --movie");
     if (o->bench_state != 0 && o->bench_frames == 0u)
         return usage("--bench-state requires --bench");
     if (o->bench_frames != 0u) {
@@ -622,6 +648,8 @@ static int parse_options(int argc, char **argv, options *o)
             return usage("--bench cannot be combined with --frames or --movie");
         if (o->rom_path == NULL)
             return usage("--bench needs --rom");
+        if (o->press_count != 0u)
+            return usage("--press cannot be combined with --bench");
         if (o->accuracy_page != 0u || o->accuracy_observe_page != 0u ||
             o->accuracy_inventory != 0 || o->accuracy_collect_dir != NULL)
             return usage("--bench cannot be combined with --accuracycoin-page");
@@ -650,7 +678,7 @@ static int parse_options(int argc, char **argv, options *o)
         if (o->accuracy_page != 2u && o->accuracy_page != 14u && o->accuracy_page != 17u)
             return usage("AccuracyCoin supports pages 2, 14 and 17");
         if (o->rom_path == NULL || o->scoreboard_path == NULL || o->movie_path != NULL ||
-            o->frames != 0u)
+            o->frames != 0u || o->press_count != 0u)
             return usage("AccuracyCoin page mode needs --rom and --scoreboard only");
         o->frames = 1800u;
     } else if (o->scoreboard_path != NULL) {
@@ -663,7 +691,7 @@ static int parse_options(int argc, char **argv, options *o)
             o->bench_frames != 0u || o->save_dir != NULL || o->save_interval != 0u ||
             o->raise_after_set != 0 || o->hash_audio != 0 || o->hash_count != 0u ||
             o->dump_count != 0u || o->state_count != 0u || o->hash_state_count != 0u ||
-            o->load_state_path != NULL)
+            o->load_state_path != NULL || o->press_count != 0u)
             return usage("AccuracyCoin inventory needs --rom only");
     }
     if (o->accuracy_collect_dir != NULL) {
@@ -674,7 +702,8 @@ static int parse_options(int argc, char **argv, options *o)
             o->raise_after_set != 0 || o->hash_audio != 0 || o->hash_count != 0u ||
             o->dump_count != 0u || o->state_count != 0u || o->hash_state_count != 0u ||
             o->load_state_path != NULL || o->accuracy_boot_cap != 0u ||
-            o->accuracy_navigation_cap != 0u || o->accuracy_execution_cap != 0u)
+            o->accuracy_navigation_cap != 0u || o->accuracy_execution_cap != 0u ||
+            o->press_count != 0u)
             return usage("AccuracyCoin collection needs --rom and one campaign directory only");
     }
     if (o->accuracy_observe_page != 0u) {
@@ -684,7 +713,7 @@ static int parse_options(int argc, char **argv, options *o)
             o->bench_frames != 0u || o->save_dir != NULL || o->save_interval != 0u ||
             o->raise_after_set != 0 || o->hash_audio != 0 || o->hash_count != 0u ||
             o->dump_count != 0u || o->state_count != 0u || o->hash_state_count != 0u ||
-            o->load_state_path != NULL || o->accuracy_collect_dir != NULL)
+            o->load_state_path != NULL || o->accuracy_collect_dir != NULL || o->press_count != 0u)
             return usage(
                 "AccuracyCoin observation needs --rom, --frames and --accuracycoin-output only");
     } else if (o->accuracy_output_dir != NULL) {
@@ -871,6 +900,13 @@ static int check_frame_limits(const options *o)
     char why[160];
     if (o->raise_after_set != 0 && o->raise_after_frame > o->frames)
         return usage("--raise-after N is beyond --frames");
+    for (uint32_t k = 0; k < o->press_count; k++) {
+        if (o->presses[k].frame > o->frames) {
+            snprintf(why, sizeof why, "--press %lu is beyond the requested frame count",
+                     (unsigned long)o->presses[k].frame);
+            return usage(why);
+        }
+    }
     if (o->audio_window_last > o->frames) {
         snprintf(why, sizeof why, "--audio-window %lu is beyond the requested frame count",
                  (unsigned long)o->audio_window_last);
@@ -911,6 +947,15 @@ static int check_ranges(const options *o, uint64_t k_frame)
         snprintf(why, sizeof why, "--frames %lu is before the loaded state's frame %lu",
                  (unsigned long)o->frames, (unsigned long)k_frame);
         return usage(why);
+    }
+    for (uint32_t k = 0; k < o->press_count; k++) {
+        /* The loop resumes at the state's frame plus one, so a press at K itself could never
+           run; it is refused like a --hash-frame that is not after the state. */
+        if (o->presses[k].frame <= k_frame) {
+            snprintf(why, sizeof why, "--press %lu is not after the loaded state's frame %lu",
+                     (unsigned long)o->presses[k].frame, (unsigned long)k_frame);
+            return usage(why);
+        }
     }
     if (o->audio_window_last != 0u && o->audio_window_first <= k_frame) {
         snprintf(why, sizeof why, "--audio-window %lu is not after the loaded state's frame %lu",
@@ -973,6 +1018,11 @@ static int report_unmet(const options *o, uint64_t done_frame)
         if (o->dump_frames[k] > done_frame)
             UNMET_PICK(o->dump_argi[k], "--dump-frame %lu:%s", (unsigned long)o->dump_frames[k],
                        o->dump_paths[k]);
+    }
+    for (k = 0; k < o->press_count; k++) {
+        if (o->presses[k].frame > done_frame)
+            UNMET_PICK(o->press_argi[k], "--press at frame %lu",
+                       (unsigned long)o->presses[k].frame);
     }
     if (o->audio_window_last > done_frame)
         UNMET_PICK(o->audio_window_argi, "--audio-window %lu:%lu",
@@ -1370,6 +1420,18 @@ int main(int argc, char **argv)
             st = nesturbator_set_input(inst, &input);
             if (st != NESTURBATOR_OK) {
                 fprintf(stderr, "nesturbator-run: cannot set movie input at frame %u\n", f);
+                status = RUNNER_EXIT_FAILURE;
+                break;
+            }
+        } else if (opt.press_count != 0u) {
+            nesturbator_input input;
+            memset(&input, 0, sizeof input);
+            input.size = (uint32_t)sizeof input;
+            input.buttons[0] = nesturbator_press_mask(opt.presses, opt.press_count, f);
+            input.buttons[1] = 0u;
+            st = nesturbator_set_input(inst, &input);
+            if (st != NESTURBATOR_OK) {
+                fprintf(stderr, "nesturbator-run: cannot set press input at frame %u\n", f);
                 status = RUNNER_EXIT_FAILURE;
                 break;
             }
