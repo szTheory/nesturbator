@@ -26,6 +26,19 @@ add_test(NAME hygiene.action_pins.good
   COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}/fixtures
     -DFILE=pins_good.yml -P ${pins})
 
+# A cast of a bitwise-NOT constant to a narrower type is an MSVC-only error
+# (C4310) under warnings-as-errors; pull-request CI is Linux only, so this is
+# the only local detection before a release. The fixtures show the check fails
+# on the rejected shape and passes on the corrected one.
+set(casts ${PROJECT_SOURCE_DIR}/tests/cmake/no_truncating_constant_cast.cmake)
+add_test(NAME hygiene.truncating_constant_cast
+  COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${casts})
+add_test(NAME hygiene.truncating_constant_cast.bad
+  COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/cast_bad -P ${casts})
+set_tests_properties(hygiene.truncating_constant_cast.bad PROPERTIES WILL_FAIL TRUE)
+add_test(NAME hygiene.truncating_constant_cast.good
+  COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/cast_good -P ${casts})
+
 # Every timeout-minutes line names the run it was measured from. The two
 # fixtures show the check fails on a bare value and passes on a run ID.
 set(timeouts ${PROJECT_SOURCE_DIR}/tests/cmake/timeout_comments.cmake)
@@ -102,6 +115,8 @@ set_tests_properties(
   hygiene.nightly_workflow_policy hygiene.nightly_workflow_policy.selftest hygiene.format
   hygiene.ci_required_rollup hygiene.ci_release_push_policy hygiene.ci_release_push_policy.selftest
   hygiene.release_version_format hygiene.ci_job_set hygiene.ci_job_set.selftest
+  hygiene.truncating_constant_cast hygiene.truncating_constant_cast.bad
+  hygiene.truncating_constant_cast.good
   PROPERTIES LABELS hygiene)
 
 set_tests_properties(hygiene.ci_release_push_policy hygiene.ci_release_push_policy.selftest
