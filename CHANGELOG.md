@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.42](https://github.com/szTheory/nesturbator/compare/v0.1.41...v0.1.42) (2026-12-18)
+
+
+### Features
+
+* press buttons on a script and report each swept game's region ([#161](https://github.com/szTheory/nesturbator/issues/161)) ([5fe5ee6](https://github.com/szTheory/nesturbator/commit/5fe5ee6db83223dea1ec618a195d5857ea3e2980))
+
 ## [0.1.41](https://github.com/szTheory/nesturbator/compare/v0.1.40...v0.1.41) (2026-12-18)
 
 
