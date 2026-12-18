@@ -87,7 +87,6 @@ enum invalid_profile {
     INVALID_RESERVED_TIMING,
     INVALID_MISC_HEADER,
     INVALID_MISC_HEADER_14,
-    INVALID_MISC_HEADER_15,
     INVALID_DENDY_REGION,
     INVALID_SHORT_FILE,
     INVALID_TRAILING_FILE,
@@ -241,9 +240,6 @@ static size_t build_invalid(enum invalid_profile which, const uint8_t *valid, si
     case INVALID_MISC_HEADER_14:
         out[14] = 1u;
         break;
-    case INVALID_MISC_HEADER_15:
-        out[15] = 1u;
-        break;
     case INVALID_DENDY_REGION:
         out[12] = 3u;
         break;
@@ -268,8 +264,8 @@ static void test_profile_refusals_are_transactional(void)
         INVALID_CHR_NVRAM,      INVALID_CHR_ABSENT,      INVALID_CHR_RAM_BOARD,
         INVALID_TRAINER,        INVALID_BATTERY,         INVALID_FOUR_SCREEN,
         INVALID_CONSOLE,        INVALID_RESERVED_TIMING, INVALID_MISC_HEADER,
-        INVALID_MISC_HEADER_14, INVALID_MISC_HEADER_15,  INVALID_DENDY_REGION,
-        INVALID_SHORT_FILE,     INVALID_TRAILING_FILE,
+        INVALID_MISC_HEADER_14, INVALID_DENDY_REGION,    INVALID_SHORT_FILE,
+        INVALID_TRAILING_FILE,
     };
     struct mmc2_allocator_counts counts = {0u, 0u};
     const size_t size = mmc2_fixture_build(image, sizeof image, 1u);

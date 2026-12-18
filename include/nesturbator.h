@@ -543,7 +543,9 @@ nesturbator_status nesturbator_set_rom_cheats(nesturbator *inst, const nesturbat
 void nesturbator_destroy(nesturbator *inst);
 
 /* Copies one bounded iNES v1 or NES 2 image into the instance. This entry point retains its
-   original strict NTSC contract: NES 2 timing byte 12 must be exactly zero. Supported
+   original strict NTSC contract: NES 2 timing byte 12 must be exactly zero. NES 2 byte 15
+   (default expansion device) is accepted with any value and ignored, except for FC-GMK; bytes
+   13 and 14 stay refused. Supported
    boards are mapper 0 (NROM: 16 or 32 KiB PRG), mapper 1 (MMC1, submapper 0,
    or 5 with 32 KiB PRG: PRG a power of two from 32 to 512 KiB, 512 KiB only
    with 8 KiB CHR; 8 to 128 KiB CHR ROM or 8 KiB CHR RAM; PRG RAM of 0, 8, 16
@@ -618,7 +620,8 @@ nesturbator_status nesturbator_load_cartridge_region(nesturbator *inst, const vo
                                                      enum nesturbator_region_preference preference);
 /* Supported NTSC FC-GMK requires explicit selection, mapper 69, clean iNES 1
    or NES 2 submapper 0, exactly 256 KiB PRG ROM and 128 KiB CHR ROM,
-   and no trainer, battery, cartridge RAM or four-screen storage. NES 2 requires
+   and no trainer, battery, cartridge RAM or four-screen storage. NES 2 byte 15 must be zero
+   for this profile. NES 2 requires
    linear size fields and NTSC timing or dual-region timing with explicit
    NTSC preference. Selection applies only to this call. The other loaders
    continue to refuse mapper 69. Refusal leaves the active cartridge unchanged.
@@ -1014,8 +1017,8 @@ uint64_t nesturbator_save_generation(const nesturbator *inst);
  *   20  2  mapper id
  *   22  1  submapper
  *   23  1  region, 0 for NTSC or 1 for PAL
- *   24  4  ROM CRC-32 (IEEE, reflected polynomial 0xEDB88320) of the 16 iNES header bytes, the
- *          PRG ROM and the CHR ROM; not CHR RAM, not the trainer
+ *   24  4  ROM CRC-32 (IEEE, reflected polynomial 0xEDB88320) of the 16 iNES header bytes (byte 15
+ *          counted as zero), the PRG ROM and the CHR ROM; not CHR RAM, not the trainer
  *   28  4  state CRC-32 of every byte of the state except these four
  *   32  8  frame_number
  *   40  8  ticks
