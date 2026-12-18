@@ -28,6 +28,9 @@ struct cartridge_layout {
     enum nesturbator_region region;
 };
 
+/* The PAL allowlist. Punch-Out!! (MMC2, mapper 9) is admitted with submapper 0
+   only; its 128 KiB PRG and 128 KiB CHR geometry is enforced by board_profile_ok,
+   not by this list (NESdev Wiki "MMC2", HWP.15). */
 static int pal_board_allowed(uint16_t mapper, uint8_t submapper)
 {
     switch (mapper) {
@@ -35,6 +38,7 @@ static int pal_board_allowed(uint16_t mapper, uint8_t submapper)
     case 1u:
     case 4u:
     case 7u:
+    case 9u:
         return submapper == 0u;
     case 2u:
     case 3u:

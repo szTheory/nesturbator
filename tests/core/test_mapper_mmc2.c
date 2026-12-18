@@ -448,8 +448,9 @@ static void test_exponent_profile_encoding_and_ntsc_refusals(void)
     image[9] = 0xffu;
     CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, size), NESTURBATOR_OK);
 
-    /* This core is NTSC-only. PAL and dual-region headers must refuse the new
-       image transactionally; no later region API is part of this profile. */
+    /* The non-regional loader runs NTSC only: a NES 2.0 header that carries a
+       regional timing byte must refuse the new image transactionally. The
+       regional loader is the API that admits PAL. */
     struct nesturbator *nes = (struct nesturbator *)inst;
     image[12] = 1u;
     check_rejected_without_change(nes, image, size, &counts);
@@ -1211,6 +1212,52 @@ static void test_legacy_ines_boots(void)
     nesturbator_destroy(inst);
 }
 
+/* PAL-01: the regional loader admits mapper 9/submapper 0 under a PAL preference.
+   A NES 2.0 image with timing 1 declares PAL under Auto, and byte 12 zero keeps
+   the mapper 9 NTSC path unchanged. */
+static void test_pal_admission(void)
+{
+    static uint8_t image[MMC2_FIXTURE_CAP];
+    struct mmc2_allocator_counts counts = {0u, 0u};
+    nesturbator *inst = make_instance(&counts);
+    size_t size;
+
+    CHECK(inst != NULL);
+    if (inst == NULL)
+        return;
+
+    /* Legacy iNES 1: a PAL preference admits the board and one frame runs. */
+    size = mmc2_fixture_build_format(image, sizeof image, 0u, 0u);
+    CHECK_EQ_U64(size, MMC2_FIXTURE_CAP);
+    if (size == MMC2_FIXTURE_CAP) {
+        CHECK_EQ_U64(
+            nesturbator_load_cartridge_region(inst, image, size, NESTURBATOR_REGION_PREFERENCE_PAL),
+            NESTURBATOR_OK);
+        CHECK_EQ_U64(nesturbator_get_region(inst), NESTURBATOR_REGION_PAL);
+        run_frame(inst);
+    }
+
+    /* NES 2.0 timing 1 declares PAL, so Auto reports PAL. */
+    size = mmc2_fixture_build_format(image, sizeof image, 0u, 1u);
+    CHECK_EQ_U64(size, MMC2_FIXTURE_CAP);
+    if (size == MMC2_FIXTURE_CAP) {
+        image[12] = 1u;
+        CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, image, size,
+                                                       NESTURBATOR_REGION_PREFERENCE_AUTO),
+                     NESTURBATOR_OK);
+        CHECK_EQ_U64(nesturbator_get_region(inst), NESTURBATOR_REGION_PAL);
+
+        /* Byte 12 zero declares NTSC: the mapper 9 NTSC path is unchanged. */
+        image[12] = 0u;
+        CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, image, size,
+                                                       NESTURBATOR_REGION_PREFERENCE_AUTO),
+                     NESTURBATOR_OK);
+        CHECK_EQ_U64(nesturbator_get_region(inst), NESTURBATOR_REGION_NTSC);
+    }
+
+    nesturbator_destroy(inst);
+}
+
 /* CART-03 refusal: a legacy iNES 1 mapper 9 image with a trainer is still refused, and the
    live instance is untouched. The row table has no trainer field, so the 512 bytes are inserted
    here at offset 16 with flag-6 bit 2 set. */
@@ -1241,6 +1288,7 @@ int main(void)
     test_prg_banks_registers_and_mirroring();
     test_exponent_profile_encoding_and_ntsc_refusals();
     test_legacy_ines_boots();
+    test_pal_admission();
     test_legacy_ines_trainer_refused();
     test_pattern_read_returns_old_bank_then_updates_latch();
     test_rendering_ppudata_defers_raw_v_and_reads_ale_once();

@@ -8,7 +8,7 @@
   },
   "compatibility": {
     "abi": 1,
-    "behaviour_revision": 26,
+    "behaviour_revision": 27,
     "state_format": 13
   },
   "region": {

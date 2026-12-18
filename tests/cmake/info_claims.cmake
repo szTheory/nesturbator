@@ -309,6 +309,96 @@ function(nesturbator_info__support_text text source out_error)
   set(${out_error} "" PARENT_SCOPE)
 endfunction()
 
+# WR-01: src/cartridge.c's pal_board_allowed is the source of truth for the PAL
+# allowlist. Every pair it admits must be named in the .info description, the copy
+# RetroArch shows, so a new admission cannot ship while the player-facing list still
+# refuses it. Reads the C switch rather than a second hand-written list.
+function(nesturbator_info__pal_pairs source_root out_pairs out_error)
+  set(${out_pairs} "" PARENT_SCOPE)
+  set(${out_error} "" PARENT_SCOPE)
+  set(cartridge_path "${source_root}/src/cartridge.c")
+  if(NOT EXISTS "${cartridge_path}")
+    set(${out_error} "${cartridge_path} does not exist" PARENT_SCOPE)
+    return()
+  endif()
+  file(READ "${cartridge_path}" cartridge)
+  string(FIND "${cartridge}" "static int pal_board_allowed(" start)
+  if(start LESS 0)
+    set(${out_error} "${cartridge_path}: missing pal_board_allowed" PARENT_SCOPE)
+    return()
+  endif()
+  string(SUBSTRING "${cartridge}" ${start} -1 body)
+  string(FIND "${body}" "}" end)
+  if(end LESS 0)
+    set(${out_error} "${cartridge_path}: unterminated pal_board_allowed" PARENT_SCOPE)
+    return()
+  endif()
+  string(SUBSTRING "${body}" 0 ${end} body)
+  set(pairs "")
+  set(rest "${body}")
+  while(TRUE)
+    string(FIND "${rest}" "return submapper" ret)
+    if(ret LESS 0)
+      break()
+    endif()
+    string(SUBSTRING "${rest}" 0 ${ret} head)
+    string(SUBSTRING "${rest}" ${ret} -1 tail)
+    string(FIND "${tail}" ";" semi)
+    if(semi LESS 0)
+      set(${out_error} "${cartridge_path}: unterminated pal_board_allowed return"
+        PARENT_SCOPE)
+      return()
+    endif()
+    string(SUBSTRING "${tail}" 0 ${semi} ret_stmt)
+    string(SUBSTRING "${tail}" ${semi} -1 rest)
+    if(ret_stmt MATCHES "submapper == 0u")
+      set(submax 0)
+    elseif(ret_stmt MATCHES "submapper <= 1u")
+      set(submax 1)
+    else()
+      set(${out_error}
+        "${cartridge_path}: unrecognized pal_board_allowed return [${ret_stmt}]"
+        PARENT_SCOPE)
+      return()
+    endif()
+    string(REGEX MATCHALL "case ([0-9]+)u:" case_tokens "${head}")
+    list(LENGTH case_tokens case_count)
+    if(case_count EQUAL 0)
+      set(${out_error} "${cartridge_path}: pal_board_allowed return without cases"
+        PARENT_SCOPE)
+      return()
+    endif()
+    foreach(token IN LISTS case_tokens)
+      string(REGEX REPLACE "^case ([0-9]+)u:$" "\\1" mapper "${token}")
+      foreach(sub RANGE 0 ${submax})
+        list(APPEND pairs "${mapper}/${sub}")
+      endforeach()
+    endforeach()
+  endwhile()
+  if(NOT pairs)
+    set(${out_error} "${cartridge_path}: pal_board_allowed admits no pairs" PARENT_SCOPE)
+    return()
+  endif()
+  set(${out_pairs} "${pairs}" PARENT_SCOPE)
+endfunction()
+
+function(nesturbator_info_pal_allowlist_check description source_root out_error)
+  set(${out_error} "" PARENT_SCOPE)
+  nesturbator_info__pal_pairs("${source_root}" pairs error)
+  if(error)
+    set(${out_error} "${error}" PARENT_SCOPE)
+    return()
+  endif()
+  foreach(pair IN LISTS pairs)
+    if(NOT "${description}" MATCHES "(^|[^0-9/])${pair}([^0-9/]|$)")
+      set(${out_error}
+        "libretro .info description omits PAL pair ${pair} that pal_board_allowed admits"
+        PARENT_SCOPE)
+      return()
+    endif()
+  endforeach()
+endfunction()
+
 function(nesturbator_info_support_check info_path readme_path header_path out_error)
   set(${out_error} "" PARENT_SCOPE)
   nesturbator_info_check("${info_path}" error)
@@ -338,6 +428,12 @@ function(nesturbator_info_support_check info_path readme_path header_path out_er
       return()
     endif()
   endforeach()
+  nesturbator_info_pal_allowlist_check("${NESTURBATOR_INFO_V_description}"
+    "${CMAKE_CURRENT_LIST_DIR}/../.." error)
+  if(error)
+    set(${out_error} "${error}" PARENT_SCOPE)
+    return()
+  endif()
 endfunction()
 
 # D-18: configure fails when the claimed level's proving tests are not registered. Call it
@@ -638,7 +734,11 @@ string(REPLACE "FC-GMK requires explicit selection" "FC-GMK is detected automati
   fc_gmk_mutation "${valid_info}")
 expect_support_error(fc_gmk_auto "${fc_gmk_mutation}" "${valid_readme}" "${valid_header}"
   "missing or incorrect FC-GMK support clause")
-message(STATUS "info_claims self-test: MMC2, MMC3 and FC-GMK support controls passed")
+# WR-01: every pair pal_board_allowed admits must be named in the .info description.
+string(REPLACE ", 7/0 and 9/0" " and 7/0" missing_pal_pair_info "${valid_info}")
+expect_support_error(missing_pal_pair "${missing_pal_pair_info}" "${valid_readme}"
+  "${valid_header}" "omits PAL pair 9/0")
+message(STATUS "info_claims self-test: MMC2, MMC3, FC-GMK and PAL allowlist controls passed")
 
 # The configure-time guard in a scratch project: all the tests registered configures, and with
 # one of the claim's tests omitted it fails and names the level and the test.

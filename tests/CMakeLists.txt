@@ -482,8 +482,16 @@ nesturbator_runner_test(NAME runner.region.fc_gmk_default
   EXIT 0
   EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
   FIXTURES_REQUIRED runner_region)
-nesturbator_runner_test(NAME runner.region.fallback_mapper9
+# A European mapper 9 name loads PAL now that 9/0 is in the PAL allowlist.
+nesturbator_runner_test(NAME runner.region.name_pal_mmc2
   ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC2.nes" --info
+  EXIT 0
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name"
+  FIXTURES_REQUIRED runner_region)
+# A name-picked PAL that still cannot load retries as Auto: this NES 2.0 image
+# declares "either" timing, so Auto resolves NTSC and the board loads.
+nesturbator_runner_test(NAME runner.region.fallback_submapper
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC3 Sub4.nes" --info
   EXIT 0
   EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
   EXPECT_ERR "the file name selects PAL, but this cartridge loads only at NTSC; running it at NTSC"
@@ -497,9 +505,10 @@ nesturbator_runner_test(NAME runner.region.fallback_refused
   EXPECT_NO_ERR "the file name selects PAL, but this cartridge loads only at NTSC; running it at NTSC"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.explicit_pal_refused
-  ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC2.nes" --region pal --info
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) Header NTSC.nes" --region pal --info
   EXIT 1
-  EXPECT_ERR "mapper 9 is not supported with PAL timing"
+  EXPECT_ERR "region conflict: the header declares NTSC, the region preference is PAL"
+  EXPECT_NO_ERR "the file name selects PAL, but this cartridge loads only at NTSC; running it at NTSC"
   FIXTURES_REQUIRED runner_region)
 
 function(runner_state_case case)

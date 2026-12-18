@@ -31,7 +31,7 @@ See [archive contents and installation](#downloads-and-archives) and
   9 (MMC2). In C, use `nesturbator_load_cartridge` for the ordinary NTSC
   path. Check the [board and layout limits](#the-runner) for your image.
 - **PAL** supports mapper/submapper pairs 0/0, 1/0, 2/0, 2/1, 3/0, 3/1,
-  4/0, and 7/0, subject to the same board and layout checks. In C, call
+  4/0, 7/0, and 9/0, subject to the same board and layout checks. In C, call
   `nesturbator_load_cartridge_region` with a PAL preference or Auto for an
   explicitly PAL image. See [regional cartridge admission](#regional-cartridge-admission)
   for metadata rules, preference conflicts, and Dendy refusal.
@@ -91,7 +91,7 @@ on standard error; in RetroArch it is one warning-level on-screen message.
 
 ## Save compatibility
 
-The current implementation uses ABI 1, behavior revision 26, and native snapshot format 13.
+The current implementation uses ABI 1, behavior revision 27, and native snapshot format 13.
 A snapshot must match the loaded ROM, mapper/submapper, selected board and resolved region.
 The core refuses formats 1 through 12 and provides no converter. If you rely
 on an older snapshot, resume it with the version that wrote it and save
@@ -1460,12 +1460,14 @@ header and payload-size checks; the regional route does not relax them.
 | 3/0, 3/1 | CNROM: 16 or 32 KiB PRG and 8, 16 or 32 KiB CHR ROM |
 | 4/0 | MMC3: 16-512 KiB power-of-two PRG, 8-256 KiB CHR ROM or 8 KiB CHR RAM, and its existing 0/8 KiB PRG RAM profiles |
 | 7/0 | AxROM: 32-256 KiB PRG in 32 KiB banks and declared 8 KiB CHR RAM |
+| 9/0 | MMC2: 128 KiB PRG and 128 KiB CHR ROM in 8 and 16 KiB banks; no trainer or RAM |
 
 Applicable legacy iNES forms use submapper zero and the same board geometry.
-Mapper 2/2, mapper 3/2, MMC3/4, MMC1/5, AxROM/2 and MMC2/0 remain available
-through their current NTSC admission where already supported, but are not in the
-PAL allowlist. A valid NROM metadata pair does not bypass its 16/32 KiB PRG or
-8 KiB CHR requirement.
+Mapper 2/2, mapper 3/2, MMC3/4, MMC1/5 and AxROM/2 remain available through
+their current NTSC admission where already supported, but are not in the PAL
+allowlist. Mapper 9/0 is admitted only with the exact 128 KiB PRG and 128 KiB
+CHR geometry above. A valid NROM metadata pair does not bypass its 16/32 KiB PRG
+or 8 KiB CHR requirement.
 
 Invalid preferences and null required inputs return `NESTURBATOR_ERR_ARGUMENT`.
 Malformed metadata, preference conflicts, Dendy, unsupported board pairs and
@@ -1476,8 +1478,14 @@ region query returns NTSC for NULL or an unloaded instance. States require
 the same resolved region and preserve any unread PAL PCM. PAL uses 32 half-master ticks per CPU cycle, with M2 edges
 at +13 and +32, and 10 ticks per PPU dot. Its raster is 312 lines of 341 dots,
 with pre-render line 311, vblank from line 241 dot 1 to line 311 dot 1, no odd
-frame shortening, and the 2C07 OAM refresh window on lines 265–310. PAL reports
-the exact frame rate 322445/6448 and 48 kHz audio. Public frames target absolute
+frame shortening, and the 2C07 OAM refresh window on lines 265–310. The
+picture carries the console's black border: the top scanline and the leftmost
+and rightmost two pixels of every line are black regardless of the backdrop,
+and the bottom line is not cropped. The
+[NESdev Overscan page](https://www.nesdev.org/wiki/Overscan) states this in its
+PAL section, but cites NESdev BBS threads rather than hardware documentation,
+so it is the best available statement, not a measured specification. PAL
+reports the exact frame rate 322445/6448 and 48 kHz audio. Public frames target absolute
 nominal endpoints at 1,063,920 ticks per frame and carry instruction or DMA
 overshoot forward. PCM uses 640/709379 samples per tick, so each frame returns
 959 or 960 samples and eight frames return 7,678; generated samples stay in the
@@ -1569,7 +1577,7 @@ every platform. The bytes do not depend on pointer width, so 32-bit and 64-bit
 builds read each other's states. The library does no file I/O and never
 allocates for a state; the host owns the buffer and decides where states live.
 
-The current state format is 13 and the behavior revision is 26. Format 13
+The current state format is 13 and the behavior revision is 27. Format 13
 binds explicit board identity and stores the FC-GMK mapper registers, pending
 IRQ and full PSG state. Format 12 added PAL region identity and queued PCM in
 playback order. The library refuses formats 1 through 12. Format 11 added the pending
