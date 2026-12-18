@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.38](https://github.com/szTheory/nesturbator/compare/v0.1.37...v0.1.38) (2026-12-18)
+
+
+### Bug Fixes
+
+* accept NES 2.0 header byte 15 ([#153](https://github.com/szTheory/nesturbator/issues/153)) ([23a66c3](https://github.com/szTheory/nesturbator/commit/23a66c3173d95a0f7301f9c13914249d73eb4c3a))
+
 ## [0.1.37](https://github.com/szTheory/nesturbator/compare/v0.1.36...v0.1.37) (2026-12-17)
 
 
