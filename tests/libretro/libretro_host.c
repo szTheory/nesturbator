@@ -5587,7 +5587,7 @@ static void check_region_name_detection(void)
         CHECK(strstr(message_text, notice) == NULL);
         CHECK_EQ_U64((uint64_t)log_calls, 1u);
         CHECK(strstr(log_message, "four-screen cartridges are not supported") != NULL);
-        nrom[6] &= (uint8_t)~0x08u;
+        nrom[6] = (uint8_t)(nrom[6] & 0xF7u); /* clear the four-screen flag */
     }
 
     /* FC-GMK under Auto keeps its NTSC profile; the name is not consulted. */
