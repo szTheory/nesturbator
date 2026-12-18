@@ -1394,6 +1394,12 @@ images use the supplied preference, with `Auto` selecting NTSC. The active
 region stays fixed through soft reset; unload and no-content queries report
 NTSC.
 
+For a NES 2.0 image, header byte 15 (default expansion device) may hold any
+value and is ignored on every board except the FC-GMK profile, where it must be
+zero. Bytes 13 (console-specific data) and 14 (miscellaneous ROMs) must still be
+zero, and iNES 1 images still need bytes 8 to 15 zero. The value does not change
+how the game runs or its save states; expansion-port devices are not emulated.
+
 PAL admission is limited to the following mapper/submapper pairs. Every image
 must also pass the existing board's full PRG/CHR geometry, RAM, battery, trainer,
 header and payload-size checks; the regional route does not relax them.
@@ -1595,7 +1601,7 @@ The header is 64 bytes, every multi-byte field little-endian:
 | 20 | 2 | mapper id |
 | 22 | 1 | submapper |
 | 23 | 1 | region, 0 for NTSC and 1 for PAL |
-| 24 | 4 | ROM CRC-32 of the 16 header bytes, PRG ROM and CHR ROM |
+| 24 | 4 | ROM CRC-32 of the 16 header bytes (byte 15 counted as zero), PRG ROM and CHR ROM |
 | 28 | 4 | state CRC-32 of every byte except these four |
 | 32 | 8 | frame number |
 | 40 | 8 | ticks |
