@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.51](https://github.com/szTheory/nesturbator/compare/v0.1.50...v0.1.51) (2026-12-19)
+
+
+### Bug Fixes
+
+* **ci:** run the session matrix only where it is reliable ([#186](https://github.com/szTheory/nesturbator/issues/186)) ([d346dd7](https://github.com/szTheory/nesturbator/commit/d346dd736ba1fa74cb8df5c7312eea9ec4d033f5))
+
 ## [0.1.50](https://github.com/szTheory/nesturbator/compare/v0.1.49...v0.1.50) (2026-12-19)
 
 
