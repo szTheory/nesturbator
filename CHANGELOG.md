@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.43](https://github.com/szTheory/nesturbator/compare/v0.1.42...v0.1.43) (2026-12-19)
+
+
+### Features
+
+* add the MMC5 board and save state format 14 ([#169](https://github.com/szTheory/nesturbator/issues/169)) ([f167d5d](https://github.com/szTheory/nesturbator/commit/f167d5d20fd65001cdb1f8de73e721de007a2738))
+
 ## [0.1.42](https://github.com/szTheory/nesturbator/compare/v0.1.41...v0.1.42) (2026-12-18)
 
 
