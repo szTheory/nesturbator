@@ -1474,7 +1474,9 @@ Mapper 2/2, mapper 3/2, MMC3/4, MMC1/5 and AxROM/2 remain available through
 their current NTSC admission where already supported, but are not in the PAL
 allowlist. Mapper 9/0 is admitted only with the exact 128 KiB PRG and 128 KiB
 CHR geometry above. A valid NROM metadata pair does not bypass its 16/32 KiB PRG
-or 8 KiB CHR requirement.
+or 8 KiB CHR requirement. An MMC5 image at mapper 5/submapper 0 that passes the
+bounded profile is accepted with PAL timing; the `mapper N is not supported with
+PAL timing` line names only an image outside that profile.
 
 Invalid preferences and null required inputs return `NESTURBATOR_ERR_ARGUMENT`.
 Malformed metadata, preference conflicts, Dendy, unsupported board pairs and

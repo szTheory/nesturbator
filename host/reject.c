@@ -209,6 +209,9 @@ void nesturbator_host_reject_reason(const uint8_t *data, size_t size, enum nestu
             }
         }
     }
+    /* A mapper 5/submapper 0 image that passes the bounded profile loads as PAL, so it
+     * falls through to the generic line; only an image outside the profile names the
+     * PAL-timing sentence. */
     if (pal && loads_as_ntsc(data, size) && !loads_as_pal(data, size)) {
         /* A mapper the loader runs at PAL with submapper 0 can still refuse another one. */
         if (sub != 0u)
