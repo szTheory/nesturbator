@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.48](https://github.com/szTheory/nesturbator/compare/v0.1.47...v0.1.48) (2026-12-19)
+
+
+### Bug Fixes
+
+* raise the cleanup shard overhead budget for concurrent shards ([#180](https://github.com/szTheory/nesturbator/issues/180)) ([4f0c162](https://github.com/szTheory/nesturbator/commit/4f0c1627efa5ea7ea2ccb2b8771cdf074bbb586f))
+
 ## [0.1.47](https://github.com/szTheory/nesturbator/compare/v0.1.46...v0.1.47) (2026-12-19)
 
 
