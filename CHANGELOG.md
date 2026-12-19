@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.47](https://github.com/szTheory/nesturbator/compare/v0.1.46...v0.1.47) (2026-12-19)
+
+
+### Features
+
+* measure the library, tune CI and release the MMC5 milestone ([#178](https://github.com/szTheory/nesturbator/issues/178)) ([8190aa0](https://github.com/szTheory/nesturbator/commit/8190aa038915dfb2d598297da143f55024ead261))
+
 ## [0.1.46](https://github.com/szTheory/nesturbator/compare/v0.1.45...v0.1.46) (2026-12-19)
 
 
