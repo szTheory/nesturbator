@@ -2345,10 +2345,10 @@ Each title has one of seven outcomes:
 - `crashed`: the runner ended abnormally.
 - `failed`: the runner could not read or run the title for a reason that is not a refusal.
 
-Each title runs with `--info`. A title that loaded has a region, `pal` or `ntsc`, and a source
+Each title runs with `--info`. A title that loaded has a region, `pal` or `ntsc`, a source
 that says why: `option` (an explicit choice), `header` (a NES 2.0 region declaration), `name`
-(the file name), or `default` (NTSC). A refused, timed-out or crashed title may have no region,
-because the info line never reached the output.
+(the file name), or `default` (NTSC), and a mapper number. A refused, timed-out or crashed title
+may have no region or mapper, because the info line never reached the output.
 
 A European-named title is counted `pal` with source `name` when the header does not declare a
 region. When such a title cannot load at PAL and runs at NTSC instead, it is counted on the `pal
@@ -2357,10 +2357,13 @@ selected PAL but the cartridge loads only at NTSC, while a title that fell back 
 names its first error line instead.
 
 `OUT/report.txt` holds the settings, the seven outcome counts, the three region counts, the four
-source counts, `pal by name` (a PAL chosen from the file name), `ntsc by default`, `pal name fell
-back to ntsc`, then the refusal reasons. `OUT/titles.tsv` holds five tab-separated columns for
-each title: the outcome, the region, the source, a reason and the path relative to `LIBRARY` (a
-tab or line break inside a name is written as a space). The reason is the refusal sentence, the
+source counts, one `mapper <m>: <n>` line per mapper in numeric order (`none` first), an
+`outcomes by mapper:` block that splits the seven outcomes by mapper, `pal by name` (a PAL chosen
+from the file name), `ntsc by default`, `pal name fell back to ntsc`, then the refusal reasons.
+`OUT/titles.tsv` holds six tab-separated columns for each title: the outcome, the region, the
+source, the mapper, a reason and the path relative to `LIBRARY` (a tab or line break inside a
+name is written as a space). A title that never loaded has mapper `none`; a loaded title carries
+the mapper the runner reported on its `--info` line. The reason is the refusal sentence, the
 fallback notice, or for a failed title the runner's first error line, and empty otherwise. Titles
 appear only in the output folder, never on the console, so keep that folder private if the list
 of games is. An interrupted run leaves `report.txt` empty and `titles.tsv` partial, and it
