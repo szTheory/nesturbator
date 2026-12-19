@@ -119,6 +119,9 @@ set_tests_properties(
   hygiene.truncating_constant_cast.good
   PROPERTIES LABELS hygiene)
 
+# The push-policy self-test runs git and the policy mutations; it takes about
+# 2 s alone but crossed the old 5 s cap under a loaded host (2026-12-19), so the
+# cap carries real headroom while still bounding a hang.
 set_tests_properties(hygiene.ci_release_push_policy hygiene.ci_release_push_policy.selftest
   hygiene.ci_job_set hygiene.ci_job_set.selftest
-  PROPERTIES TIMEOUT 5)
+  PROPERTIES TIMEOUT 20)
