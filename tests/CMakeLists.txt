@@ -2064,6 +2064,27 @@ add_test(NAME vectors.registration_policy.self_test
 set_tests_properties(vectors.registration_policy.self_test PROPERTIES COST 200)
 endif()
 
+# 62-03 (TUNE-01, D-05): a removed registered test is a visible, reviewed
+# change. The committed inventory is generated from CTest's own registration;
+# check fails on a removal, prints an addition as a notice and caps the live
+# count. The UNIX guard matches the set the inventory was generated from: the
+# Windows ci-msvc lane registers a different set, so comparing it there would
+# report the POSIX-only tests as removals. NESTURBATOR_SHORT_RUNS (preset asan)
+# checks CTest metadata; sanitizers add nothing, and every ci leg runs it.
+if(UNIX AND NOT NESTURBATOR_SHORT_RUNS)
+  add_test(NAME ci.test_inventory
+    COMMAND ${CMAKE_COMMAND}
+      -DCTEST=${CMAKE_CTEST_COMMAND}
+      -DBUILD=${PROJECT_BINARY_DIR}
+      -DINVENTORY=${CMAKE_CURRENT_SOURCE_DIR}/cmake/test-inventory.txt
+      -DCAP=817
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_inventory.cmake)
+  add_test(NAME ci.test_inventory.self_test
+    COMMAND ${CMAKE_COMMAND} -DSELFTEST=ON
+      -DWORK=${CMAKE_CURRENT_BINARY_DIR}/test-inventory-selftest
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_inventory.cmake)
+endif()
+
 # Run-bound full-vector evidence contains the CTest inventory, including tests
 # outside the vector label. Only the 258 full-vector entries define this lane.
 add_test(NAME vectors.result_policy.self_test
