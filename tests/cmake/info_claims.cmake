@@ -33,6 +33,11 @@ set(NESTURBATOR_INFO_PINNED_core_options true)
 set(NESTURBATOR_INFO_PINNED_disk_control false)
 set(NESTURBATOR_INFO_PINNED_is_experimental true)
 
+# D-08/D-09: the bounded MMC5 limits and the pin-92 model limit are pinned once and
+# must appear with the same wording in the README, the public header and the .info.
+set(NESTURBATOR_MMC5_LIMITS_CLAUSE "MMC5 limits: the board implements all four PRG modes, all four CHR modes with 1 KiB pages and the 8x16 sprite/background split, the $5105 nametable map with CIRAM, ExRAM and fill, the $5C00-$5FFF ExRAM window, PRG RAM protect, the scanline IRQ with every documented clear condition and the split registers (stored but not acting); the multiplier is implemented but unexercised by the release trace. Extended attributes, a vertical split and expansion audio are out of scope. This is a bounded mapper-5 profile, not a broad MMC5 or title claim.")
+set(NESTURBATOR_MMC5_PIN92_SENTENCE "The board has no pin-92 strap; the PAL scanline-IRQ case proves the detector's timing independence on the owned fixture, not a PAL cartridge's hardware behavior.")
+
 # Reads key = "value" lines (blank lines and # comments skipped). Sets in the caller's scope
 # NESTURBATOR_INFO_KEYS (the keys in file order) and NESTURBATOR_INFO_V_<key>. out_error is
 # empty when the file is well formed: no empty file, no unparseable line, no duplicate key.
@@ -503,6 +508,57 @@ function(nesturbator_info_pal_allowlist_check description source_root out_error)
   endforeach()
 endfunction()
 
+# D-08/D-09: comment reflow and markdown wrapping must not change the pinned wording.
+# Normalize line endings, block-comment continuation markers and whitespace, then look
+# for the exact clause. A contradictory claim about a surface the clause puts out of
+# scope fails even when the clause itself is still present.
+function(nesturbator_info__mmc5_limits text source out_error)
+  set(${out_error} "" PARENT_SCOPE)
+  string(REPLACE "\r\n" "\n" normalized "${text}")
+  string(REPLACE "\n * " " " normalized "${normalized}")
+  string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${normalized}")
+  string(FIND "${normalized}" "${NESTURBATOR_MMC5_LIMITS_CLAUSE}" limits)
+  if(limits EQUAL -1)
+    set(${out_error} "${source}: missing MMC5 limits clause" PARENT_SCOPE)
+    return()
+  endif()
+  string(TOLOWER "${normalized}" lowered)
+  foreach(claim IN ITEMS
+      "expansion audio is supported"
+      "expansion audio is in scope"
+      "vertical split is implemented"
+      "vertical split is supported"
+      "extended attributes are implemented"
+      "broad MMC5 compatibility")
+    string(FIND "${lowered}" "${claim}" found)
+    if(NOT found EQUAL -1)
+      set(${out_error} "${source}: contradicts the MMC5 limits clause" PARENT_SCOPE)
+      return()
+    endif()
+  endforeach()
+  string(FIND "${normalized}" "${NESTURBATOR_MMC5_PIN92_SENTENCE}" pin92)
+  if(pin92 EQUAL -1)
+    set(${out_error} "${source}: missing pin-92 limit sentence" PARENT_SCOPE)
+    return()
+  endif()
+endfunction()
+
+function(nesturbator_info_mmc5_limits_check info_path readme_path header_path out_error)
+  set(${out_error} "" PARENT_SCOPE)
+  foreach(path IN ITEMS "${info_path}" "${readme_path}" "${header_path}")
+    if(NOT EXISTS "${path}")
+      set(${out_error} "${path} does not exist" PARENT_SCOPE)
+      return()
+    endif()
+    file(READ "${path}" text)
+    nesturbator_info__mmc5_limits("${text}" "${path}" error)
+    if(error)
+      set(${out_error} "${error}" PARENT_SCOPE)
+      return()
+    endif()
+  endforeach()
+endfunction()
+
 function(nesturbator_info_support_check info_path readme_path header_path out_error)
   set(${out_error} "" PARENT_SCOPE)
   nesturbator_info_check("${info_path}" error)
@@ -534,6 +590,11 @@ function(nesturbator_info_support_check info_path readme_path header_path out_er
   endforeach()
   nesturbator_info_pal_allowlist_check("${NESTURBATOR_INFO_V_description}"
     "${CMAKE_CURRENT_LIST_DIR}/../.." error)
+  if(error)
+    set(${out_error} "${error}" PARENT_SCOPE)
+    return()
+  endif()
+  nesturbator_info_mmc5_limits_check("${info_path}" "${readme_path}" "${header_path}" error)
   if(error)
     set(${out_error} "${error}" PARENT_SCOPE)
     return()
@@ -841,6 +902,32 @@ expect_support_error(mmc5_mapper "${wrong_mmc5_mapper}" "${valid_readme}" "${val
 string(REPLACE "CHR ROM only; " "" missing_mmc5_chr "${valid_info}")
 expect_support_error(missing_mmc5_chr_fact "${missing_mmc5_chr}" "${valid_readme}"
   "${valid_header}" "missing CHR ROM only fact")
+# D-08/D-09: the MMC5 limits clause and the pin-92 sentence are pinned in all three
+# live files. Each mutation below removes or contradicts one copy and must fail with a
+# named reason.
+string(REPLACE "${NESTURBATOR_MMC5_LIMITS_CLAUSE}" "" missing_limits_info "${valid_info}")
+expect_support_error(missing_mmc5_limits_info "${missing_limits_info}" "${valid_readme}"
+  "${valid_header}" "missing MMC5 limits clause")
+string(REPLACE "${NESTURBATOR_MMC5_LIMITS_CLAUSE}" "" missing_limits_readme "${valid_readme}")
+expect_support_error(missing_mmc5_limits_readme "${valid_info}" "${missing_limits_readme}"
+  "${valid_header}" "README.md: missing MMC5 limits clause")
+string(REPLACE "sprite/background" "sprite" missing_limits_header "${valid_header}")
+expect_support_error(missing_mmc5_limits_header "${valid_info}" "${valid_readme}"
+  "${missing_limits_header}" "header.h: missing MMC5 limits clause")
+string(REPLACE "refused with a warning.\"" "refused with a warning. Expansion audio is supported.\""
+  contradictory_limits_info "${valid_info}")
+expect_support_error(contradictory_mmc5_limits "${contradictory_limits_info}" "${valid_readme}"
+  "${valid_header}" "contradicts the MMC5 limits clause")
+string(REPLACE "refused with a warning.\"" "refused with a warning. A vertical split is implemented.\""
+  contradictory_split_info "${valid_info}")
+expect_support_error(contradictory_mmc5_split "${contradictory_split_info}" "${valid_readme}"
+  "${valid_header}" "contradicts the MMC5 limits clause")
+string(REPLACE "${NESTURBATOR_MMC5_PIN92_SENTENCE}" "" missing_pin92_info "${valid_info}")
+expect_support_error(missing_mmc5_pin92_info "${missing_pin92_info}" "${valid_readme}"
+  "${valid_header}" "missing pin-92 limit sentence")
+string(REPLACE "pin-92" "pin 92" missing_pin92_header "${valid_header}")
+expect_support_error(missing_mmc5_pin92_header "${valid_info}" "${valid_readme}"
+  "${missing_pin92_header}" "header.h: missing pin-92 limit sentence")
 set(duplicate_description "${valid_info}description = \"duplicate\"\n")
 expect_support_error(duplicate_description "${duplicate_description}" "${valid_readme}"
   "${valid_header}" "duplicate key description")
@@ -860,7 +947,7 @@ expect_support_error(missing_pal_pair "${missing_pal_pair_info}" "${valid_readme
 string(REPLACE ", 5/0" "" missing_pal_mmc5_info "${valid_info}")
 expect_support_error(missing_pal_mmc5_pair "${missing_pal_mmc5_info}" "${valid_readme}"
   "${valid_header}" "omits PAL pair 5/0")
-message(STATUS "info_claims self-test: MMC2, MMC3, MMC5, FC-GMK and PAL allowlist controls passed")
+message(STATUS "info_claims self-test: MMC2, MMC3, MMC5, FC-GMK, MMC5 limits and PAL allowlist controls passed")
 
 # The configure-time guard in a scratch project: all the tests registered configures, and with
 # one of the claim's tests omitted it fails and names the level and the test.
