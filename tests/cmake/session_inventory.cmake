@@ -1,7 +1,14 @@
 cmake_minimum_required(VERSION 3.25)
 
 # Exercise the registered inventory, including CTest's real label exclusion.
-set(expected retroarch.session.source_root retroarch.session.controls retroarch.session.readiness)
+set(expected
+  retroarch.session.source_root
+  retroarch.session.controls.interruption
+  retroarch.session.controls.cleanup
+  retroarch.session.controls.faults-1
+  retroarch.session.controls.faults-2
+  retroarch.session.shard_inventory
+  retroarch.session.readiness)
 if(SHORT_RUNS)
   set(expected)
 endif()

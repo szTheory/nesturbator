@@ -505,8 +505,8 @@ readiness-reporting interruption
 cleanup-request-failure cleanup
 tracer-prefix interruption
 missing-action interruption
-poll-sleep cleanup
-startup-lock-signal cleanup
+poll-sleep faults-1
+startup-lock-signal faults-1
 setup-failure cleanup
 wrong-readiness faults-2
 stalled-read faults-2
@@ -518,9 +518,9 @@ dropped-pause faults-2
 state-anchor faults-2
 host-died faults-2
 wrong-load-origin faults-1
-readiness-controls cleanup
-hosted-wrapper cleanup
-isolation cleanup
+readiness-controls interruption
+hosted-wrapper interruption
+isolation interruption
 interruption interruption
 complete faults-2
 '
