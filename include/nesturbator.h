@@ -54,7 +54,9 @@ extern "C" {
 #define NESTURBATOR_ABI_VERSION 1
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
-   the same inputs. Revision 28 adds the bounded NTSC MMC5 board (mapper 5):
+   the same inputs. Revision 29 admits PAL mapper-5 (MMC5) output where
+   revision 28 refused or fell back, while NTSC output is unchanged.
+   Revision 28 adds the bounded NTSC MMC5 board (mapper 5):
    all four PRG modes, all four CHR modes with 1 KiB pages and the 8x16 split,
    the $5105 nametable map with CIRAM, ExRAM and fill, the $5C00-$5FFF ExRAM
    window, PRG RAM protect, the multiplier, the scanline IRQ with every
@@ -215,7 +217,7 @@ extern "C" {
    write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
    that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
    pipeline. */
-#define NESTURBATOR_BEHAVIOUR_REVISION 28
+#define NESTURBATOR_BEHAVIOUR_REVISION 29
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with

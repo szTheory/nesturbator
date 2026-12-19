@@ -98,9 +98,11 @@ on standard error; in RetroArch it is one warning-level on-screen message.
 
 ## Save compatibility
 
-The current implementation uses ABI 1, behavior revision 28, and native snapshot format 14.
+The current implementation uses ABI 1, behavior revision 29, and native snapshot format 14.
 A snapshot must match the loaded ROM, mapper/submapper, selected board and resolved region.
-The core refuses formats 1 through 13 and provides no converter. If you rely
+The core refuses formats 1 through 13 and provides no converter. Revision 29 refuses
+states saved by the earlier revision-28 releases (v0.1.45 and v0.1.46), because the
+loader compares the revision byte; there is no converter. If you rely
 on an older snapshot, resume it with the version that wrote it and save
 in-game before upgrading, where the game supports battery saves.
 
@@ -1598,7 +1600,7 @@ every platform. The bytes do not depend on pointer width, so 32-bit and 64-bit
 builds read each other's states. The library does no file I/O and never
 allocates for a state; the host owns the buffer and decides where states live.
 
-The current state format is 14 and the behavior revision is 28. Format 14 adds the
+The current state format is 14 and the behavior revision is 29. Format 14 adds the
 bounded MMC5 register block, its scanline-detector transient state and the 1 KiB
 ExRAM. Format 13
 binds explicit board identity and stores the FC-GMK mapper registers, pending

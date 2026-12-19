@@ -23,7 +23,7 @@ against an untouched twin, alongside input and buffer edge controls.
 
 Battery game memory is a core-owned span whose persistence and content
 identity the host manages. Native states are whole-machine snapshots with
-separate format and behavior fields. This source uses ABI 1, behavior 28 and
+separate format and behavior fields. This source uses ABI 1, behavior 29 and
 state format 14. The DABG scenario covers installed-package gameplay and
 refused-load continuation. The DABG scenario does not qualify battery restart or
 snapshot interchange. Save states require the same board, resolved region and ROM.
