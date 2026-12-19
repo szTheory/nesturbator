@@ -2823,6 +2823,14 @@ foreach(mmc5_boot_negative no_input wrong_mapper truncated frame_hash silent_aud
   set_tests_properties(mmc5.boot_trace.negative.${mmc5_boot_negative} PROPERTIES TIMEOUT 60)
 endforeach()
 
+# 61-02: the sanitized shape checker, proven non-vacuous on synthetic traces.
+add_test(NAME mmc5.boot_trace.shape_self_test
+  COMMAND ${CMAKE_COMMAND}
+    "-DBOOT_TRACE=$<TARGET_FILE:mmc5_boot_trace>"
+    "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/boot-trace-shape"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/boot_trace_shape.cmake)
+set_tests_properties(mmc5.boot_trace.shape_self_test PROPERTIES TIMEOUT 30)
+
 # 60-07: the committed MMC5 hash fixture is generated from owned code. The
 # generator is test-only and does not link the library; the test proves the
 # committed bytes equal a fresh run, and the manifest line binds the file to
