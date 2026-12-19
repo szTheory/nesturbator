@@ -12,6 +12,20 @@ report_metric() {
 
 mono_ms() { perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'printf "%.0f\n",clock_gettime(CLOCK_MONOTONIC)*1000'; }
 
+# Wall-clock bounds are guards against a hung driver, not performance
+# assertions. The macOS Intel release runner runs them 1.5-10% slower than the
+# bounds assume: cleanup overhead 92.7 s vs 90 s (run 50522836882), readiness
+# 25.38 s vs 25 s (run 50528899884) and stalled-read 8.2 s vs 7.5 s (run
+# 50532456753), with every functional control passing. A host may set
+# STATE_SESSION_TIME_SCALE to a percentage of the default bounds (default 100).
+# Behavioral bands - operation windows and injected gaps - are not scaled.
+TIME_SCALE=${STATE_SESSION_TIME_SCALE:-100}
+case "$TIME_SCALE" in
+    ''|*[!0-9]*) echo "invalid STATE_SESSION_TIME_SCALE=$TIME_SCALE" >&2; exit 2 ;;
+esac
+[ "$TIME_SCALE" -ge 100 ] || { echo "STATE_SESSION_TIME_SCALE must be at least 100" >&2; exit 2; }
+scaled_ms() { printf '%s' "$(( $1 * TIME_SCALE / 100 ))"; }
+
 assert_sanitized_tree() {
     _attempt=$1
     for _file in journal.tsv session.sanitized.cfg retroarch.sanitized.log; do
@@ -43,10 +57,10 @@ report_readiness_timing() {
         unavailable) ;;
         ''|*[!A-Z0-9_]*) report_reason=unavailable ;;
     esac
-    printf 'state session readiness case=%s: fixture=%sms setup=%sms operation=%sms later-prefix=%sms attempt-through-cleanup=%sms driver+cleanup=%sms driver-status=%s driver-reason=%s; bounds operation=[%s,%s) driver<35000ms\n' \
+    printf 'state session readiness case=%s: fixture=%sms setup=%sms operation=%sms later-prefix=%sms attempt-through-cleanup=%sms driver+cleanup=%sms driver-status=%s driver-reason=%s; bounds operation=[%s,%s) driver<%sms\n' \
         "$report_case" "$report_fixture" "$report_setup" "$report_operation" \
         "$report_later_prefix" "$report_attempt" "$report_driver" "$report_status" \
-        "$report_reason" "$report_lower" "$report_upper"
+        "$report_reason" "$report_lower" "$report_upper" "$(scaled_ms 35000)"
 }
 
 owner_sidecar_refusal_assess() {
@@ -2006,7 +2020,7 @@ EOF
             race_primary_gate=
             lock_race_collect_owned primary
             entry_elapsed=$(($(mono_ms)-entry_started))
-            [ "$race_driver_status" -eq 143 ] && [ "$entry_elapsed" -ge 300 ] && [ "$entry_elapsed" -lt 15000 ] &&
+            [ "$race_driver_status" -eq 143 ] && [ "$entry_elapsed" -ge 300 ] && [ "$entry_elapsed" -lt "$(scaled_ms 15000)" ] &&
                 grep -F "$entry_diagnostic" "$entry_root/ra/lock-release-gate.stderr" >/dev/null || return 1
             pid_cleanup_ms=1000
             lock_race_start_preflight_driver "$entry_root/reacquire" "$entry_port" valid || return 1
@@ -3919,6 +3933,8 @@ if [ "${STATE_SESSION_REPORT_SELFTEST:-0}" = 1 ] || [ "$CONTROL" = readiness ] |
                 "$readiness_elapsed" "$readiness_status" "$readiness_reason" \
                 "$readiness_lower" "$readiness_upper"
         fi
+        # The self-test keeps the unscaled bound so its over-bound fixture stays
+        # over-bound on every host, whatever STATE_SESSION_TIME_SCALE says.
         if [ "$readiness_elapsed" -lt 35000 ]; then
             exit 0
         fi
@@ -4006,6 +4022,7 @@ assert_native_helper_usage() {
 
 run_fault() {
     name=$1; expected=$2; fault=$3; fail_request=${4:-}; mode=${5:-prefix}; max_ms=${6:-20000}; ready_ms=${7:-30000}; publication_ms=${8:-1000}; attempt_override=${9:-}; operation_override=${10:-30000}
+    max_ms=$(scaled_ms "$max_ms")
     case_dir=${STATE_SESSION_TEST_CASE_ROOT_OVERRIDE:-"$WORK_ROOT/session-$$-$name"}; case_ra="$case_dir/ra"
     command_gap_ms=100
     [ "$fault" != stalled-write ] || command_gap_ms=0
@@ -4549,7 +4566,7 @@ PY
             printf '%s\n' "$cleanup_reacq_status" >"$cleanup_reacq/status.txt"
             printf '%s\n' "$cleanup_reacq_elapsed" >"$cleanup_reacq/elapsed.txt"
             printf '%s\n' "$cleanup_reacq_host" >"$cleanup_reacq/host-pid.txt"
-            [ "$cleanup_reacq_status" -eq 0 ] && [ "$cleanup_reacq_elapsed" -lt 20000 ] && \
+            [ "$cleanup_reacq_status" -eq 0 ] && [ "$cleanup_reacq_elapsed" -lt "$(scaled_ms 20000)" ] && \
                 [ -s "$cleanup_reacq/lock.json" ] && [ -n "$cleanup_reacq_host" ] && \
                 ! kill -0 "$cleanup_reacq_host" 2>/dev/null || {
                 echo "FAIL $cleanup_name endpoint reacquisition status=$cleanup_reacq_status elapsed=${cleanup_reacq_elapsed}ms" >&2; return 1;
@@ -4728,12 +4745,15 @@ if phase!="red": complete=int((root/"cases"/"already-quit"/"primary.elapsed").re
 # 3-core Intel runner the cleanup shard legitimately waits about 93 s for a core while
 # its own work stays near 90 s (Release run 50522836882). The 420 s total cap is the
 # runaway guard; the overhead cap only catches a shard stuck on a lock or a port.
-if not 0<elapsed<=420000 or not 0<=elapsed-complete<=150000:
+scale=int(os.environ.get("STATE_SESSION_TIME_SCALE","100"))
+total_cap=420000*scale//100
+overhead_cap=150000*scale//100
+if not 0<elapsed<=total_cap or not 0<=elapsed-complete<=overhead_cap:
     raise RuntimeError(
       "cleanup matrix exceeded measured wall budget: "
       f"elapsed_ms={elapsed} primary_elapsed_ms={complete} "
-      f"overhead_ms={elapsed-complete} total_ok={0<elapsed<=420000} "
-      f"overhead_ok={0<=elapsed-complete<=150000}")
+      f"overhead_ms={elapsed-complete} total_ok={0<elapsed<=total_cap} "
+      f"overhead_ok={0<=elapsed-complete<=overhead_cap}")
 files={}
 for path in sorted(root.rglob("*")):
     if path.is_file() and path.name!="evidence.json": files[path.relative_to(root).as_posix()]=sha(path)
@@ -4952,10 +4972,10 @@ done
 negative_row=$(awk -F '\t' '$11 == "ADVANCE_NOT_EXACTLY_ONE" { row=$0 } END { print row }' "$negative_attempt_dir/journal.tsv")
 negative_attempt_elapsed=$(printf '%s\n' "$negative_row" | cut -f4)
 negative_operation_elapsed=$(printf '%s\n' "$negative_row" | cut -f6)
-[ "$negative_operation_elapsed" -gt 0 ] && [ "$negative_operation_elapsed" -le 10000 ] || {
+[ "$negative_operation_elapsed" -gt 0 ] && [ "$negative_operation_elapsed" -le "$(scaled_ms 10000)" ] || {
     echo "FAIL dropped advance exceeded measured operation deadline: ${negative_operation_elapsed}ms" >&2; exit 1;
 }
-[ "$negative_attempt_elapsed" -ge "$negative_operation_elapsed" ] && [ "$negative_attempt_elapsed" -lt 29000 ] && [ "$duration" -lt 32000 ] || {
+[ "$negative_attempt_elapsed" -ge "$negative_operation_elapsed" ] && [ "$negative_attempt_elapsed" -lt "$(scaled_ms 29000)" ] && [ "$duration" -lt "$(scaled_ms 32000)" ] || {
     echo "FAIL dropped advance exceeded bounded attempt/cleanup time: operation=${negative_operation_elapsed}ms attempt=${negative_attempt_elapsed}ms process=${duration}ms" >&2
     exit 1
 }
@@ -5109,7 +5129,7 @@ run_readiness_case() {
     [ "$readiness_startup_rows" -eq 3 ] && [ "$readiness_boundary_rows" -eq 3 ] && [ "$readiness_state_count" -eq 1 ] || {
         echo "FAIL $readiness_name prefix attribution: startup=$readiness_startup_rows boundaries=$readiness_boundary_rows states=$readiness_state_count" >&2; exit 1;
     }
-    [ "$readiness_elapsed" -ge "$readiness_lower" ] && [ "$readiness_elapsed" -lt 35000 ] || {
+    [ "$readiness_elapsed" -ge "$readiness_lower" ] && [ "$readiness_elapsed" -lt "$(scaled_ms 35000)" ] || {
         echo "FAIL $readiness_name full driver+cleanup bound: ${readiness_elapsed}ms" >&2; exit 1;
     }
     assert_native_helper_usage "$readiness_dir/helper-calls.log"

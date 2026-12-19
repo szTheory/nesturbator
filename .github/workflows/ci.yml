@@ -334,6 +334,12 @@ jobs:
       inputs.all_platforms
     needs: changes
     runs-on: ${{ matrix.runner }}
+    # The Intel runner is 1.5-10% slower than the wall bounds assume across three
+    # release runs (50522836882, 50528899884, 50532456753), with every functional
+    # control passing. Give only that lane 50% headroom; the arm lane keeps the
+    # measured bounds.
+    env:
+      STATE_SESSION_TIME_SCALE: ${{ matrix.runner == 'macos-15-intel' && '150' || '100' }}
     # Twice the slowest macos-15-intel whole job seen, 1,151 s in run 38645462773: 39 minutes.
     timeout-minutes: 39
     strategy:
