@@ -171,7 +171,20 @@ static void check_boards(void)
     size = build(5u, 8u, 16u, 0u); /* 8 KiB work PRG RAM */
     expect_load(size, AUTO);
     size = build(5u, 8u, 16u, 0u);
-    ROW(size, PAL, "mapper 5 is not supported with PAL timing");
+    expect_load(size, PAL);
+    /* A valid PAL 5/0 image is never described as a mapper-5 PAL refusal. */
+    {
+        char reason[256];
+        nesturbator_host_reject_reason(image, size, NESTURBATOR_BOARD_DEFAULT, PAL,
+                                       NESTURBATOR_HOST_RUNNER, reason, sizeof reason);
+        CHECK(strstr(reason, "mapper 5 is not supported with PAL timing") == NULL);
+    }
+    /* A PAL mapper-5 image outside the profile still names the submapper.
+       Timing "either" keeps the explicit PAL choice free of a region conflict. */
+    size = build(5u, 8u, 16u, 1u);
+    image[8] = 0x10u; /* submapper 1 */
+    image[12] = 2u;
+    ROW(size, PAL, "mapper 5 submapper 1 is not supported");
 
     /* A listed mapper with a layout its board refuses stays generic. */
     size = nrom(0u);

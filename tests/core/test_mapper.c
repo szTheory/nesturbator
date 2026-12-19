@@ -304,7 +304,9 @@ static void check_reset_keeps_board(void)
     nesturbator_destroy((nesturbator *)nes);
 }
 
-#define REGION_BOARD_CAP 300000u
+/* The MMC5 image is 256 KiB PRG plus 128 KiB CHR, 393,232 bytes with the
+   header, so the cap must hold it. */
+#define REGION_BOARD_CAP 400000u
 
 static size_t region_board_image(uint8_t *image, size_t capacity, uint16_t mapper,
                                  uint8_t submapper, int nes2, uint8_t timing)
@@ -335,6 +337,10 @@ static size_t region_board_image(uint8_t *image, size_t capacity, uint16_t mappe
         break;
     case 9u:
         spec.prg_16k = 8u;
+        spec.chr_8k = 16u;
+        break;
+    case 5u:
+        spec.prg_16k = 16u;
         spec.chr_8k = 16u;
         break;
     default:
@@ -386,8 +392,9 @@ static void check_regional_board_admission(void)
         uint16_t mapper;
         uint8_t submapper;
     } pal_nes2[] = {{0u, 0u}, {1u, 0u}, {2u, 0u}, {2u, 1u}, {3u, 0u},
-                    {3u, 1u}, {4u, 0u}, {7u, 0u}, {9u, 0u}},
-      pal_legacy[] = {{0u, 0u}, {1u, 0u}, {2u, 0u}, {3u, 0u}, {4u, 0u}, {7u, 0u}, {9u, 0u}},
+                    {3u, 1u}, {4u, 0u}, {5u, 0u}, {7u, 0u}, {9u, 0u}},
+      pal_legacy[] = {{0u, 0u}, {1u, 0u}, {2u, 0u}, {3u, 0u},
+                      {4u, 0u}, {5u, 0u}, {7u, 0u}, {9u, 0u}},
       ntsc_only[] = {{1u, 5u}, {2u, 2u}, {3u, 2u}, {4u, 4u}, {7u, 2u}};
 
     for (size_t i = 0u; i < sizeof pal_nes2 / sizeof pal_nes2[0]; ++i)
@@ -418,6 +425,8 @@ static void check_regional_board_admission(void)
     check_pal_admission_row(0u, 1u, 1, 1u, NESTURBATOR_REGION_PREFERENCE_AUTO,
                             NESTURBATOR_ERR_CARTRIDGE);
     check_pal_admission_row(2u, 3u, 1, 1u, NESTURBATOR_REGION_PREFERENCE_AUTO,
+                            NESTURBATOR_ERR_CARTRIDGE);
+    check_pal_admission_row(5u, 1u, 1, 1u, NESTURBATOR_REGION_PREFERENCE_PAL,
                             NESTURBATOR_ERR_CARTRIDGE);
     check_pal_admission_row(8u, 0u, 1, 1u, NESTURBATOR_REGION_PREFERENCE_AUTO,
                             NESTURBATOR_ERR_CARTRIDGE);

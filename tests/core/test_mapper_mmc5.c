@@ -1450,6 +1450,56 @@ static void test_scanline_irq_split_frame(void)
     nesturbator_destroy(inst);
 }
 
+/* The scanline detector is driven by PPU reads, so its split is independent of
+   the region's line count. This case runs the committed hash fixture (variant 4)
+   at PAL timing and proves the split fires there too. The board model has no
+   pin-92 strap and NESdev states only that driving pin 92 low suppresses
+   scanline IRQs, not which level is PAL or NTSC, so this proves the detector's
+   timing independence on the owned fixture, not a PAL cartridge's hardware
+   behavior (D-09). */
+static void test_scanline_irq_split_frame_pal(void)
+{
+    static uint8_t image[MMC5_FIXTURE_CAP];
+    static uint16_t video[NESTURBATOR_WIDTH * NESTURBATOR_HEIGHT];
+    const size_t size = mmc5_fixture_build(image, sizeof image, 0u, 4u);
+    nesturbator *inst = make_instance();
+    struct nesturbator *nes;
+    const size_t W = NESTURBATOR_WIDTH;
+    const unsigned split = 100u;
+    unsigned frames;
+    int bands_differ = 0;
+
+    CHECK_EQ_U64(size, MMC5_FIXTURE_CAP);
+    CHECK(inst != NULL);
+    if (inst == NULL || size != MMC5_FIXTURE_CAP) {
+        nesturbator_destroy(inst);
+        return;
+    }
+    CHECK_EQ_U64(
+        nesturbator_load_cartridge_region(inst, image, size, NESTURBATOR_REGION_PREFERENCE_PAL),
+        NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_get_region(inst), NESTURBATOR_REGION_PAL);
+    nes = (struct nesturbator *)inst;
+    for (frames = 0u; frames < 12u; ++frames) {
+        run_frame_to(inst, video);
+        if (nes->bus.ram[0x10u] != 0u)
+            break;
+    }
+    CHECK(frames < 12u);
+    CHECK(nes->bus.ram[0x10u] >= 1u);
+    CHECK_EQ_U64(nes->mapper.reg.mmc5_board.irq_compare, 100u);
+    CHECK_EQ_U64(nes->mapper.reg.mmc5_board.irq_enable, 1u);
+    /* The handler's $2005 fine-X shift moves the background after the split,
+       so the bands above and below the split row differ. */
+    for (size_t x = 0u; x < W; ++x) {
+        if (video[(split - 1u) * W + x] != video[(split + 1u) * W + x])
+            bands_differ = 1;
+    }
+    CHECK(bands_differ != 0);
+
+    nesturbator_destroy(inst);
+}
+
 /* 60-06: the negative controls. Each group builds a deliberately wrong
    expectation against real board behavior and passes only when the comparison
    helper rejects it, so the claim ladder's negative column cannot name a
@@ -1702,5 +1752,6 @@ int main(int argc, char **argv)
     test_scanline_241st_clear();
     test_scanline_irq_registers();
     test_scanline_irq_split_frame();
+    test_scanline_irq_split_frame_pal();
     CHECK_DONE();
 }

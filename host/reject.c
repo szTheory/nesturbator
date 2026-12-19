@@ -34,11 +34,13 @@ static void fc_gmk(uint32_t mapper, enum nesturbator_host_front front, char *out
                  "(mapper 69); set it to Default for other games");
 }
 
-/* Whether the same image, asked for with NTSC timing, loads. The loader keeps the list of boards
+/* Whether the same image loads with the given preference. The loader keeps the list of boards
  * it runs at PAL timing; asking it avoids a second copy of that list and of the board profiles.
- * A declared PAL timing is rewritten to NTSC in a private copy, and the instance is thrown away.
+ * The NTSC probe rewrites a declared PAL timing to NTSC in a private copy; the PAL probe asks
+ * the loader directly, so a declared PAL image is tried as PAL. The instance is thrown away.
  * False when it cannot be tried. */
-static int loads_as_ntsc(const uint8_t *data, size_t size)
+static int loads_with(const uint8_t *data, size_t size,
+                      enum nesturbator_region_preference preference)
 {
     const nesturbator_config config = NESTURBATOR_CONFIG_INIT;
     nesturbator *probe = NULL;
@@ -47,15 +49,25 @@ static int loads_as_ntsc(const uint8_t *data, size_t size)
 
     if (copy != NULL && nesturbator_create(&config, &probe) == NESTURBATOR_OK) {
         memcpy(copy, data, size);
-        if ((copy[7] & 0x0cu) == 0x08u && (copy[12] & 3u) == 1u)
+        if (preference == NESTURBATOR_REGION_PREFERENCE_NTSC && (copy[7] & 0x0cu) == 0x08u &&
+            (copy[12] & 3u) == 1u)
             copy[12] = (uint8_t)(copy[12] & 0xfcu);
-        loads =
-            nesturbator_load_cartridge_board(probe, copy, size, NESTURBATOR_BOARD_DEFAULT,
-                                             NESTURBATOR_REGION_PREFERENCE_NTSC) == NESTURBATOR_OK;
+        loads = nesturbator_load_cartridge_board(probe, copy, size, NESTURBATOR_BOARD_DEFAULT,
+                                                 preference) == NESTURBATOR_OK;
     }
     nesturbator_destroy(probe);
     free(copy);
     return loads;
+}
+
+static int loads_as_ntsc(const uint8_t *data, size_t size)
+{
+    return loads_with(data, size, NESTURBATOR_REGION_PREFERENCE_NTSC);
+}
+
+static int loads_as_pal(const uint8_t *data, size_t size)
+{
+    return loads_with(data, size, NESTURBATOR_REGION_PREFERENCE_PAL);
 }
 
 /* Whether the header's PRG, CHR and trainer sizes disagree with the file length. */
@@ -197,7 +209,7 @@ void nesturbator_host_reject_reason(const uint8_t *data, size_t size, enum nestu
             }
         }
     }
-    if (pal && loads_as_ntsc(data, size)) {
+    if (pal && loads_as_ntsc(data, size) && !loads_as_pal(data, size)) {
         /* A mapper the loader runs at PAL with submapper 0 can still refuse another one. */
         if (sub != 0u)
             snprintf(out, cap, "mapper %u submapper %u is not supported with PAL timing",
