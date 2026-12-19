@@ -2077,7 +2077,7 @@ if(UNIX AND NOT NESTURBATOR_SHORT_RUNS)
       -DCTEST=${CMAKE_CTEST_COMMAND}
       -DBUILD=${PROJECT_BINARY_DIR}
       -DINVENTORY=${CMAKE_CURRENT_SOURCE_DIR}/cmake/test-inventory.txt
-      -DCAP=817
+      -DCAP=807
       -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_inventory.cmake)
   add_test(NAME ci.test_inventory.self_test
     COMMAND ${CMAKE_COMMAND} -DSELFTEST=ON
