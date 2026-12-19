@@ -573,6 +573,11 @@ static int check_shape(const char *path, int release)
         } else {
             cursor += strlen(cursor);
         }
+        {
+            size_t line_len = strlen(line);
+            if (line_len > 0u && line[line_len - 1u] == '\r')
+                line[line_len - 1u] = '\0';
+        }
         ++line_number;
         if (line[0] == '\0' || line[0] == '#') {
             if (strncmp(line, "# run ", 6) == 0) {
