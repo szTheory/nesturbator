@@ -157,6 +157,7 @@ execute_process(COMMAND "${runner}" --frames ${probe_frames} ${probe_press} --in
   --audio-window 1:1
   TIMEOUT 60 OUTPUT_VARIABLE probe ERROR_VARIABLE probe_err RESULT_VARIABLE rc)
 if(NOT rc STREQUAL "0" OR NOT probe MATCHES "(^|\n)info region=(pal|ntsc) "
+    OR NOT probe MATCHES " mapper=(none|[0-9]+)"
     OR NOT probe MATCHES "audio frames 1-1 silent")
   message(FATAL_ERROR
     "sweep: RUNNER failed the --press/--audio-window probe (exit ${rc}): ${probe_err}")

@@ -5780,8 +5780,9 @@ static void check_regional_picture(const char *runner, const char *rom_path, con
         CHECK(frame_equals_ppm(ppm_path));
         CHECK_EQ_U64(test_process_status(plain, without_report), 0u);
         const char *line =
-            mode == 0u ? "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=header"
-                       : "info region=pal fps=322445/6448 sample_rate=48000/1 source=header";
+            mode == 0u
+                ? "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=header mapper=0"
+                : "info region=pal fps=322445/6448 sample_rate=48000/1 source=header mapper=0";
         uint8_t *with = NULL, *without = NULL;
         size_t with_size = 0u, without_size = 0u, prefix = strlen(line);
         CHECK(read_file(report, &with, &with_size));

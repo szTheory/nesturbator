@@ -450,42 +450,42 @@ set_tests_properties(runner.region_fixture PROPERTIES FIXTURES_SETUP runner_regi
 nesturbator_runner_test(NAME runner.region.name_pal
   ARGS --frames 1 --rom "${region_work}/Game (Europe).nes" --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.name_ntsc
   ARGS --frames 1 --rom "${region_work}/Game.nes" --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.mixed_ntsc
   ARGS --frames 1 --rom "${region_work}/Game (USA, Europe).nes" --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.header_ntsc
   ARGS --frames 1 --rom "${region_work}/Game (Europe) Header NTSC.nes" --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=header"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=header mapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.either_name_pal
   ARGS --frames 1 --rom "${region_work}/Game (Europe) Either.nes" --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.option_ntsc
   ARGS --frames 1 --rom "${region_work}/Game (Europe).nes" --region ntsc --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=option"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=option mapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.option_pal
   ARGS --frames 1 --rom "${region_work}/Game.nes" --region pal --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option mapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.fc_gmk_default
   ARGS --frames 1 --rom "${region_work}/Game (Europe) FC-GMK.nes" --board fc-gmk --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=69"
   FIXTURES_REQUIRED runner_region)
 # An explicit PAL choice loads the owned mapper 5 image: PAL admission is
 # profile-bound, and the info line reports the loaded mapper.
@@ -494,17 +494,30 @@ nesturbator_runner_test(NAME runner.region.mmc5_pal_option
   EXIT 0
   EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option mapper=5"
   FIXTURES_REQUIRED runner_region)
+# Auto selects PAL for the European mapper 5 name, and the loaded mapper is
+# reported beside the source.
+nesturbator_runner_test(NAME runner.region.name_pal_mmc5
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC5.nes" --info
+  EXIT 0
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=5"
+  FIXTURES_REQUIRED runner_region)
+# An unmarked mapper 5 name stays NTSC under Auto.
+nesturbator_runner_test(NAME runner.region.mmc5_ntsc_default
+  ARGS --frames 1 --rom "${region_work}/Game MMC5.nes" --info
+  EXIT 0
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=5"
+  FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.name_pal_mmc2
   ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC2.nes" --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=9"
   FIXTURES_REQUIRED runner_region)
 # A name-picked PAL that still cannot load retries as Auto: this NES 2.0 image
 # declares "either" timing, so Auto resolves NTSC and the board loads.
 nesturbator_runner_test(NAME runner.region.fallback_submapper
   ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC3 Sub4.nes" --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=4"
   EXPECT_ERR "the file name selects PAL, but this cartridge loads only at NTSC; running it at NTSC"
   FIXTURES_REQUIRED runner_region)
 # A name-picked PAL refused under both PAL and AUTO: the retry's refusal is

@@ -857,6 +857,9 @@ expect_support_error(fc_gmk_auto "${fc_gmk_mutation}" "${valid_readme}" "${valid
 string(REPLACE ", 7/0 and 9/0" " and 7/0" missing_pal_pair_info "${valid_info}")
 expect_support_error(missing_pal_pair "${missing_pal_pair_info}" "${valid_readme}"
   "${valid_header}" "omits PAL pair 9/0")
+string(REPLACE ", 5/0" "" missing_pal_mmc5_info "${valid_info}")
+expect_support_error(missing_pal_mmc5_pair "${missing_pal_mmc5_info}" "${valid_readme}"
+  "${valid_header}" "omits PAL pair 5/0")
 message(STATUS "info_claims self-test: MMC2, MMC3, MMC5, FC-GMK and PAL allowlist controls passed")
 
 # The configure-time guard in a scratch project: all the tests registered configures, and with

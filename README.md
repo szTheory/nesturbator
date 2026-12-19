@@ -31,7 +31,7 @@ See [archive contents and installation](#downloads-and-archives) and
   and 9 (MMC2). In C, use `nesturbator_load_cartridge` for the ordinary NTSC
   path. Check the [board and layout limits](#the-runner) for your image.
 - **PAL** supports mapper/submapper pairs 0/0, 1/0, 2/0, 2/1, 3/0, 3/1,
-  4/0, 7/0, and 9/0, subject to the same board and layout checks. In C, call
+  4/0, 5/0, 7/0, and 9/0, subject to the same board and layout checks. In C, call
   `nesturbator_load_cartridge_region` with a PAL preference or Auto for an
   explicitly PAL image. See [regional cartridge admission](#regional-cartridge-admission)
   for metadata rules, preference conflicts, and Dendy refusal.
@@ -81,9 +81,9 @@ For a game inside a zip, the name of the file inside the archive is used, not
 the archive's own name.
 
 The runner reports why it chose the region as `source=option`,
-`source=header`, `source=name` or `source=default` at the end of its `--info`
-line. The adapter reports the region through the libretro region query and
-shows no message for a choice that works.
+`source=header`, `source=name` or `source=default` on its `--info` line, with
+the loaded mapper beside it. The adapter reports the region through the libretro
+region query and shows no message for a choice that works.
 
 When the name selects PAL but the cartridge cannot load that way, it runs as it
 did before at NTSC and one notice says so. In the runner the notice is one line
@@ -1460,6 +1460,7 @@ header and payload-size checks; the regional route does not relax them.
 | 2/0, 2/1 | UxROM: 16 KiB PRG banks through 4 MiB; 8 KiB CHR ROM or declared CHR RAM |
 | 3/0, 3/1 | CNROM: 16 or 32 KiB PRG and 8, 16 or 32 KiB CHR ROM |
 | 4/0 | MMC3: 16-512 KiB power-of-two PRG, 8-256 KiB CHR ROM or 8 KiB CHR RAM, and its existing 0/8 KiB PRG RAM profiles |
+| 5/0 | MMC5: existing nonzero 8 KiB-multiple PRG up to 2 MiB and 1 KiB-multiple CHR ROM up to 1 MiB; CHR ROM only; no trainer or four-screen |
 | 7/0 | AxROM: 32-256 KiB PRG in 32 KiB banks and declared 8 KiB CHR RAM |
 | 9/0 | MMC2: 128 KiB PRG and 128 KiB CHR ROM in 8 and 16 KiB banks; no trainer or RAM |
 
@@ -1995,12 +1996,14 @@ nesturbator-run --version
   tokens, the FC-GMK exception and the fallback. Conflicting preferences and
   Dendy are refused. The libretro **Region preference** core option follows the
   same rules and applies on the next content load.
-- `--info` prints the resolved region, exact frame and PCM rates, and the
-  choice's source once on stdout before frame, state or hash output, for
-  example
-  `info region=pal fps=322445/6448 sample_rate=48000/1 source=name`. The source
-  is `source=option`, `source=header`, `source=name` or `source=default`. It
-  works with frame, movie and benchmark runs. AccuracyCoin modes reject it.
+- `--info` prints the resolved region, exact frame and PCM rates, the
+  choice's source and the loaded mapper once on stdout before frame, state or
+  hash output, for example
+  `info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=5`.
+  The source is `source=option`, `source=header`, `source=name` or
+  `source=default`; the mapper is its decimal id, or `mapper=none` with no
+  cartridge. It works with frame, movie and benchmark runs. AccuracyCoin modes
+  reject it.
 - `--rom FILE` loads a bounded iNES 1.0 or NES 2.0 image. Accepted
   geometry is 8 KiB CHR ROM or declared 8 KiB CHR RAM with 16 or 32 KiB PRG
   for mapper 0 (NROM), or PRG in 16 KiB banks up to 4 MiB for mapper 2
