@@ -2861,6 +2861,8 @@ set_tests_properties(mmc5.boot_trace.release_shape PROPERTIES TIMEOUT 30)
 # its provenance and SHA-256.
 add_executable(mmc5_fixture_gen tools/mmc5_fixture_gen.c)
 target_include_directories(mmc5_fixture_gen PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(mmc5_fixture_gen PRIVATE
+  $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
 nesturbator_warnings(mmc5_fixture_gen)
 add_test(NAME mmc5.fixture_identity
   COMMAND ${CMAKE_COMMAND}

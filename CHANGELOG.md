@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.44](https://github.com/szTheory/nesturbator/compare/v0.1.43...v0.1.44) (2026-12-19)
+
+
+### Bug Fixes
+
+* silence MSVC fopen deprecation in the MMC5 fixture generator ([#171](https://github.com/szTheory/nesturbator/issues/171)) ([36d0c98](https://github.com/szTheory/nesturbator/commit/36d0c98a76a4b108df5af2099e5c9bc6dfeabd15))
+
+## [0.1.43](https://github.com/szTheory/nesturbator/compare/v0.1.42...v0.1.43) (2026-12-19)
+
+
+### Features
+
+* add the MMC5 board and save state format 14 ([#169](https://github.com/szTheory/nesturbator/issues/169)) ([f167d5d](https://github.com/szTheory/nesturbator/commit/f167d5d20fd65001cdb1f8de73e721de007a2738))
+
 ## [0.1.42](https://github.com/szTheory/nesturbator/compare/v0.1.41...v0.1.42) (2026-12-18)
 
 
