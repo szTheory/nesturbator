@@ -67,9 +67,11 @@ comes from an explicit choice or the base name; no header bit selects it. An
 explicit `--region pal` or RetroArch **Region preference = PAL** selects it as
 `source=option`, which is the contract that survives a rename.
 
-Under Auto the FC-GMK board does not consult the name: a legacy or NES 2.0
-timing 2 image keeps its NTSC profile and reports `source=default`, a NES 2.0
-timing 0 header reports `source=header`, and a timing 1 header is refused.
+Under Auto the FC-GMK board does not consult the name. A legacy iNES image
+keeps its NTSC profile and reports `source=default`. A NES 2.0 single-region
+header reports `source=header`: timing 0 runs NTSC and timing 1 runs PAL. A
+dual-region NES 2.0 timing 2 image is refused under Auto because the board has
+no pin-92 strap to choose a region; select NTSC explicitly to run it.
 
 Only the base name is read: the last path component with the extension removed,
 compared case-insensitively. A folder named `(Europe)` is ignored. A
@@ -1416,7 +1418,8 @@ The public functions are:
 - `nesturbator_get_version` writes the library's version; a host compares it
   with `NESTURBATOR_VERSION_*` when the library may differ from the header.
   `nesturbator-run` calls it for `--version`.
-- `nesturbator_get_info` writes the video and audio format.
+- `nesturbator_get_info` writes the video and audio format and the loaded
+  mapper.
 - `nesturbator_get_palette` writes the palette as XRGB8888.
 - `nesturbator_load_cartridge` loads an iNES image through the strict NTSC route;
   `nesturbator_load_cartridge_region` accepts a per-load `Auto`, `NTSC` or `PAL`
@@ -2065,8 +2068,9 @@ Supported NTSC MMC5: mapper 5, submapper 0, iNES 1 or NES 2.0; CHR ROM only; PRG
   The board also implements the fill tile and palette and its save-state block.
   The owner trace (two boot-to-play runs at their actual regions) does not
   exercise PRG modes 0 and 1, CHR modes 0-2, ExRAM modes 1-3, the protect
-  registers or the multiplier; it touches `$5200` once, outside the claimed
-  scope, and the claim ladder records these as implemented but unexercised.
+  registers or the multiplier; it touches `$5010` and `$5200` once each,
+  outside the claimed scope, and the claim ladder records these as implemented
+  but unexercised.
   Expansion audio `$5000-$5015`, `$5207-$520A` and `$5800-$5BFF` is outside the
   profile: audio writes are dropped and the other registers are not decoded.
   The board has no pin-92 strap; the PAL scanline-IRQ case proves the detector's timing independence on the owned fixture, not a PAL cartridge's hardware behavior.
@@ -2312,8 +2316,9 @@ low and a nonzero noise seed, and keeps its phase across soft reset.
 and counts how the titles behave. Each title runs with `--info`, so the report records the
 effective region and where it came from, and with one scripted press so a game that waits for
 Start is heard rather than reported silent. It needs CMake and a `nesturbator-run` that has
-`--info`, `--press` and `--audio-window`: one built from this source, or a download of 0.1.42 or
-newer. With an older one the script stops before writing anything.
+`--info`, `--press` and `--audio-window`, and whose `--info` line includes `mapper=`: one built
+from this source, or a release that adds the mapper field. A runner without `mapper=` is rejected
+before any title runs.
 
 ```sh
 cmake -DRUNNER=build/ci/runner/nesturbator-run -DLIBRARY=/path/to/games -P scripts/sweep.cmake
