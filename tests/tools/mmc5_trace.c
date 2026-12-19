@@ -16,11 +16,15 @@
    proves which registers the game touched, not what it wrote to those three.
 
    Usage:
-     mmc5_trace --rom FILE --frames N [--out FILE]
+     mmc5_trace --rom FILE [--region auto|ntsc|pal] --frames N [--out FILE]
      mmc5_trace --fixture negative --frames N [--out FILE]
-     mmc5_trace --rom FILE --frames N --check EXPECTED
+     mmc5_trace --rom FILE [--region auto|ntsc|pal] --frames N --check EXPECTED
      mmc5_trace --fixture negative --frames N --check EXPECTED
      mmc5_trace --surface
+
+   --region passes the preference to the regional loader; auto is the default.
+   A run at --region pal loads the image at PAL timing, so the trace records the
+   run the evidence names rather than a second NTSC-timed run.
 
    --check compares the observed touched and unexercised set with the expected
    file, requires every observed value to be in the expected value set, prints
@@ -444,11 +448,24 @@ static int read_rom(const char *path, uint8_t *image, size_t *size)
     return 1;
 }
 
+static int parse_region(const char *text, enum nesturbator_region_preference *out)
+{
+    if (strcmp(text, "auto") == 0)
+        *out = NESTURBATOR_REGION_PREFERENCE_AUTO;
+    else if (strcmp(text, "ntsc") == 0)
+        *out = NESTURBATOR_REGION_PREFERENCE_NTSC;
+    else if (strcmp(text, "pal") == 0)
+        *out = NESTURBATOR_REGION_PREFERENCE_PAL;
+    else
+        return 0;
+    return 1;
+}
+
 static void usage(void)
 {
-    fputs("usage: mmc5_trace --rom FILE --frames N [--out FILE]\n"
+    fputs("usage: mmc5_trace --rom FILE [--region auto|ntsc|pal] --frames N [--out FILE]\n"
           "       mmc5_trace --fixture negative --frames N [--out FILE]\n"
-          "       mmc5_trace --rom FILE --frames N --check EXPECTED\n"
+          "       mmc5_trace --rom FILE [--region auto|ntsc|pal] --frames N --check EXPECTED\n"
           "       mmc5_trace --fixture negative --frames N --check EXPECTED\n"
           "       mmc5_trace --surface\n",
           stderr);
@@ -464,6 +481,7 @@ int main(int argc, char **argv)
     unsigned long frames = 0u;
     int surface_mode = 0;
     size_t size = 0u;
+    enum nesturbator_region_preference preference = NESTURBATOR_REGION_PREFERENCE_AUTO;
     nesturbator_config cfg = NESTURBATOR_CONFIG_INIT;
     nesturbator *inst = NULL;
     int i;
@@ -474,7 +492,12 @@ int main(int argc, char **argv)
             rom = argv[++i];
         else if (strcmp(argv[i], "--fixture") == 0 && i + 1 < argc)
             fixture = argv[++i];
-        else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc)
+        else if (strcmp(argv[i], "--region") == 0 && i + 1 < argc) {
+            if (!parse_region(argv[++i], &preference)) {
+                usage();
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc)
             frames = strtoul(argv[++i], NULL, 10);
         else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc)
             out_path = argv[++i];
@@ -522,7 +545,7 @@ int main(int argc, char **argv)
     }
 
     if (nesturbator_create(&cfg, &inst) != NESTURBATOR_OK ||
-        nesturbator_load_cartridge(inst, image, size) != NESTURBATOR_OK) {
+        nesturbator_load_cartridge_region(inst, image, size, preference) != NESTURBATOR_OK) {
         fprintf(stderr, "mmc5_trace: cannot load the image\n");
         nesturbator_destroy(inst);
         return 1;

@@ -31,7 +31,7 @@ See [archive contents and installation](#downloads-and-archives) and
   and 9 (MMC2). In C, use `nesturbator_load_cartridge` for the ordinary NTSC
   path. Check the [board and layout limits](#the-runner) for your image.
 - **PAL** supports mapper/submapper pairs 0/0, 1/0, 2/0, 2/1, 3/0, 3/1,
-  4/0, 7/0, and 9/0, subject to the same board and layout checks. In C, call
+  4/0, 5/0, 7/0, and 9/0, subject to the same board and layout checks. In C, call
   `nesturbator_load_cartridge_region` with a PAL preference or Auto for an
   explicitly PAL image. See [regional cartridge admission](#regional-cartridge-admission)
   for metadata rules, preference conflicts, and Dendy refusal.
@@ -61,10 +61,17 @@ this order:
 
 The library itself does not guess. It maps Auto to NTSC for legacy iNES and
 multi-region images, and the hosts pass the preference above before the call.
+An iNES 1 header has no region declaration, so for a legacy image the region
+comes from an explicit choice or the base name; no header bit selects it. An
+`(Europe)`-named MMC5 release is selected as PAL by Auto (`source=name`); the
+explicit `--region pal` or RetroArch **Region preference = PAL** selects it as
+`source=option`, which is the contract that survives a rename.
 
-Under Auto the FC-GMK board does not consult the name: a legacy or NES 2.0
-timing 2 image keeps its NTSC profile and reports `source=default`, a NES 2.0
-timing 0 header reports `source=header`, and a timing 1 header is refused.
+Under Auto the FC-GMK board does not consult the name. A legacy iNES image
+keeps its NTSC profile and reports `source=default`. A NES 2.0 single-region
+header reports `source=header`: timing 0 runs NTSC and timing 1 runs PAL. A
+dual-region NES 2.0 timing 2 image is refused under Auto because the board has
+no pin-92 strap to choose a region; select NTSC explicitly to run it.
 
 Only the base name is read: the last path component with the extension removed,
 compared case-insensitively. A folder named `(Europe)` is ignored. A
@@ -81,9 +88,9 @@ For a game inside a zip, the name of the file inside the archive is used, not
 the archive's own name.
 
 The runner reports why it chose the region as `source=option`,
-`source=header`, `source=name` or `source=default` at the end of its `--info`
-line. The adapter reports the region through the libretro region query and
-shows no message for a choice that works.
+`source=header`, `source=name` or `source=default` on its `--info` line, with
+the loaded mapper beside it. The adapter reports the region through the libretro
+region query and shows no message for a choice that works.
 
 When the name selects PAL but the cartridge cannot load that way, it runs as it
 did before at NTSC and one notice says so. In the runner the notice is one line
@@ -1411,7 +1418,8 @@ The public functions are:
 - `nesturbator_get_version` writes the library's version; a host compares it
   with `NESTURBATOR_VERSION_*` when the library may differ from the header.
   `nesturbator-run` calls it for `--version`.
-- `nesturbator_get_info` writes the video and audio format.
+- `nesturbator_get_info` writes the video and audio format and the loaded
+  mapper.
 - `nesturbator_get_palette` writes the palette as XRGB8888.
 - `nesturbator_load_cartridge` loads an iNES image through the strict NTSC route;
   `nesturbator_load_cartridge_region` accepts a per-load `Auto`, `NTSC` or `PAL`
@@ -1460,6 +1468,7 @@ header and payload-size checks; the regional route does not relax them.
 | 2/0, 2/1 | UxROM: 16 KiB PRG banks through 4 MiB; 8 KiB CHR ROM or declared CHR RAM |
 | 3/0, 3/1 | CNROM: 16 or 32 KiB PRG and 8, 16 or 32 KiB CHR ROM |
 | 4/0 | MMC3: 16-512 KiB power-of-two PRG, 8-256 KiB CHR ROM or 8 KiB CHR RAM, and its existing 0/8 KiB PRG RAM profiles |
+| 5/0 | MMC5: existing nonzero 8 KiB-multiple PRG up to 2 MiB and 1 KiB-multiple CHR ROM up to 1 MiB; CHR ROM only; no trainer or four-screen |
 | 7/0 | AxROM: 32-256 KiB PRG in 32 KiB banks and declared 8 KiB CHR RAM |
 | 9/0 | MMC2: 128 KiB PRG and 128 KiB CHR ROM in 8 and 16 KiB banks; no trainer or RAM |
 
@@ -1468,7 +1477,9 @@ Mapper 2/2, mapper 3/2, MMC3/4, MMC1/5 and AxROM/2 remain available through
 their current NTSC admission where already supported, but are not in the PAL
 allowlist. Mapper 9/0 is admitted only with the exact 128 KiB PRG and 128 KiB
 CHR geometry above. A valid NROM metadata pair does not bypass its 16/32 KiB PRG
-or 8 KiB CHR requirement.
+or 8 KiB CHR requirement. An MMC5 image at mapper 5/submapper 0 that passes the
+bounded profile is accepted with PAL timing; the `mapper N is not supported with
+PAL timing` line names only an image outside that profile.
 
 Invalid preferences and null required inputs return `NESTURBATOR_ERR_ARGUMENT`.
 Malformed metadata, preference conflicts, Dendy, unsupported board pairs and
@@ -1995,12 +2006,14 @@ nesturbator-run --version
   tokens, the FC-GMK exception and the fallback. Conflicting preferences and
   Dendy are refused. The libretro **Region preference** core option follows the
   same rules and applies on the next content load.
-- `--info` prints the resolved region, exact frame and PCM rates, and the
-  choice's source once on stdout before frame, state or hash output, for
-  example
-  `info region=pal fps=322445/6448 sample_rate=48000/1 source=name`. The source
-  is `source=option`, `source=header`, `source=name` or `source=default`. It
-  works with frame, movie and benchmark runs. AccuracyCoin modes reject it.
+- `--info` prints the resolved region, exact frame and PCM rates, the
+  choice's source and the loaded mapper once on stdout before frame, state or
+  hash output, for example
+  `info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=5`.
+  The source is `source=option`, `source=header`, `source=name` or
+  `source=default`; the mapper is its decimal id, or `mapper=none` with no
+  cartridge. It works with frame, movie and benchmark runs. AccuracyCoin modes
+  reject it.
 - `--rom FILE` loads a bounded iNES 1.0 or NES 2.0 image. Accepted
   geometry is 8 KiB CHR ROM or declared 8 KiB CHR RAM with 16 or 32 KiB PRG
   for mapper 0 (NROM), or PRG in 16 KiB banks up to 4 MiB for mapper 2
@@ -2048,20 +2061,20 @@ Supported NTSC MMC5: mapper 5, submapper 0, iNES 1 or NES 2.0; CHR ROM only; PRG
   8 KiB up to 2 MiB and CHR ROM a nonzero multiple of 1 KiB up to 1 MiB; PRG RAM
   is none or exactly 8 KiB, and an iNES 1 image gets 8 KiB (battery-backed with
   flag 6 bit 1). CHR RAM, a trainer, an out-of-range size and a nonzero
-  submapper are refused. The board implements all four PRG modes, all four CHR
-  modes with 1 KiB pages and the 8x16 sprite/background split, the `$5105`
-  nametable map with CIRAM, ExRAM and fill sources, the fill tile and palette,
-  the `$5C00-$5FFF` ExRAM window in every mode, PRG RAM protect, the multiplier,
-  the scanline IRQ with every documented clear condition, the split registers
-  and its save-state block. The owner trace does not exercise PRG modes 0 and
-  1, CHR modes 0-2, ExRAM modes 1-3, the protect registers or the multiplier;
-  it touches `$5200`
-  once, outside the claimed scope, and the claim ladder records these as
-  implemented but unexercised. The split
-  registers `$5200-$5202` are stored but do not act. Expansion audio
-  `$5000-$5015`, `$5207-$520A` and `$5800-$5BFF` are outside the profile: audio
-  writes are dropped and the other registers are not decoded. This is a bounded
-  mapper-5 profile, not a broad MMC5 or title claim.
+  submapper are refused.
+
+  MMC5 limits: the board implements all four PRG modes, all four CHR modes with 1 KiB pages and the 8x16 sprite/background split, the $5105 nametable map with CIRAM, ExRAM and fill, the $5C00-$5FFF ExRAM window, PRG RAM protect, the scanline IRQ with every documented clear condition and the split registers (stored but not acting); the multiplier is implemented but unexercised by the release trace. Extended attributes, a vertical split and expansion audio are out of scope. This is a bounded mapper-5 profile, not a broad MMC5 or title claim.
+
+  The board also implements the fill tile and palette and its save-state block.
+  The owner trace (two boot-to-play runs at their actual regions) does not
+  exercise PRG modes 0 and 1, CHR modes 0-2, ExRAM modes 1-3, the protect
+  registers or the multiplier; it touches `$5010` and `$5200` once each,
+  outside the claimed scope, and the claim ladder records these as implemented
+  but unexercised.
+  Expansion audio `$5000-$5015`, `$5207-$520A` and `$5800-$5BFF` is outside the
+  profile: audio writes are dropped and the other registers are not decoded.
+  The board has no pin-92 strap; the PAL scanline-IRQ case proves the detector's timing independence on the owned fixture, not a PAL cartridge's hardware behavior.
+  On PAL, the European release's opening cutscene can JAM at a scanline-239 raster split when Start is pressed at a particular time; the normal game-start sequence reaches the first stage and runs past the cutscene. The same split runs on NTSC. The trace shows the game's scanline-239 handler does not finish before the vblank NMI on PAL's shorter scanline, and the NMI leaves a different PRG bank selected; every MMC5 register involved behaves as documented. This is a title PAL-timing limitation, not a missing board feature, and a reference-binary replay is the recorded follow-up.
 
 Supported NTSC MMC3: mapper 4, submappers 0/4; MMC6=no; four-screen=no.
 
@@ -2303,8 +2316,9 @@ low and a nonzero noise seed, and keeps its phase across soft reset.
 and counts how the titles behave. Each title runs with `--info`, so the report records the
 effective region and where it came from, and with one scripted press so a game that waits for
 Start is heard rather than reported silent. It needs CMake and a `nesturbator-run` that has
-`--info`, `--press` and `--audio-window`: one built from this source, or a download of 0.1.42 or
-newer. With an older one the script stops before writing anything.
+`--info`, `--press` and `--audio-window`, and whose `--info` line includes `mapper=`: one built
+from this source, or a release that adds the mapper field. A runner without `mapper=` is rejected
+before any title runs.
 
 ```sh
 cmake -DRUNNER=build/ci/runner/nesturbator-run -DLIBRARY=/path/to/games -P scripts/sweep.cmake

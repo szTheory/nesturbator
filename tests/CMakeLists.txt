@@ -450,55 +450,74 @@ set_tests_properties(runner.region_fixture PROPERTIES FIXTURES_SETUP runner_regi
 nesturbator_runner_test(NAME runner.region.name_pal
   ARGS --frames 1 --rom "${region_work}/Game (Europe).nes" --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.name_ntsc
   ARGS --frames 1 --rom "${region_work}/Game.nes" --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.mixed_ntsc
   ARGS --frames 1 --rom "${region_work}/Game (USA, Europe).nes" --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.header_ntsc
   ARGS --frames 1 --rom "${region_work}/Game (Europe) Header NTSC.nes" --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=header"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=header mapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.either_name_pal
   ARGS --frames 1 --rom "${region_work}/Game (Europe) Either.nes" --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.option_ntsc
   ARGS --frames 1 --rom "${region_work}/Game (Europe).nes" --region ntsc --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=option"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=option mapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.option_pal
   ARGS --frames 1 --rom "${region_work}/Game.nes" --region pal --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option mapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.fc_gmk_default
   ARGS --frames 1 --rom "${region_work}/Game (Europe) FC-GMK.nes" --board fc-gmk --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=69"
   FIXTURES_REQUIRED runner_region)
-# A European mapper 9 name loads PAL now that 9/0 is in the PAL allowlist.
+# An explicit PAL choice loads the owned mapper 5 image: PAL admission is
+# profile-bound, and the info line reports the loaded mapper.
+nesturbator_runner_test(NAME runner.region.mmc5_pal_option
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC5.nes" --region pal --info
+  EXIT 0
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option mapper=5"
+  FIXTURES_REQUIRED runner_region)
+# Auto selects PAL for the European mapper 5 name, and the loaded mapper is
+# reported beside the source.
+nesturbator_runner_test(NAME runner.region.name_pal_mmc5
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC5.nes" --info
+  EXIT 0
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=5"
+  FIXTURES_REQUIRED runner_region)
+# An unmarked mapper 5 name stays NTSC under Auto.
+nesturbator_runner_test(NAME runner.region.mmc5_ntsc_default
+  ARGS --frames 1 --rom "${region_work}/Game MMC5.nes" --info
+  EXIT 0
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=5"
+  FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.name_pal_mmc2
   ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC2.nes" --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=9"
   FIXTURES_REQUIRED runner_region)
 # A name-picked PAL that still cannot load retries as Auto: this NES 2.0 image
 # declares "either" timing, so Auto resolves NTSC and the board loads.
 nesturbator_runner_test(NAME runner.region.fallback_submapper
   ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC3 Sub4.nes" --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=4"
   EXPECT_ERR "the file name selects PAL, but this cartridge loads only at NTSC; running it at NTSC"
   FIXTURES_REQUIRED runner_region)
 # A name-picked PAL refused under both PAL and AUTO: the retry's refusal is
@@ -1206,6 +1225,22 @@ target_include_directories(mmc5_trace PRIVATE ${PROJECT_SOURCE_DIR}/src
 target_compile_definitions(mmc5_trace PRIVATE
   $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
 nesturbator_warnings(mmc5_trace)
+# 61-02: the owned boot-to-play trace judge. Test-only, like mmc5_trace: it
+# links the runner's hash and input helpers, runs the owned variant-5 fixture
+# (or a supplied image) twice and records a sanitized milestone trace. The
+# runner and the public API know nothing of it, so the AccuracyCoin live input
+# count stays 63.
+add_executable(mmc5_boot_trace tools/boot_trace.c
+  ${PROJECT_SOURCE_DIR}/runner/sha256.c
+  ${PROJECT_SOURCE_DIR}/runner/audio_hash.c
+  ${PROJECT_SOURCE_DIR}/runner/press.c
+  ${PROJECT_SOURCE_DIR}/runner/movie.c)
+target_link_libraries(mmc5_boot_trace PRIVATE nesturbator::nesturbator)
+target_include_directories(mmc5_boot_trace PRIVATE ${PROJECT_SOURCE_DIR}/src
+  ${PROJECT_SOURCE_DIR}/runner ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(mmc5_boot_trace PRIVATE
+  $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+nesturbator_warnings(mmc5_boot_trace)
 # SAVE-01 (D-06, D-11, D-12): the battery span, its address and the write counter.
 nesturbator_core_test(core.save core/test_save.c)
 target_include_directories(core.save PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -2251,6 +2286,22 @@ if(NOT parity_keys)
   message(FATAL_ERROR "no libretro parity tests: NESTURBATOR_HASH_GAMES is empty")
 endif()
 
+# 61-03 (D-06): the owned MMC5 fixture at PAL timing, runner dump against the
+# module. The real releases' PAL parity is owner-local evidence.
+nesturbator_runner_test(NAME runner.dump.mmc5.pal
+  ARGS --rom ${PROJECT_SOURCE_DIR}/tests/roms/mmc5.nes --region pal --frames 180
+    --dump-frame "180:${NESTURBATOR_PARITY_DIR}/mmc5.pal.ppm"
+  EXIT 0 IGNORE_STDOUT)
+set_tests_properties(runner.dump.mmc5.pal PROPERTIES
+  FIXTURES_SETUP rundump_mmc5.pal)
+add_test(NAME libretro.parity.mmc5.pal
+  COMMAND libretro.host --rom-parity $<TARGET_FILE:nesturbator_libretro>
+    ${PROJECT_SOURCE_DIR}/tests/roms/mmc5.nes 180
+    ${NESTURBATOR_PARITY_DIR}/mmc5.pal.ppm --region pal
+    --testcard ${NESTURBATOR_TESTFRAME_PPM})
+set_tests_properties(libretro.parity.mmc5.pal PROPERTIES
+  FIXTURES_REQUIRED "rundump_mmc5.pal;testframe_ppm" TIMEOUT 120)
+
 # D-14: palgen regenerates src/palette_ntsc.c byte for byte, ignoring line
 # endings.
 add_test(NAME palette.regen
@@ -2771,6 +2822,38 @@ add_test(NAME mmc5.trace.list_shape
     -DMODE=list_shape
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/mmc5_claims.cmake)
 set_tests_properties(mmc5.trace.list_shape PROPERTIES TIMEOUT 30)
+
+# 61-02: the boot-to-play trace judge. The owned variant-5 fixture reaches the
+# six milestones, and the committed sanitized trace is compared byte for byte.
+add_test(NAME mmc5.boot_trace
+  COMMAND mmc5_boot_trace --fixture boot --frames 1260
+    --press Start@300 --press Right@840
+    --check ${CMAKE_CURRENT_SOURCE_DIR}/mmc5/boot-trace.tsv)
+set_tests_properties(mmc5.boot_trace PROPERTIES TIMEOUT 60 COST 5)
+
+# 61-02: five negative controls, each asserting its exact predicate mask so the
+# judge cannot pass vacuously.
+foreach(mmc5_boot_negative no_input wrong_mapper truncated frame_hash silent_audio)
+  add_test(NAME mmc5.boot_trace.negative.${mmc5_boot_negative}
+    COMMAND mmc5_boot_trace --negative ${mmc5_boot_negative})
+  set_tests_properties(mmc5.boot_trace.negative.${mmc5_boot_negative} PROPERTIES TIMEOUT 60)
+endforeach()
+
+# 61-02: the sanitized shape checker, proven non-vacuous on synthetic traces.
+add_test(NAME mmc5.boot_trace.shape_self_test
+  COMMAND ${CMAKE_COMMAND}
+    "-DBOOT_TRACE=$<TARGET_FILE:mmc5_boot_trace>"
+    "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/boot-trace-shape"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/boot_trace_shape.cmake)
+set_tests_properties(mmc5.boot_trace.shape_self_test PROPERTIES TIMEOUT 30)
+
+# 61-03: the committed release trace is shape-checked only. The real releases
+# stay owner-local, so CI can check the sanitized relations but not re-derive
+# the hashes.
+add_test(NAME mmc5.boot_trace.release_shape
+  COMMAND mmc5_boot_trace --release --check-shape
+    ${CMAKE_CURRENT_SOURCE_DIR}/mmc5/boot-trace-releases.tsv)
+set_tests_properties(mmc5.boot_trace.release_shape PROPERTIES TIMEOUT 30)
 
 # 60-07: the committed MMC5 hash fixture is generated from owned code. The
 # generator is test-only and does not link the library; the test proves the

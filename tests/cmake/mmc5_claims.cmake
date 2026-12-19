@@ -21,7 +21,7 @@ cmake_minimum_required(VERSION 3.25)
 # and the self-test fixtures use neither.
 
 set(NESTURBATOR_MMC5_CLAIM_NEGATIVE_REGEX
-  "^mmc5\\.negative\\.(prg|chr|nametable|irq|state|admission|multiplier)$")
+  "^(mmc5\\.negative\\.(prg|chr|nametable|irq|state|admission|multiplier)|mmc5\\.boot_trace\\.negative\\.(no_input|wrong_mapper|truncated|frame_hash|silent_audio))$")
 
 # Returns the data lines (non-empty, not starting with #) in file order.
 function(nesturbator_mmc5_claim_lines path out_lines out_error)
@@ -251,6 +251,9 @@ if(SELFTEST)
     "MMC5-06-01\tclaim\t\tmmc5.negative.prg\tNESdev\tlimit\n" "empty column 2")
   expect_check_error(bad_negative
     "MMC5-06-01\tclaim\tcore.mapper_mmc5\tmmc5.negative.other\tNESdev\tlimit\n"
+    "unregistered negative control")
+  expect_check_error(bad_boot_negative
+    "MMC5-06-01\tclaim\tcore.mapper_mmc5\tmmc5.boot_trace.negative.other\tNESdev\tlimit\n"
     "unregistered negative control")
   expect_check_error(duplicate "${base}\n${base}" "duplicate claim id")
   set(unsorted_rows "MMC5-06-02\tclaim\tcore.mapper_mmc5\tmmc5.negative.prg\tNESdev\tlimit\nMMC5-06-01\tclaim\tcore.mapper_mmc5\tmmc5.negative.prg\tNESdev\tlimit\n")

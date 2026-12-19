@@ -131,7 +131,8 @@ static void print_usage(FILE *out)
         "  --board fc-gmk       explicitly select the bounded NTSC mapper 69 profile; needs "
         "--rom\n"
         "  --region MODE        select auto, ntsc or pal for content loads (default auto)\n"
-        "  --info               print the active region and exact frame/audio rate fractions\n"
+        "  --info               print the active region, the loaded mapper and exact frame/audio "
+        "rate fractions\n"
         "  --hash-frame N       print the SHA-256 of frame N (1 <= N <= --frames)\n"
         "  --hash-audio         print SHA-256 of canonical transitions and signed PCM\n"
         "  --audio-window FIRST:LAST  print silent or non-silent for the audio of frames FIRST "
@@ -295,12 +296,17 @@ static const char *region_source_name(enum nesturbator_host_region_source source
 static int print_profile_info(const nesturbator *inst, enum nesturbator_host_region_source source)
 {
     nesturbator_info info = {0};
+    char mapper[16];
     info.size = (uint32_t)sizeof info;
     nesturbator_get_info(inst, &info);
+    if (info.mapper == UINT32_MAX)
+        snprintf(mapper, sizeof mapper, "%s", "none");
+    else
+        snprintf(mapper, sizeof mapper, "%u", (unsigned)info.mapper);
     const char *region = nesturbator_get_region(inst) == NESTURBATOR_REGION_PAL ? "pal" : "ntsc";
-    return printf("info region=%s fps=%u/%u sample_rate=%u/%u source=%s\n", region,
+    return printf("info region=%s fps=%u/%u sample_rate=%u/%u source=%s mapper=%s\n", region,
                   (unsigned)info.fps_num, (unsigned)info.fps_den, (unsigned)info.sample_rate_num,
-                  (unsigned)info.sample_rate_den, region_source_name(source));
+                  (unsigned)info.sample_rate_den, region_source_name(source), mapper);
 }
 
 /* The runner's options. Each list has room for one entry per argument. */

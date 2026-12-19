@@ -157,6 +157,36 @@ static int fc_gmk(const char *dir, const char *name)
     return write_image(dir, name, image, size);
 }
 
+/* A mapper 5/submapper 0 image with the MMC5 profile's 256 KiB PRG and 128 KiB
+ * CHR. The board powers on in PRG mode 3 with $5117 = $FF, so the last 8 KiB
+ * bank (PRG offset 16 * INES_PRG_BANK - INES_CHR_BANK) maps at $E000; a JMP
+ * to itself there is the entry. */
+static int mmc5(const char *dir, const char *name)
+{
+    static const uint8_t jump[] = {0x4cu, 0x00u, 0xe0u}; /* JMP $E000 */
+    static uint8_t image[16u + 16u * INES_PRG_BANK + 16u * INES_CHR_BANK];
+    struct ines_segment segment;
+    struct ines_spec spec;
+    size_t size;
+
+    segment.prg_offset = 16u * INES_PRG_BANK - INES_CHR_BANK;
+    segment.bytes = jump;
+    segment.len = sizeof jump;
+    memset(&spec, 0, sizeof spec);
+    spec.mapper = 5u;
+    spec.prg_16k = 16u;
+    spec.chr_8k = 16u;
+    spec.segments = &segment;
+    spec.segment_count = 1u;
+    spec.nmi_vector = 0xe000u;
+    spec.reset_vector = 0xe000u;
+    spec.irq_vector = 0xe000u;
+    size = ines_build(image, sizeof image, &spec);
+    if (size == 0u)
+        return 0;
+    return write_image(dir, name, image, size);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 3 || strcmp(argv[1], "setup") != 0) {
@@ -170,6 +200,7 @@ int main(int argc, char **argv)
         !nrom_four_screen(argv[2], "Game (Europe) Four Screen.nes") ||
         !mmc2(argv[2], "Game (Europe) MMC2.nes") || !mmc2(argv[2], "Game MMC2.nes") ||
         !mmc3_sub4(argv[2], "Game (Europe) MMC3 Sub4.nes") ||
+        !mmc5(argv[2], "Game (Europe) MMC5.nes") || !mmc5(argv[2], "Game MMC5.nes") ||
         !fc_gmk(argv[2], "Game (Europe) FC-GMK.nes")) {
         fprintf(stderr, "runner.region_fixture: cannot write the images\n");
         return 1;

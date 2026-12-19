@@ -13,7 +13,8 @@
  *   sweep_fixture ... --frames N [--press BUTTON@FRAME] --info --audio-window FIRST:LAST
  *                            answers the sweep's probe as a runner does, with or without a press;
  *                            with SWEEP_FIXTURE_OLD set in the environment it exits 2, as a runner
- *                            without the option
+ *                            without the option; with SWEEP_FIXTURE_NO_MAPPER set it prints the
+ *                            line without the mapper= field, as a runner from before that field
  *   sweep_fixture ... --rom FILE ... --press BUTTON@FRAME
  *                            answers a pressed title run: PAL from the name, and non-silent
  *   sweep_fixture ...        anything else aborts: a runner that crashes
@@ -116,13 +117,17 @@ int main(int argc, char **argv)
     if (!has_argument(argc, argv, "--rom")) {
         if (getenv("SWEEP_FIXTURE_OLD") != NULL)
             return 2;
-        puts("info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default");
+        if (getenv("SWEEP_FIXTURE_NO_MAPPER") != NULL)
+            puts("info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default");
+        else
+            puts("info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default "
+                 "mapper=none");
         puts("audio frames 1-1 silent");
         return 0;
     }
     /* A pressed title run stands in for a game that answers Start and is heard. */
     if (has_argument(argc, argv, "--press")) {
-        puts("info region=pal fps=322445/6448 sample_rate=48000/1 source=name");
+        puts("info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=0");
         puts("audio frames 1-1 non-silent");
         return 0;
     }

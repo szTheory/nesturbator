@@ -5,6 +5,7 @@
 
 #include "nesturbator.h"
 #include "../check.h"
+#include "../ines.h"
 
 /* Counts every call and the bytes passed, to show create and destroy pair
    up and free receives the size alloc was given. */
@@ -148,6 +149,7 @@ static void test_info(void)
     CHECK_EQ_U64(info.fps_den, 655171);
     CHECK_EQ_U64(info.sample_rate_num, 48000);
     CHECK_EQ_U64(info.sample_rate_den, 1);
+    CHECK_EQ_U64(info.mapper, UINT32_MAX);
 
     /* NULL instance: nothing written. */
     memset(&info, 0, sizeof info);
@@ -158,6 +160,48 @@ static void test_info(void)
 
     nesturbator_destroy(inst);
     nesturbator_destroy(NULL);
+}
+
+/* The appended mapper field: the no-cartridge sentinel, the loaded id, and
+   the earlier 28-byte caller that does not receive the field. */
+static void test_info_mapper(void)
+{
+    static uint8_t image[16u + INES_PRG_BANK + INES_CHR_BANK];
+    struct ines_spec spec;
+    nesturbator_config cfg;
+    nesturbator *inst = NULL;
+    nesturbator_info info;
+    size_t size;
+
+    memset(&spec, 0, sizeof spec);
+    spec.mapper = 5u;
+    spec.prg_16k = 1u;
+    spec.chr_8k = 1u;
+    size = ines_build(image, sizeof image, &spec);
+    CHECK(size != 0u);
+
+    default_config(&cfg);
+    CHECK_EQ_U64(nesturbator_create(&cfg, &inst), NESTURBATOR_OK);
+
+    memset(&info, 0, sizeof info);
+    info.size = (uint32_t)sizeof info;
+    nesturbator_get_info(inst, &info);
+    CHECK_EQ_U64(info.mapper, UINT32_MAX);
+
+    CHECK_EQ_U64(nesturbator_load_cartridge(inst, image, size), NESTURBATOR_OK);
+    memset(&info, 0, sizeof info);
+    info.size = (uint32_t)sizeof info;
+    nesturbator_get_info(inst, &info);
+    CHECK_EQ_U64(info.mapper, 5u);
+
+    /* An earlier caller's 28-byte struct is written up to sample_rate_den and
+       leaves the bytes after it alone. */
+    memset(&info, 0xab, sizeof info);
+    info.size = 28u;
+    nesturbator_get_info(inst, &info);
+    CHECK_EQ_HEX(info.mapper, 0xababababu);
+
+    nesturbator_destroy(inst);
 }
 
 /* D-13: the save API through the public header only, with no cartridge. */
@@ -294,6 +338,7 @@ int main(void)
 {
     test_version();
     test_info();
+    test_info_mapper();
     test_create_sizes();
     test_save_api_without_cartridge();
     test_create_arguments();

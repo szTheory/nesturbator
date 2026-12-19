@@ -416,7 +416,10 @@ typedef struct nesturbator_cheat {
 /* clang-format on */
 
 /* Output of nesturbator_get_info. Rates are exact fractions num/den. NTSC is
-   reported for an unloaded instance; a loaded PAL instance reports PAL rates. */
+   reported for an unloaded instance; a loaded PAL instance reports PAL rates.
+   mapper is the loaded mapper id, or UINT32_MAX with no cartridge. The field
+   was appended: a caller whose size is the earlier 28 receives every field
+   before it and not mapper. */
 typedef struct nesturbator_info {
     uint32_t size;    /* in: sizeof(nesturbator_info) */
     uint32_t width;   /* pixels per row of the video output: 256 */
@@ -425,6 +428,7 @@ typedef struct nesturbator_info {
     uint32_t fps_den;
     uint32_t sample_rate_num; /* samples per second: 48000 / 1 in both regions */
     uint32_t sample_rate_den;
+    uint32_t mapper; /* loaded mapper id, or UINT32_MAX with no cartridge */
 } nesturbator_info;
 
 /* In/out of nesturbator_run_frame. The caller owns both buffers.
@@ -629,6 +633,16 @@ void nesturbator_destroy(nesturbator *inst);
    board is refused before any allocation. Every rejection returns
    NESTURBATOR_ERR_CARTRIDGE with the instance unchanged. Unload releases
    cartridge state. */
+/* MMC5 limits: the board implements all four PRG modes, all four CHR modes with 1 KiB pages and the
+   8x16 sprite/background split, the $5105 nametable map with CIRAM, ExRAM and fill, the
+   $5C00-$5FFF ExRAM window, PRG RAM protect, the scanline IRQ with every documented clear condition
+   and the split registers (stored but not acting); the multiplier is implemented but unexercised
+   by the release trace. Extended attributes, a vertical split and expansion audio are out of scope.
+   This is a bounded mapper-5 profile, not a broad MMC5 or title claim.
+   The board has no pin-92 strap; the PAL scanline-IRQ case proves the detector's timing
+   independence on the owned fixture, not a PAL cartridge's hardware behavior.
+   PAL admission is profile-bound: a mapper 5/submapper 0 image that passes this profile may load
+   with a PAL preference; an image outside it is refused. */
 nesturbator_status nesturbator_load_cartridge(nesturbator *inst, const void *data, size_t size);
 /* Opt-in regional counterpart to nesturbator_load_cartridge. NES 2 timing 0/1 declares NTSC/PAL,
    timing 2 allows the supplied preference, and timing 3 (Dendy) is refused. Legacy iNES has no
@@ -704,8 +718,9 @@ void nesturbator_unload_cartridge(nesturbator *inst);
 nesturbator_status nesturbator_peek_cpu_ram(const nesturbator *inst, uint16_t address,
                                             uint8_t *value);
 
-/* Writes the video and audio format into *out. Writes nothing when inst or
-   out is NULL or out->size is 0; otherwise min(out->size, sizeof) bytes. */
+/* Writes the video and audio format and the loaded mapper into *out. Writes
+   nothing when inst or out is NULL or out->size is 0; otherwise
+   min(out->size, sizeof) bytes. */
 void nesturbator_get_info(const nesturbator *inst, nesturbator_info *out);
 
 /* Runs one frame into the caller's buffers.
