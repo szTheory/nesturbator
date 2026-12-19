@@ -16,7 +16,6 @@ set(NESTURBATOR_CI_JOBS
   "${NESTURBATOR_CI_INVENTORY_JOB}"
   "session-controls (ubuntu-24.04)"
   "session-controls-hosts (macos-15)"
-  "session-controls-hosts (macos-15-intel)"
   "${NESTURBATOR_CI_LINUX_X64_JOB}"
   "build (ubuntu-24.04-arm, ci, ci-build, linux, arm64)"
   "build-hosts (macos-15, ci, ci-build, macos, arm64)"
