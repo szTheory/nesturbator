@@ -61,6 +61,11 @@ this order:
 
 The library itself does not guess. It maps Auto to NTSC for legacy iNES and
 multi-region images, and the hosts pass the preference above before the call.
+An iNES 1 header has no region declaration, so for a legacy image the region
+comes from an explicit choice or the base name; no header bit selects it. An
+`(Europe)`-named MMC5 release is selected as PAL by Auto (`source=name`); the
+explicit `--region pal` or RetroArch **Region preference = PAL** selects it as
+`source=option`, which is the contract that survives a rename.
 
 Under Auto the FC-GMK board does not consult the name: a legacy or NES 2.0
 timing 2 image keeps its NTSC profile and reports `source=default`, a NES 2.0
@@ -2051,21 +2056,18 @@ Supported NTSC MMC5: mapper 5, submapper 0, iNES 1 or NES 2.0; CHR ROM only; PRG
   8 KiB up to 2 MiB and CHR ROM a nonzero multiple of 1 KiB up to 1 MiB; PRG RAM
   is none or exactly 8 KiB, and an iNES 1 image gets 8 KiB (battery-backed with
   flag 6 bit 1). CHR RAM, a trainer, an out-of-range size and a nonzero
-  submapper are refused. The board implements all four PRG modes, all four CHR
-  modes with 1 KiB pages and the 8x16 sprite/background split, the `$5105`
-  nametable map with CIRAM, ExRAM and fill sources, the fill tile and palette,
-  the `$5C00-$5FFF` ExRAM window in every mode, PRG RAM protect, the multiplier,
-  the scanline IRQ with every documented clear condition, the split registers
-  and its save-state block. The owner trace (two boot-to-play runs at their
-  actual regions) does not exercise PRG modes 0 and
-  1, CHR modes 0-2, ExRAM modes 1-3, the protect registers or the multiplier;
-  it touches `$5200`
-  once, outside the claimed scope, and the claim ladder records these as
-  implemented but unexercised. The split
-  registers `$5200-$5202` are stored but do not act. Expansion audio
-  `$5000-$5015`, `$5207-$520A` and `$5800-$5BFF` are outside the profile: audio
-  writes are dropped and the other registers are not decoded. This is a bounded
-  mapper-5 profile, not a broad MMC5 or title claim.
+  submapper are refused.
+
+  MMC5 limits: the board implements all four PRG modes, all four CHR modes with 1 KiB pages and the 8x16 sprite/background split, the $5105 nametable map with CIRAM, ExRAM and fill, the $5C00-$5FFF ExRAM window, PRG RAM protect, the scanline IRQ with every documented clear condition and the split registers (stored but not acting); the multiplier is implemented but unexercised by the release trace. Extended attributes, a vertical split and expansion audio are out of scope. This is a bounded mapper-5 profile, not a broad MMC5 or title claim.
+
+  The board also implements the fill tile and palette and its save-state block.
+  The owner trace (two boot-to-play runs at their actual regions) does not
+  exercise PRG modes 0 and 1, CHR modes 0-2, ExRAM modes 1-3, the protect
+  registers or the multiplier; it touches `$5200` once, outside the claimed
+  scope, and the claim ladder records these as implemented but unexercised.
+  Expansion audio `$5000-$5015`, `$5207-$520A` and `$5800-$5BFF` is outside the
+  profile: audio writes are dropped and the other registers are not decoded.
+  The board has no pin-92 strap; the PAL scanline-IRQ case proves the detector's timing independence on the owned fixture, not a PAL cartridge's hardware behavior.
 
 Supported NTSC MMC3: mapper 4, submappers 0/4; MMC6=no; four-screen=no.
 

@@ -633,6 +633,16 @@ void nesturbator_destroy(nesturbator *inst);
    board is refused before any allocation. Every rejection returns
    NESTURBATOR_ERR_CARTRIDGE with the instance unchanged. Unload releases
    cartridge state. */
+/* MMC5 limits: the board implements all four PRG modes, all four CHR modes with 1 KiB pages and the
+   8x16 sprite/background split, the $5105 nametable map with CIRAM, ExRAM and fill, the
+   $5C00-$5FFF ExRAM window, PRG RAM protect, the scanline IRQ with every documented clear condition
+   and the split registers (stored but not acting); the multiplier is implemented but unexercised
+   by the release trace. Extended attributes, a vertical split and expansion audio are out of scope.
+   This is a bounded mapper-5 profile, not a broad MMC5 or title claim.
+   The board has no pin-92 strap; the PAL scanline-IRQ case proves the detector's timing
+   independence on the owned fixture, not a PAL cartridge's hardware behavior.
+   PAL admission is profile-bound: a mapper 5/submapper 0 image that passes this profile may load
+   with a PAL preference; an image outside it is refused. */
 nesturbator_status nesturbator_load_cartridge(nesturbator *inst, const void *data, size_t size);
 /* Opt-in regional counterpart to nesturbator_load_cartridge. NES 2 timing 0/1 declares NTSC/PAL,
    timing 2 allows the supplied preference, and timing 3 (Dendy) is refused. Legacy iNES has no
