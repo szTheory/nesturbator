@@ -598,10 +598,14 @@ static int check_shape(const char *path, int release)
                                 line_number);
                         return 0;
                     }
-                (void)snprintf(headers[header_count].label, sizeof headers[header_count].label,
-                               "%s", label);
-                (void)snprintf(headers[header_count].region, sizeof headers[header_count].region,
-                               "%s", region);
+                if (strlen(label) >= sizeof headers[header_count].label ||
+                    strlen(region) >= sizeof headers[header_count].region) {
+                    fprintf(stderr, "boot_trace: shape error at line %u: run header length\n",
+                            line_number);
+                    return 0;
+                }
+                memcpy(headers[header_count].label, label, strlen(label) + 1u);
+                memcpy(headers[header_count].region, region, strlen(region) + 1u);
                 ++header_count;
             }
             continue;
@@ -741,10 +745,11 @@ static int check_shape(const char *path, int release)
             const struct trace_row *input_s, *input_i;
             const struct trace_row *split_s;
             size_t len = strlen(rows[i].run);
-            if (len == 0u || rows[i].run[len - 1u] != 's')
+            if (len == 0u || len >= sizeof idle || rows[i].run[len - 1u] != 's')
                 continue;
             ++scripted_runs;
-            (void)snprintf(idle, sizeof idle, "%s", rows[i].run);
+            memcpy(idle, rows[i].run, len);
+            idle[len] = '\0';
             idle[len - 1u] = 'i';
             title_s = find_shape(rows, count, rows[i].run, "title");
             title_i = find_shape(rows, count, idle, "title");
