@@ -487,7 +487,13 @@ nesturbator_runner_test(NAME runner.region.fc_gmk_default
   EXIT 0
   EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default"
   FIXTURES_REQUIRED runner_region)
-# A European mapper 9 name loads PAL now that 9/0 is in the PAL allowlist.
+# An explicit PAL choice loads the owned mapper 5 image: PAL admission is
+# profile-bound, and the info line reports the loaded mapper.
+nesturbator_runner_test(NAME runner.region.mmc5_pal_option
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC5.nes" --region pal --info
+  EXIT 0
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option mapper=5"
+  FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.name_pal_mmc2
   ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC2.nes" --info
   EXIT 0

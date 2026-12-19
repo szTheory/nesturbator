@@ -30,13 +30,16 @@ struct cartridge_layout {
 
 /* The PAL allowlist. Punch-Out!! (MMC2, mapper 9) is admitted with submapper 0
    only; its 128 KiB PRG and 128 KiB CHR geometry is enforced by board_profile_ok,
-   not by this list (NESdev Wiki "MMC2", HWP.15). */
+   not by this list (NESdev Wiki "MMC2", HWP.15). MMC5 (mapper 5) is admitted
+   the same way: board_profile_ok enforces its PRG/CHR and PRG RAM profile
+   before this gate, so PAL admission is profile-bound, not blanket. */
 static int pal_board_allowed(uint16_t mapper, uint8_t submapper)
 {
     switch (mapper) {
     case 0u:
     case 1u:
     case 4u:
+    case 5u:
     case 7u:
     case 9u:
         return submapper == 0u;

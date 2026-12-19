@@ -416,7 +416,10 @@ typedef struct nesturbator_cheat {
 /* clang-format on */
 
 /* Output of nesturbator_get_info. Rates are exact fractions num/den. NTSC is
-   reported for an unloaded instance; a loaded PAL instance reports PAL rates. */
+   reported for an unloaded instance; a loaded PAL instance reports PAL rates.
+   mapper is the loaded mapper id, or UINT32_MAX with no cartridge. The field
+   was appended: a caller whose size is the earlier 28 receives every field
+   before it and not mapper. */
 typedef struct nesturbator_info {
     uint32_t size;    /* in: sizeof(nesturbator_info) */
     uint32_t width;   /* pixels per row of the video output: 256 */
@@ -425,6 +428,7 @@ typedef struct nesturbator_info {
     uint32_t fps_den;
     uint32_t sample_rate_num; /* samples per second: 48000 / 1 in both regions */
     uint32_t sample_rate_den;
+    uint32_t mapper; /* loaded mapper id, or UINT32_MAX with no cartridge */
 } nesturbator_info;
 
 /* In/out of nesturbator_run_frame. The caller owns both buffers.
@@ -704,8 +708,9 @@ void nesturbator_unload_cartridge(nesturbator *inst);
 nesturbator_status nesturbator_peek_cpu_ram(const nesturbator *inst, uint16_t address,
                                             uint8_t *value);
 
-/* Writes the video and audio format into *out. Writes nothing when inst or
-   out is NULL or out->size is 0; otherwise min(out->size, sizeof) bytes. */
+/* Writes the video and audio format and the loaded mapper into *out. Writes
+   nothing when inst or out is NULL or out->size is 0; otherwise
+   min(out->size, sizeof) bytes. */
 void nesturbator_get_info(const nesturbator *inst, nesturbator_info *out);
 
 /* Runs one frame into the caller's buffers.
