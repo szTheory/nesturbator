@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.50](https://github.com/szTheory/nesturbator/compare/v0.1.49...v0.1.50) (2026-12-19)
+
+
+### Bug Fixes
+
+* scale session wall bounds for the slowest CI lane ([#184](https://github.com/szTheory/nesturbator/issues/184)) ([1caeea9](https://github.com/szTheory/nesturbator/commit/1caeea9c82fda835d746372835ab7ea587db0d2f))
+
 ## [0.1.49](https://github.com/szTheory/nesturbator/compare/v0.1.48...v0.1.49) (2026-12-19)
 
 
