@@ -2056,7 +2056,8 @@ Supported NTSC MMC5: mapper 5, submapper 0, iNES 1 or NES 2.0; CHR ROM only; PRG
   nametable map with CIRAM, ExRAM and fill sources, the fill tile and palette,
   the `$5C00-$5FFF` ExRAM window in every mode, PRG RAM protect, the multiplier,
   the scanline IRQ with every documented clear condition, the split registers
-  and its save-state block. The owner trace does not exercise PRG modes 0 and
+  and its save-state block. The owner trace (two boot-to-play runs at their
+  actual regions) does not exercise PRG modes 0 and
   1, CHR modes 0-2, ExRAM modes 1-3, the protect registers or the multiplier;
   it touches `$5200`
   once, outside the claimed scope, and the claim ladder records these as
