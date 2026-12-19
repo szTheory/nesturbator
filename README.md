@@ -100,11 +100,12 @@ on standard error; in RetroArch it is one warning-level on-screen message.
 
 The current implementation uses ABI 1, behavior revision 29, and native snapshot format 14.
 A snapshot must match the loaded ROM, mapper/submapper, selected board and resolved region.
-The core refuses formats 1 through 13 and provides no converter. Revision 29 refuses
-states saved by the earlier revision-28 releases (v0.1.45 and v0.1.46), because the
-loader compares the revision byte; there is no converter. If you rely
-on an older snapshot, resume it with the version that wrote it and save
-in-game before upgrading, where the game supports battery saves.
+The core refuses formats 1 through 13 and provides no converter. A snapshot records the
+behavior revision that wrote it, and a load does not compare that byte, so states saved by
+the revision-28 releases (v0.1.44, v0.1.45 and v0.1.46) still load. The revision is a record
+of what changed, not a gate, so a state from a different revision is accepted at your own
+risk: resume it with the version that wrote it and save in-game before upgrading, where the
+game supports battery saves.
 
 [Battery saves](#battery-saves) are cartridge RAM files managed by the host.
 Back them up separately. Restoring a [native snapshot](#save-states) can
@@ -687,7 +688,7 @@ rows in the retained CTest log.
 |---|---|
 | `ci` | Release build with warnings as errors; every test passes, the library installs and builds a separate consumer, and the three release archives are written |
 | `ci-msvc` | The same as `ci`, built with MSVC on Windows |
-| `ci-build` | The POSIX `ci` build, tests and packages with the `retroarch-session` label excluded; dedicated jobs run those serial controls once per invocation (Linux always, both Macs on all-platform runs) |
+| `ci-build` | The POSIX `ci` build, tests and packages with the `retroarch-session` label excluded; dedicated jobs run those serial controls once per invocation (Linux always, macOS arm64 on all-platform runs; the macOS Intel lane builds and takes part in hash equality only) |
 | `asan` | The same tests pass under AddressSanitizer and UBSan, with any report fatal, except that `NESTURBATOR_SHORT_RUNS` leaves `runner.write_hashes`, `runner.boot_to_play`, the two `vectors.registration_policy` tests and the shell-based `retroarch.session.*` matrix to their dedicated lanes, sweeps fewer reset points in `core.reset`, and compares the non-save Holy Mapperel parity runs longer than 100 frames at frame 100 |
 | `nofp` | The core builds with `-mgeneral-regs-only` and passes the tests labelled `abi` |
 | `hygiene` | The tree holds no personal data and no unlisted ROM or binary file, every GitHub Action is pinned to a commit, and the C sources are formatted |
@@ -1181,7 +1182,8 @@ The `build` job runs `ci` on Linux and `build-hosts` runs `ci` on macOS and
 `ci-msvc` on Windows, each on x64 and arm64: six platforms in all. Hosted POSIX
 build legs use the `ci-build` workflow preset, which leaves `retroarch-session`
 tests to the `session-controls` job (Linux x64) and `session-controls-hosts`
-(macOS arm64 and x64). The full local `ci` preset still runs those tests.
+(macOS arm64). The macOS Intel lane builds and takes part in six-platform hash
+equality, but does not host the session matrix. The full local `ci` preset still runs those tests.
 The `ci`, `ci-build` and `asan` test presets each write a lane-unique JUnit
 file (`build/ci/ci.junit.xml`, `build/ci/ci-build.junit.xml` and
 `build/asan/asan.junit.xml`), and every hosted job appends the five slowest
