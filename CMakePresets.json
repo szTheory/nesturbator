@@ -31,6 +31,7 @@
     },
     {
       "name": "asan",
+      "description": "Sanitizer lane built at -O1. The flags are deliberate and measured; the fault controls still fail by design, so the optimization does not hide a sanitizer report.",
       "inherits": "base",
       "cacheVariables": {
         "NESTURBATOR_SHORT_RUNS": "ON",
