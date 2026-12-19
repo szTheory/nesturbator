@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.52](https://github.com/szTheory/nesturbator/compare/v0.1.51...v0.1.52) (2026-12-19)
+
+
+### Bug Fixes
+
+* state the revision byte is recorded, not enforced ([#188](https://github.com/szTheory/nesturbator/issues/188)) ([3e249a3](https://github.com/szTheory/nesturbator/commit/3e249a30e031b481f0a58623fe64da70cdd74670))
+
 ## [0.1.51](https://github.com/szTheory/nesturbator/compare/v0.1.50...v0.1.51) (2026-12-19)
 
 
