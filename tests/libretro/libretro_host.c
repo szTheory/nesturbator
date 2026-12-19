@@ -1762,9 +1762,11 @@ static void check_sav_expect(const char *path)
 }
 
 /* libretro.host --rom-parity <module> <rom> <frames> <ppm> [--movie FILE] [--testcard PPM]
- *                            [--sav-in FILE] [--sav-expect FILE]
- * --sav-in copies FILE into the battery span before the first frame (its size must
- * equal the span); --sav-expect compares the span with FILE after the last frame.
+ *                            [--region auto|ntsc|pal] [--sav-in FILE] [--sav-expect FILE]
+ * --region sets the frontend's nesturbator_region option before load; auto leaves
+ * it unset so the loader chooses. --sav-in copies FILE into the battery span
+ * before the first frame (its size must equal the span); --sav-expect compares
+ * the span with FILE after the last frame.
  * Runs the ROM for <frames> frames through the module, feeding the movie's
  * masks as joypad state, and requires the last frame to equal the runner's
  * image <ppm>. The sentinel fill before each retro_run proves the module wrote
@@ -1773,6 +1775,7 @@ static int rom_parity(int argc, char **argv)
 {
     const char *movie_path = NULL, *testcard_path = NULL;
     const char *sav_in_path = NULL, *sav_expect_path = NULL;
+    const char *region = NULL;
     nesturbator_movie movie;
     struct retro_game_info game;
     unsigned char *rom = NULL;
@@ -1794,6 +1797,18 @@ static int rom_parity(int argc, char **argv)
             movie_path = argv[++a];
         } else if (strcmp(argv[a], "--testcard") == 0 && a + 1 < argc) {
             testcard_path = argv[++a];
+        } else if (strcmp(argv[a], "--region") == 0 && a + 1 < argc) {
+            const char *value = argv[++a];
+            if (strcmp(value, "auto") == 0)
+                region = NULL;
+            else if (strcmp(value, "ntsc") == 0)
+                region = "NTSC";
+            else if (strcmp(value, "pal") == 0)
+                region = "PAL";
+            else {
+                fprintf(stderr, "libretro.host: bad --region %s\n", value);
+                return 2;
+            }
         } else if (strcmp(argv[a], "--sav-in") == 0 && a + 1 < argc) {
             sav_in_path = argv[++a];
         } else if (strcmp(argv[a], "--sav-expect") == 0 && a + 1 < argc) {
@@ -1829,6 +1844,7 @@ static int rom_parity(int argc, char **argv)
     }
 
     p_set_environment(env);
+    host_region = region;
     p_init();
     p_set_video_refresh(video);
     p_set_audio_sample(sample);
@@ -5852,7 +5868,8 @@ int main(int argc, char **argv)
     }
     if (argc != 6) {
         fprintf(stderr, "usage: libretro.host --rom-parity <module> <rom> <frames> <ppm> "
-                        "[--movie FILE] [--testcard PPM] [--sav-in FILE] [--sav-expect FILE]\n"
+                        "[--movie FILE] [--testcard PPM] [--region auto|ntsc|pal] "
+                        "[--sav-in FILE] [--sav-expect FILE]\n"
                         "       libretro.host --mmc2-parity <module> <runner> <workdir>\n"
                         "       libretro.host --fc-gmk <module>\n"
                         "       libretro.host --cheats <module> <workdir>\n"

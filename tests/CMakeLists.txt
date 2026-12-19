@@ -2286,6 +2286,22 @@ if(NOT parity_keys)
   message(FATAL_ERROR "no libretro parity tests: NESTURBATOR_HASH_GAMES is empty")
 endif()
 
+# 61-03 (D-06): the owned MMC5 fixture at PAL timing, runner dump against the
+# module. The real releases' PAL parity is owner-local evidence.
+nesturbator_runner_test(NAME runner.dump.mmc5.pal
+  ARGS --rom ${PROJECT_SOURCE_DIR}/tests/roms/mmc5.nes --region pal --frames 180
+    --dump-frame "180:${NESTURBATOR_PARITY_DIR}/mmc5.pal.ppm"
+  EXIT 0 IGNORE_STDOUT)
+set_tests_properties(runner.dump.mmc5.pal PROPERTIES
+  FIXTURES_SETUP rundump_mmc5.pal)
+add_test(NAME libretro.parity.mmc5.pal
+  COMMAND libretro.host --rom-parity $<TARGET_FILE:nesturbator_libretro>
+    ${PROJECT_SOURCE_DIR}/tests/roms/mmc5.nes 180
+    ${NESTURBATOR_PARITY_DIR}/mmc5.pal.ppm --region pal
+    --testcard ${NESTURBATOR_TESTFRAME_PPM})
+set_tests_properties(libretro.parity.mmc5.pal PROPERTIES
+  FIXTURES_REQUIRED "rundump_mmc5.pal;testframe_ppm" TIMEOUT 120)
+
 # D-14: palgen regenerates src/palette_ntsc.c byte for byte, ignoring line
 # endings.
 add_test(NAME palette.regen
