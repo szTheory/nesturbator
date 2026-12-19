@@ -5,9 +5,10 @@
 #         [-DWINDOW=<first:last>] [-DTIMEOUT=<seconds>] [-DPRESS=<button>@<frame>]
 #         -P scripts/sweep.cmake
 #
-# Each title reports its effective region and where that region came from, so the report counts
-# both. PRESS is passed to every title as --press; an empty PRESS presses nothing. One press
-# is the default because repeated Start can pause a game and report false silence.
+# Each title reports its effective region, where that region came from, and its mapper, so the
+# report counts all three. PRESS is passed to every title as --press; an empty PRESS presses
+# nothing. One press is the default because repeated Start can pause a game and report false
+# silence.
 #
 # The library is only read. The script writes OUT/report.txt, OUT/titles.tsv and the folder
 # OUT/sweep-work, which it makes itself and removes; it deletes nothing else but an earlier run's
@@ -213,6 +214,8 @@ endforeach()
 foreach(source_name IN ITEMS option header name default)
   set("count_source_${source_name}" 0)
 endforeach()
+# A mapper is discovered in the loop; none is the value for a title that never loaded.
+set(mapper_keys "")
 set(count_pal_by_name 0)
 set(count_ntsc_by_default 0)
 set(count_pal_name_fell_back 0)
@@ -249,12 +252,15 @@ foreach(title IN LISTS titles)
   string(REPLACE "\r" "" stderr "${stderr}")
 
   # The info line is anchored at a line start so that a path in another message cannot pass for
-  # one. A title that never loaded has no line, so its region stays unknown and its source "-".
+  # one. A title that never loaded has no line, so its region stays unknown, its source "-" and
+  # its mapper "none".
   set(region unknown)
   set(source "-")
-  if(stdout MATCHES "(^|\n)info region=(pal|ntsc) fps=[0-9]+/[0-9]+ sample_rate=[0-9]+/[0-9]+ source=(option|header|name|default)")
+  set(mapper none)
+  if(stdout MATCHES "(^|\n)info region=(pal|ntsc) fps=[0-9]+/[0-9]+ sample_rate=[0-9]+/[0-9]+ source=(option|header|name|default) mapper=(none|[0-9]+)")
     set(region "${CMAKE_MATCH_2}")
     set(source "${CMAKE_MATCH_3}")
+    set(mapper "${CMAKE_MATCH_4}")
   endif()
 
   # A result that is not a number is CMake's description of a timeout or a fatal signal. The
@@ -313,6 +319,20 @@ foreach(title IN LISTS titles)
   if(NOT source STREQUAL "-")
     math(EXPR "count_source_${source}" "${count_source_${source}} + 1")
   endif()
+  # Every row carries a mapper, so the mapper counts are a total partition of the rows. The
+  # cross-tab keeps one counter per mapper and outcome; the outcome key cannot hold a space.
+  if(NOT DEFINED "count_mapper_${mapper}")
+    set("count_mapper_${mapper}" 0)
+    list(APPEND mapper_keys "${mapper}")
+    foreach(outcome IN LISTS outcomes)
+      string(REPLACE " " "_" outcome_key "${outcome}")
+      set("count_mapper_outcome_${mapper}_${outcome_key}" 0)
+    endforeach()
+  endif()
+  math(EXPR "count_mapper_${mapper}" "${count_mapper_${mapper}} + 1")
+  string(REPLACE " " "_" outcome_key "${outcome}")
+  math(EXPR "count_mapper_outcome_${mapper}_${outcome_key}"
+    "${count_mapper_outcome_${mapper}_${outcome_key}} + 1")
   if(region STREQUAL "pal" AND source STREQUAL "name")
     math(EXPR count_pal_by_name "${count_pal_by_name} + 1")
   endif()
@@ -322,7 +342,7 @@ foreach(title IN LISTS titles)
   # A tab or a line break in a name would break the row.
   string(REGEX REPLACE "[\t\r\n]" " " row_title "${title}")
   file(APPEND "${out_dir}/titles.tsv"
-    "${outcome}\t${region}\t${source}\t${reason}\t${row_title}\n")
+    "${outcome}\t${region}\t${source}\t${mapper}\t${reason}\t${row_title}\n")
 endforeach()
 file(REMOVE_RECURSE "${work}")
 
@@ -361,6 +381,14 @@ if(NOT source_sum EQUAL loaded_row_count)
   message(FATAL_ERROR
     "sweep: the source counts add up to ${source_sum}, not the ${loaded_row_count} loaded rows")
 endif()
+# Every row names a mapper, "none" included, so the mapper counts are another total partition.
+set(mapper_sum 0)
+foreach(mapper IN LISTS mapper_keys)
+  math(EXPR mapper_sum "${mapper_sum} + ${count_mapper_${mapper}}")
+endforeach()
+if(NOT mapper_sum EQUAL row_count)
+  message(FATAL_ERROR "sweep: the mapper counts add up to ${mapper_sum}, not the ${row_count} rows")
+endif()
 
 set(press_line "${PRESS}")
 if(PRESS STREQUAL "")
@@ -376,6 +404,39 @@ foreach(reason IN LISTS reasons)
   string(MD5 key "${reason}")
   string(APPEND by_reason "  ${reason_${key}} ${reason}\n")
 endforeach()
+# CMake's list sort is lexical, so pad a numeric mapper to ten digits and give "none" a key
+# that sorts before a digit; the padding is stripped again when the line is printed.
+set(mapper_sort "")
+foreach(mapper IN LISTS mapper_keys)
+  if(mapper STREQUAL "none")
+    list(APPEND mapper_sort "-none")
+  else()
+    string(LENGTH "${mapper}" mapper_len)
+    math(EXPR mapper_pad "10 - ${mapper_len}")
+    string(REPEAT "0" ${mapper_pad} mapper_padding)
+    list(APPEND mapper_sort "${mapper_padding}${mapper}")
+  endif()
+endforeach()
+list(SORT mapper_sort)
+set(mapper_counts "")
+set(mapper_outcomes "")
+foreach(key IN LISTS mapper_sort)
+  if(key STREQUAL "-none")
+    set(mapper "none")
+  else()
+    string(REGEX REPLACE "^0+" "" mapper "${key}")
+    if(mapper STREQUAL "")
+      set(mapper "0")
+    endif()
+  endif()
+  string(APPEND mapper_counts "mapper ${mapper}: ${count_mapper_${mapper}}\n")
+  set(outcome_counts "")
+  foreach(outcome IN LISTS outcomes)
+    string(REPLACE " " "_" outcome_key "${outcome}")
+    string(APPEND outcome_counts " ${outcome}=${count_mapper_outcome_${mapper}_${outcome_key}}")
+  endforeach()
+  string(APPEND mapper_outcomes "  ${mapper}${outcome_counts}\n")
+endforeach()
 file(WRITE "${out_dir}/report.txt"
   "titles: ${title_count}\nframes: ${FRAMES}\nwindow: ${WINDOW}\ntimeout: ${TIMEOUT}\n"
   "press: ${press_line}\n"
@@ -384,6 +445,8 @@ file(WRITE "${out_dir}/report.txt"
   "region unknown: ${count_region_unknown}\n"
   "source option: ${count_source_option}\nsource header: ${count_source_header}\n"
   "source name: ${count_source_name}\nsource default: ${count_source_default}\n"
+  "${mapper_counts}"
+  "outcomes by mapper:\n${mapper_outcomes}"
   "pal by name: ${count_pal_by_name}\nntsc by default: ${count_ntsc_by_default}\n"
   "pal name fell back to ntsc: ${count_pal_name_fell_back}\n"
   "refused by reason:\n${by_reason}")
