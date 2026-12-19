@@ -1656,6 +1656,17 @@ static int negative_admission(void)
     nesturbator_destroy(inst);
     if (!mismatch_u64((unsigned long long)rc, NESTURBATOR_ERR_CARTRIDGE))
         return 0;
+    /* The same valid image is admitted with an explicit PAL preference;
+       expecting a cartridge error is wrong, so a broken PAL admission makes
+       this control fail. */
+    inst = make_instance();
+    if (inst == NULL)
+        return 0;
+    rc = nesturbator_load_cartridge_region(inst, image, MMC5_FIXTURE_CAP,
+                                           NESTURBATOR_REGION_PREFERENCE_PAL);
+    nesturbator_destroy(inst);
+    if (!mismatch_u64((unsigned long long)rc, NESTURBATOR_ERR_CARTRIDGE))
+        return 0;
     /* A non-zero submapper is refused; expecting OK is wrong. */
     memset(&spec, 0, sizeof spec);
     spec.prg_16k = 8u;
