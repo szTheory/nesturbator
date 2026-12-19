@@ -120,7 +120,7 @@ jobs:
         run: |
           cmake --preset ci
           cmake -DCTEST="$(command -v ctest)" -DBUILD=build/ci \
-            -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=817 \
+            -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=807 \
             -P tests/cmake/test_inventory.cmake
       - run: cmake --workflow --preset hygiene
 

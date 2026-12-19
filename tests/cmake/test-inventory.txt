@@ -1,7 +1,7 @@
 # Registered CTest inventory, generated from ctest --show-only=json-v1.
 # Do not edit by hand. Regenerate with:
-#   cmake --preset ci && cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=817 -DMODE=update -P tests/cmake/test_inventory.cmake
-# Cap: 817
+#   cmake --preset ci && cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=807 -DMODE=update -P tests/cmake/test_inventory.cmake
+# Cap: 807
 # Live count at generation: 802
 # Shrink trigger: at milestone close, lower CAP to the live count plus 5 and regenerate this file.
 accuracy.scoreboard
