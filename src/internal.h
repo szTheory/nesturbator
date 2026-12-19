@@ -37,11 +37,12 @@
 #define NESTURBATOR_WIDTH 256u
 #define NESTURBATOR_HEIGHT 240u
 
-/* Size of each boundary struct as first released. These equal this build's
-   sizeof today; they stay fixed when fields are appended later. */
+/* Size of each boundary struct as first released: the smallest a caller may
+   pass. These equal this build's sizeof except nesturbator_info, which grew
+   when mapper was appended; its first released size stays 28. */
 #define NESTURBATOR_VERSION_SIZE_V1 ((uint32_t)sizeof(nesturbator_version))
 #define NESTURBATOR_CONFIG_SIZE_V1 ((uint32_t)sizeof(nesturbator_config))
-#define NESTURBATOR_INFO_SIZE_V1 ((uint32_t)sizeof(nesturbator_info))
+#define NESTURBATOR_INFO_SIZE_V1 28u
 #define NESTURBATOR_FRAME_SIZE_V1 ((uint32_t)sizeof(nesturbator_frame))
 #define NESTURBATOR_INPUT_SIZE_V1 ((uint32_t)sizeof(nesturbator_input))
 #define NESTURBATOR_CHEAT_SIZE_V1 ((uint32_t)sizeof(nesturbator_cheat))
