@@ -1977,6 +1977,14 @@ add_test(NAME cmake.script_policy
   COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/cmake
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/script_policy.cmake)
 
+# D-04 (Phase 62): the always-on CI summary reads a lane's JUnit file. The
+# self-test covers ordering, a time tie, a failure, a skip and a missing file.
+add_test(NAME ci.test_timings.self_test
+  COMMAND ${CMAKE_COMMAND} -DSELFTEST=ON
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/test-timings
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_timings.cmake)
+set_tests_properties(ci.test_timings.self_test PROPERTIES TIMEOUT 30)
+
 # D-07: the README status table equals enum nesturbator_status, and the README keeps its Save
 # states section and the rewind sentence (STATE-05).
 add_test(NAME state.status_table

@@ -1180,6 +1180,15 @@ The `build` job runs `ci` on Linux and `build-hosts` runs `ci` on macOS and
 build legs use the `ci-build` workflow preset, which leaves `retroarch-session`
 tests to the `session-controls` job (Linux x64) and `session-controls-hosts`
 (macOS arm64 and x64). The full local `ci` preset still runs those tests.
+The `ci`, `ci-build` and `asan` test presets each write a lane-unique JUnit
+file (`build/ci/ci.junit.xml`, `build/ci/ci-build.junit.xml` and
+`build/asan/asan.junit.xml`), and every hosted job appends the five slowest
+tests, the failures and the skip count to its run summary, including when the
+job fails. Print the same table locally with:
+
+```sh
+cmake -DJUNIT=build/ci/ci.junit.xml -P tests/cmake/test_timings.cmake
+```
 For a generated `chore(main): release ...` push, every job in the direct `CI`
 workflow skips, while Release calls this same reusable workflow on the exact
 commit and remains eligible for full validation. Main-push Nightly remains

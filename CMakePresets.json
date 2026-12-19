@@ -84,12 +84,16 @@
     {
       "name": "ci",
       "configurePreset": "ci",
-      "output": { "outputOnFailure": true },
+      "output": {
+        "outputOnFailure": true,
+        "outputJUnitFile": "${sourceDir}/build/ci/ci.junit.xml"
+      },
       "execution": { "noTestsAction": "error", "jobs": 4 }
     },
     {
       "name": "ci-build",
       "inherits": "ci",
+      "output": { "outputJUnitFile": "${sourceDir}/build/ci/ci-build.junit.xml" },
       "filter": { "exclude": { "label": "retroarch-session" } }
     },
     {
@@ -101,7 +105,10 @@
     {
       "name": "asan",
       "configurePreset": "asan",
-      "output": { "outputOnFailure": true },
+      "output": {
+        "outputOnFailure": true,
+        "outputJUnitFile": "${sourceDir}/build/asan/asan.junit.xml"
+      },
       "execution": { "noTestsAction": "error", "jobs": 4 },
       "environment": { "UBSAN_OPTIONS": "print_stacktrace=1" }
     },
