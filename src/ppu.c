@@ -133,11 +133,12 @@ static void address_dot(struct nesturbator *nes, uint16_t addr)
 
 /* A read dot rebuilds the high 6 bits from live state and takes the low 8 from ALE, then reads.
    If PPUCTRL or the fetched state changed since the address dot, A12 can change here.
-   [NESdev Wiki, PPU rendering] */
-static inline uint8_t read_dot(struct nesturbator *nes, uint16_t live)
+   [NESdev Wiki, PPU rendering] source names the fetch so a board can tell a sprite read from a
+   background read of the same address (enum nesturbator__ppu_source). */
+static inline uint8_t read_dot(struct nesturbator *nes, uint16_t live, uint8_t source)
 {
     set_bus(nes, (uint16_t)((live & 0x3f00u) | nes->ppu.ale_latch));
-    uint8_t byte = nesturbator__ppu_read(nes, nes->ppu.bus_addr);
+    uint8_t byte = nesturbator__ppu_fetch(nes, nes->ppu.bus_addr, source);
     nes->ppu.fetch_byte = byte;
     return byte;
 }
@@ -174,13 +175,13 @@ static void background_access(struct nesturbator *nes)
         address_dot(nes, nt_address(nes));
         break;
     case 1u:
-        ppu->bg_nt = read_dot(nes, nt_address(nes));
+        ppu->bg_nt = read_dot(nes, nt_address(nes), NESTURBATOR__PPU_NT);
         break;
     case 2u:
         address_dot(nes, at_address(nes));
         break;
     case 3u: {
-        uint8_t byte = read_dot(nes, at_address(nes));
+        uint8_t byte = read_dot(nes, at_address(nes), NESTURBATOR__PPU_AT);
         ppu->bg_at = (uint8_t)((byte >> (((ppu->v >> 4) & 4u) | (ppu->v & 2u))) & 3u);
         break;
     }
@@ -188,7 +189,7 @@ static void background_access(struct nesturbator *nes)
         address_dot(nes, bg_pattern_address(nes, 0u));
         break;
     case 5u:
-        ppu->bg_lo = read_dot(nes, bg_pattern_address(nes, 0u));
+        ppu->bg_lo = read_dot(nes, bg_pattern_address(nes, 0u), NESTURBATOR__PPU_BG_PATTERN);
         break;
     case 6u:
         /* Dots 63 and 255 are the case-6 background dots that clear the OAM2
@@ -200,7 +201,7 @@ static void background_access(struct nesturbator *nes)
         address_dot(nes, bg_pattern_address(nes, 1u));
         break;
     default:
-        ppu->bg_hi = read_dot(nes, bg_pattern_address(nes, 1u));
+        ppu->bg_hi = read_dot(nes, bg_pattern_address(nes, 1u), NESTURBATOR__PPU_BG_PATTERN);
         inc_coarse_x(nes);
         if (ppu->dot == 256u)
             inc_y(nes);
@@ -741,17 +742,18 @@ static void sprite_access(struct nesturbator *nes)
         oam2_increment(ppu); /* fetch offset 2 advances the counter */
         break;
     case 1u:
-        (void)read_dot(nes, nt_address(nes));
+        (void)read_dot(nes, nt_address(nes), NESTURBATOR__PPU_NT);
         oam2_increment(ppu); /* fetch offset 1 advances the counter */
         break;
     case 3u:
-        (void)read_dot(nes, nt_address(nes));
+        (void)read_dot(nes, nt_address(nes), NESTURBATOR__PPU_NT);
         break;
     case 4u:
         address_dot(nes, sprite_pattern_address(nes, slot, 0u));
         break;
     case 5u: {
-        uint8_t lo = read_dot(nes, sprite_pattern_address(nes, slot, 0u));
+        uint8_t lo =
+            read_dot(nes, sprite_pattern_address(nes, slot, 0u), NESTURBATOR__PPU_SPR_PATTERN);
         unsigned shift = slot * 8u;
         if (sprite_slot_row(ppu, slot) >= sprite_height(ppu))
             lo = 0u;
@@ -767,7 +769,8 @@ static void sprite_access(struct nesturbator *nes)
         address_dot(nes, sprite_pattern_address(nes, slot, 1u));
         break;
     default: {
-        uint8_t hi = read_dot(nes, sprite_pattern_address(nes, slot, 1u));
+        uint8_t hi =
+            read_dot(nes, sprite_pattern_address(nes, slot, 1u), NESTURBATOR__PPU_SPR_PATTERN);
         uint8_t attr = oam2_fetch_byte(ppu, slot, 2u);
         uint8_t x = oam2_fetch_byte(ppu, slot, 3u);
         unsigned shift = slot * 8u;
@@ -836,7 +839,7 @@ static void fetch_step(struct nesturbator *nes, uint16_t pre_render_line)
         }
         address_dot(nes, nt_address(nes));
     } else {
-        (void)read_dot(nes, nt_address(nes));
+        (void)read_dot(nes, nt_address(nes), NESTURBATOR__PPU_NT);
     }
 }
 
@@ -919,26 +922,60 @@ static uint8_t palette_read(struct nesturbator__ppu *ppu, uint16_t addr)
     return (uint8_t)(ppu->palette[index] & 0x3fu);
 }
 
-uint8_t nesturbator__ppu_read(struct nesturbator *nes, uint16_t addr)
+uint8_t nesturbator__ppu_fetch_slow(struct nesturbator *nes, uint16_t addr, uint8_t source,
+                                    uint16_t watch)
+{
+    uint8_t value;
+    if (addr < 0x2000u) {
+        /* MMC2 keeps its pattern-read hook; it is tested first and returns. */
+        if ((watch & NESTURBATOR_WATCH_PPU_READ) != 0u)
+            return nes->map.ops.ppu_read(nes, addr);
+        const uint8_t *page = nes->map.chr_r[addr >> 10];
+        value = page != NULL ? page[addr & 0x3ffu] : 0u;
+    } else if (addr < 0x3f00u) {
+        uint16_t offset = (uint16_t)((addr - 0x2000u) & 0x0fffu);
+        uint16_t table = (uint16_t)(offset >> 10);
+        uint16_t within = (uint16_t)(offset & 0x03ffu);
+        /* Mirroring is the board's nt[] map: CIRAM 0/1 read the two 1 KiB
+           banks; ExRAM and fill are board memory and supply the byte through
+           the fetch hook. [HWP.14] */
+        if (nes->map.nt[table] <= NESTURBATOR__NT_CIRAM1)
+            value = nes->ppu.nametable[(uint16_t)(nes->map.nt[table] * 0x400u + within)];
+        else
+            value = 0u;
+    } else {
+        return palette_read(&nes->ppu, addr);
+    }
+    if ((watch & NESTURBATOR_WATCH_PPU_FETCH) != 0u)
+        value = nes->map.ops.ppu_fetch(nes, addr, source, value);
+    return value;
+}
+
+uint8_t nesturbator__ppu_fetch(struct nesturbator *nes, uint16_t addr, uint8_t source)
 {
     addr &= 0x3fffu;
+    /* One load of the watch word. A board that watches neither pattern reads
+       nor the richer fetch hook takes the original fast path: pattern, CIRAM
+       nametable and palette, with no per-branch hook test. The hooked path is
+       a separate function so its prologue does not tax every read. */
+    const uint16_t watch = nes->map.watch;
+    if ((watch & (NESTURBATOR_WATCH_PPU_READ | NESTURBATOR_WATCH_PPU_FETCH)) != 0u)
+        return nesturbator__ppu_fetch_slow(nes, addr, source, watch);
     if (addr < 0x2000u) {
-        if ((nes->map.watch & NESTURBATOR_WATCH_PPU_READ) != 0u)
-            return nes->map.ops.ppu_read(nes, addr);
         const uint8_t *page = nes->map.chr_r[addr >> 10];
         return page != NULL ? page[addr & 0x3ffu] : 0u;
     }
     if (addr < 0x3f00u) {
         uint16_t offset = (uint16_t)((addr - 0x2000u) & 0x0fffu);
-        uint16_t table = (uint16_t)(offset >> 10);
-        uint16_t within = (uint16_t)(offset & 0x03ffu);
-        /* Mirroring is the board's nt[] map: one 1 KiB CIRAM bank per nametable.
-           For NROM it comes from iNES flags 6 bit 0. Four-screen boards are
-           rejected at load. [HWP.14] */
-        uint16_t ciram = (uint16_t)(nes->map.nt[table] * 0x400u + within);
+        uint16_t ciram = (uint16_t)(nes->map.nt[offset >> 10] * 0x400u + (offset & 0x03ffu));
         return nes->ppu.nametable[ciram];
     }
     return palette_read(&nes->ppu, addr);
+}
+
+uint8_t nesturbator__ppu_read(struct nesturbator *nes, uint16_t addr)
+{
+    return nesturbator__ppu_fetch(nes, addr, NESTURBATOR__PPU_OTHER);
 }
 
 void nesturbator__ppu_write(struct nesturbator *nes, uint16_t addr, uint8_t value)
@@ -952,8 +989,13 @@ void nesturbator__ppu_write(struct nesturbator *nes, uint16_t addr, uint8_t valu
         uint16_t offset = (uint16_t)((addr - 0x2000u) & 0x0fffu);
         uint16_t table = (uint16_t)(offset >> 10);
         uint16_t within = (uint16_t)(offset & 0x03ffu);
-        uint16_t ciram = (uint16_t)(nes->map.nt[table] * 0x400u + within);
-        nes->ppu.nametable[ciram] = value;
+        if (nes->map.nt[table] <= NESTURBATOR__NT_CIRAM1) {
+            uint16_t ciram = (uint16_t)(nes->map.nt[table] * 0x400u + within);
+            nes->ppu.nametable[ciram] = value;
+        } else if ((nes->map.watch & NESTURBATOR_WATCH_PPU_NT_WRITE) != 0u) {
+            /* ExRAM and fill are board memory; fill has no writable storage. */
+            nes->map.ops.ppu_nt_write(nes, addr, value);
+        }
     } else {
         addr = (uint16_t)((addr - 0x3f00u) & 0x1fu);
         if ((addr & 0x13u) == 0x10u)
@@ -1114,14 +1156,14 @@ static void data_port_load(struct nesturbator *nes, uint16_t last)
             set_bus(nes, (uint16_t)((ppu->bus_addr & 0x3f00u) | ppu->ale_latch));
             /* AccuracyCoin ALE + Read describes this real pattern read; its author
                notes the circuit explanation is uncertain (TEST_ALERead asm 13600-13633). */
-            ppu->read_buffer = nesturbator__ppu_read(nes, ppu->bus_addr);
+            ppu->read_buffer = nesturbator__ppu_fetch(nes, ppu->bus_addr, NESTURBATOR__PPU_PPUDATA);
         }
     } else {
         /* If rendering stopped first, finish the pending access on the idle bus. */
         uint16_t addr = (uint16_t)(ppu->v & 0x3fffu);
         set_bus(nes, addr);
-        ppu->read_buffer =
-            nesturbator__ppu_read(nes, addr < 0x3f00u ? addr : (uint16_t)(addr - 0x1000u));
+        ppu->read_buffer = nesturbator__ppu_fetch(
+            nes, addr < 0x3f00u ? addr : (uint16_t)(addr - 0x1000u), NESTURBATOR__PPU_PPUDATA);
     }
     /* The increment belongs to this load. The ROM accepts dots 3 and 4; this
        model applies it with the selected four-dot load (Assumption A2). */
@@ -1224,15 +1266,17 @@ uint8_t nesturbator__ppu_register_read(struct nesturbator *nes, uint16_t reg)
             nes->ppu.dp_wait = 5u;
             nes->ppu.busy = 1u;
         } else {
-            uint8_t memory_value = nesturbator__ppu_read(nes, nes->ppu.v);
+            uint8_t memory_value =
+                nesturbator__ppu_fetch(nes, nes->ppu.v, NESTURBATOR__PPU_PPUDATA);
             if (nes->ppu.v < 0x3f00u) {
                 value = nes->ppu.read_buffer;
                 nes->ppu.read_buffer = memory_value;
             } else {
                 /* Palette RAM returns immediately but the external PPU bus fetch
                    still fills the read buffer from its $2Fxx nametable mirror. [CF.01] */
-                nes->ppu.read_buffer = nesturbator__ppu_read(nes, (uint16_t)(nes->ppu.v - 0x1000u));
-                value = nesturbator__ppu_read(nes, nes->ppu.v);
+                nes->ppu.read_buffer = nesturbator__ppu_fetch(nes, (uint16_t)(nes->ppu.v - 0x1000u),
+                                                              NESTURBATOR__PPU_PPUDATA);
+                value = nesturbator__ppu_fetch(nes, nes->ppu.v, NESTURBATOR__PPU_PPUDATA);
                 value = (uint8_t)((value & 0x3fu) | (nesturbator__ppu_io_bus(&nes->ppu) & 0xc0u));
                 if ((nes->ppu.mask & 1u) != 0u)
                     value &= 0xf0u;

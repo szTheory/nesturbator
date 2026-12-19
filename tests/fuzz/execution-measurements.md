@@ -263,7 +263,7 @@ The finite run observed no crash, timeout or OOM reproducer. This means none was
 
 ## Phase 53: FC-GMK ninth recipe (local, 2026-12-16)
 
-The corpus now has nine recipes. The new one, `fc-gmk-deep`, generates a 393,232-byte image (256 KiB
+The corpus gained its ninth recipe with this change. The new one, `fc-gmk-deep`, generates a 393,232-byte image (256 KiB
 PRG, 128 KiB CHR). The sections above were measured on eight recipes or fewer. No run count, time,
 `max_len` or RSS limit changed.
 
@@ -293,3 +293,9 @@ default.
 Linux libFuzzer memory use with this recipe is unverified until the first nightly run. Read
 `peak_rss_bytes` in that run's execution campaign record, and in its state-loader record, which also
 loads the FC-GMK cart.
+
+## Phase 60: MMC5 tenth recipe (unmeasured, 2026-12-18)
+
+The corpus now has ten recipes. The tenth, `mmc5-deep`, generates a 128 KiB PRG, 128 KiB CHR MMC5
+image. No run has measured it: every row above describes the nine-recipe corpus, so this recipe is
+recorded as unmeasured until a campaign includes it.

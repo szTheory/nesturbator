@@ -352,14 +352,17 @@ static const struct board_row board_rows[] = {
     {"mapper-4-ines1-16k", 4, 0, 0, 1, 1, 0, 0, 0, 0, OK_},
     {"mmc2-nes2-128k", 9, 1, 0, 8, 16, 0, 0, 0, 0, OK_},
     {"mmc2-ines1-128k", 9, 0, 0, 8, 16, 0, 0, 0, 0, OK_},
+    {"mmc5-16k-8kchr", 5, 0, 0, 1, 1, 0, 0, 0, 0, OK_},
+    {"mmc5-nes2-256k", 5, 1, 0, 16, 16, 0, 0, 0, 0, OK_},
     /* refuse: mappers without a board */
-    {"mapper-5", 5, 0, 0, 1, 1, 0, 0, 0, 0, BAD_},
     {"mapper-6", 6, 0, 0, 1, 1, 0, 0, 0, 0, BAD_},
     {"mapper-8", 8, 0, 0, 1, 1, 0, 0, 0, 0, BAD_},
     {"nes2-mapper-256", 256, 1, 0, 1, 0, 0, 0, 0, 0, BAD_},
     {"nes2-mapper-4095", 4095, 1, 0, 1, 0, 0, 0, 0, 0, BAD_},
     /* refuse: submappers */
     {"uxrom-sub3", 2, 1, 3, 2, 0, 0, 0, 0, 0, BAD_},
+    {"mmc5-sub1", 5, 1, 1, 1, 1, 0, 0, 0, 0, BAD_},
+    {"mmc5-chr-ram", 5, 0, 0, 1, 0, 0, 0, 0, 0, BAD_},
     {"cnrom-sub3", 3, 1, 3, 1, 1, 0, 0, 0, 0, BAD_},
     {"axrom-sub3", 7, 1, 3, 2, 0, 0, 0, 0, 0, BAD_},
     {"nrom-sub1", 0, 1, 1, 1, 1, 0, 0, 0, 0, BAD_},
@@ -782,7 +785,8 @@ static void test_board_switch_matches_profiles(void)
     for (unsigned id = 0u; id <= 4095u; ++id) {
         struct nesturbator__mapper_ops ops;
         int has = nesturbator__mapper_ops_for((uint16_t)id, NESTURBATOR_BOARD_DEFAULT, &ops);
-        int want = id == 0u || id == 1u || id == 2u || id == 3u || id == 4u || id == 7u || id == 9u;
+        int want = id == 0u || id == 1u || id == 2u || id == 3u || id == 4u || id == 5u ||
+                   id == 7u || id == 9u;
         CHECK_EQ_U64(has, want);
         if (has) {
             boarded++;
@@ -790,7 +794,7 @@ static void test_board_switch_matches_profiles(void)
             CHECK(ops.rebuild != NULL);
         }
     }
-    CHECK_EQ_U64(boarded, 7u);
+    CHECK_EQ_U64(boarded, 8u);
     struct nesturbator__mapper_ops ops;
     memset(&ops, 0, sizeof ops);
     CHECK(nesturbator__mapper_ops_for(69u, NESTURBATOR_BOARD_FC_GMK, &ops) == 1);

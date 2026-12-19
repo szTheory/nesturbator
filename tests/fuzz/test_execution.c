@@ -675,9 +675,9 @@ static void test_recipe_order_and_repeat(void)
 int main(void)
 {
     uint8_t seed[NT_EXEC_RECIPE_SIZE];
-    const uint8_t profiles[] = {NT_EXEC_PROFILE_NROM,  NT_EXEC_PROFILE_MMC1, NT_EXEC_PROFILE_UXROM,
-                                NT_EXEC_PROFILE_CNROM, NT_EXEC_PROFILE_MMC3, NT_EXEC_PROFILE_AXROM,
-                                NT_EXEC_PROFILE_FC_GMK};
+    const uint8_t profiles[] = {NT_EXEC_PROFILE_NROM,   NT_EXEC_PROFILE_MMC1, NT_EXEC_PROFILE_UXROM,
+                                NT_EXEC_PROFILE_CNROM,  NT_EXEC_PROFILE_MMC3, NT_EXEC_PROFILE_AXROM,
+                                NT_EXEC_PROFILE_FC_GMK, NT_EXEC_PROFILE_MMC5};
     CHECK_EQ_U64(nt_exec_self_test(), 0u);
     test_verdict_controls();
     test_guest_loop_progress();
@@ -695,6 +695,6 @@ int main(void)
         CHECK(observed.metrics.operations > 0u);
         test_lifecycle_profile(profiles[i]);
     }
-    puts("fuzz.execution.controls: real verdict controls and seven-family lifecycle passed");
+    puts("fuzz.execution.controls: real verdict controls and eight-family lifecycle passed");
     CHECK_DONE();
 }

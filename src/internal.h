@@ -557,6 +557,14 @@ void nesturbator__ppu_rebuild_sprite_next(struct nesturbator__ppu *ppu);
 /* After a state load: turns the saved age, held in io_bus_stamp, into the stamp. */
 void nesturbator__ppu_rebuild_io_stamp(struct nesturbator__ppu *ppu);
 uint8_t nesturbator__ppu_read(struct nesturbator *nes, uint16_t addr);
+/* A PPU read with its fetch source (enum nesturbator__ppu_source). The old
+   entry point above is a wrapper that passes NESTURBATOR__PPU_OTHER. */
+uint8_t nesturbator__ppu_fetch(struct nesturbator *nes, uint16_t addr, uint8_t source);
+/* The hooked fetch path for a board that watches pattern reads or the richer
+   fetch hook. Kept out of the common entry point so its prologue does not tax
+   every read on boards that watch neither. */
+uint8_t nesturbator__ppu_fetch_slow(struct nesturbator *nes, uint16_t addr, uint8_t source,
+                                    uint16_t watch);
 void nesturbator__ppu_write(struct nesturbator *nes, uint16_t addr, uint8_t value);
 /* The physical /NMI pin asserts when PPUSTATUS.7 and PPUCTRL.7 are set.
    Keep the asserted-high view local to each per-cycle caller. [HWP.03] */

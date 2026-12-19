@@ -1,0 +1,153 @@
+# MMC5 register trace from the owner's private releases, 600 frames each.
+# run 1 is the NTSC release, run 2 the PAL release. No title, path, frame byte
+# or cycle count is recorded.
+# Columns: run, register, access, values, status.
+# values is the sorted distinct hex bytes seen, except $FFFA, $FFFB and
+# $5C00-$5FFF, whose bytes are commercial ROM or frame content and are
+# withheld. Those rows record access and status only.
+# The trace proves which registers the game touched. It does not prove the
+# board responds correctly, and a register is not proven never touched on a
+# path the trace did not reach. $5C00-$5FFF records reads of the CPU window
+# only: writes to it and ExRAM traffic through PPUDATA are not observed.
+1	$0000-$1FFF	fetch-bg	9686096	touched
+2	$0000-$1FFF	fetch-bg	9686004	touched
+1	$0000-$1FFF	fetch-spr	2279072	touched
+2	$0000-$1FFF	fetch-spr	2279056	touched
+1	$2000	notify	$00,$10,$30,$32,$B0,$B2	touched
+2	$2000	notify	$00,$10,$30,$32,$B0,$B2	touched
+1	$2001	notify	$00,$06,$1E	touched
+2	$2001	notify	$00,$06,$1E	touched
+1	$2002	read	$00,$06,$10,$1E,$40,$50,$5E,$80,$90,$92,$D0,$D2	touched
+2	$2002	read	$00,$06,$10,$1E,$40,$5E,$80,$90,$92,$D0,$D2	touched
+1	$4014	notify	$02	touched
+2	$4014	notify	$02	touched
+1	$5000	write		unexercised
+2	$5000	write		unexercised
+1	$5001	write		unexercised
+2	$5001	write		unexercised
+1	$5002	write		unexercised
+2	$5002	write		unexercised
+1	$5003	write		unexercised
+2	$5003	write		unexercised
+1	$5004	write		unexercised
+2	$5004	write		unexercised
+1	$5005	write		unexercised
+2	$5005	write		unexercised
+1	$5006	write		unexercised
+2	$5006	write		unexercised
+1	$5007	write		unexercised
+2	$5007	write		unexercised
+1	$5008	write		unexercised
+2	$5008	write		unexercised
+1	$5009	write		unexercised
+2	$5009	write		unexercised
+1	$500A	write		unexercised
+2	$500A	write		unexercised
+1	$500B	write		unexercised
+2	$500B	write		unexercised
+1	$500C	write		unexercised
+2	$500C	write		unexercised
+1	$500D	write		unexercised
+2	$500D	write		unexercised
+1	$500E	write		unexercised
+2	$500E	write		unexercised
+1	$500F	write		unexercised
+2	$500F	write		unexercised
+1	$5010	write	$00	other
+2	$5010	write	$00	other
+1	$5011	write		unexercised
+2	$5011	write		unexercised
+1	$5012	write		unexercised
+2	$5012	write		unexercised
+1	$5013	write		unexercised
+2	$5013	write		unexercised
+1	$5014	write		unexercised
+2	$5014	write		unexercised
+1	$5015	write		unexercised
+2	$5015	write		unexercised
+1	$5100	write	$02	touched
+2	$5100	write	$02	touched
+1	$5101	write	$03	touched
+2	$5101	write	$03	touched
+1	$5102	write		unexercised
+2	$5102	write		unexercised
+1	$5103	write		unexercised
+2	$5103	write		unexercised
+1	$5104	write	$00	touched
+2	$5104	write	$00	touched
+1	$5105	write	$44,$50,$55,$E4	touched
+2	$5105	write	$44,$50,$55,$E4	touched
+1	$5106	write	$00	touched
+2	$5106	write	$00	touched
+1	$5107	write	$00	touched
+2	$5107	write	$00	touched
+1	$5113	write		unexercised
+2	$5113	write		unexercised
+1	$5114	write		unexercised
+2	$5114	write		unexercised
+1	$5115	write	$00,$80,$82,$84,$88,$98,$9A	touched
+2	$5115	write	$00,$80,$82,$84,$88,$98,$9A	touched
+1	$5116	write	$9E	touched
+2	$5116	write	$9E	touched
+1	$5117	write		unexercised
+2	$5117	write		unexercised
+1	$5120	write	$00	touched
+2	$5120	write	$00	touched
+1	$5121	write	$00,$01	touched
+2	$5121	write	$00,$01	touched
+1	$5122	write	$00	touched
+2	$5122	write	$00	touched
+1	$5123	write	$00	touched
+2	$5123	write	$00	touched
+1	$5124	write	$00,$41,$7F	touched
+2	$5124	write	$00,$41,$7F	touched
+1	$5125	write	$00	touched
+2	$5125	write	$00	touched
+1	$5126	write	$00,$3F,$7F	touched
+2	$5126	write	$00,$3F,$71,$7F	touched
+1	$5127	write	$00,$6F,$7F	touched
+2	$5127	write	$00,$6F,$72,$7F	touched
+1	$5128	write	$00,$41,$7F	touched
+2	$5128	write	$00,$41,$7F	touched
+1	$5129	write	$00,$3E,$7F	touched
+2	$5129	write	$00,$3E,$70,$7F	touched
+1	$512A	write	$00,$3F,$7F	touched
+2	$512A	write	$00,$3F,$71,$7F	touched
+1	$512B	write	$00,$6F,$7F	touched
+2	$512B	write	$00,$6F,$72,$7F	touched
+1	$5130	write		unexercised
+2	$5130	write		unexercised
+1	$5200	write	$00	other
+2	$5200	write	$00	other
+1	$5201	write		unexercised
+2	$5201	write		unexercised
+1	$5202	write		unexercised
+2	$5202	write		unexercised
+1	$5203	write	$00,$08,$0E	touched
+2	$5203	write	$00,$08,$0E	touched
+1	$5204	write	$00,$80	touched
+2	$5204	write	$00,$80	touched
+1	$5204	read	$00,$C0	touched
+2	$5204	read	$00,$C0	touched
+1	$5205	write		unexercised
+2	$5205	write		unexercised
+1	$5205	read		unexercised
+2	$5205	read		unexercised
+1	$5206	write		unexercised
+2	$5206	write		unexercised
+1	$5206	read		unexercised
+2	$5206	read		unexercised
+1	$5207	write		unexercised
+2	$5207	write		unexercised
+1	$5208	write		unexercised
+2	$5208	write		unexercised
+1	$5209	write		unexercised
+2	$5209	write		unexercised
+1	$520A	write		unexercised
+2	$520A	write		unexercised
+1	$5C00-$5FFF	read	withheld	unexercised
+2	$5C00-$5FFF	read	withheld	unexercised
+1	$FFFA	read	withheld	touched
+2	$FFFA	read	withheld	touched
+1	$FFFB	read	withheld	touched
+2	$FFFB	read	withheld	touched

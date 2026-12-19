@@ -35,6 +35,27 @@ struct nesturbator__mapper;
 #define NESTURBATOR_WATCH_PPU_A12 4u
 #define NESTURBATOR_WATCH_PPU_READ 8u
 #define NESTURBATOR_WATCH_CPU_CLOCK 16u
+#define NESTURBATOR_WATCH_CPU_READ 32u
+#define NESTURBATOR_WATCH_CPU_NOTIFY 64u
+#define NESTURBATOR_WATCH_PPU_FETCH 128u
+#define NESTURBATOR_WATCH_PPU_NT_WRITE 256u
+
+/* Where a PPU read came from, so a board can tell a sprite fetch from a
+   background fetch of the same address. */
+enum nesturbator__ppu_source {
+    NESTURBATOR__PPU_NT = 0,
+    NESTURBATOR__PPU_AT,
+    NESTURBATOR__PPU_BG_PATTERN,
+    NESTURBATOR__PPU_SPR_PATTERN,
+    NESTURBATOR__PPU_PPUDATA,
+    NESTURBATOR__PPU_OTHER
+};
+
+/* The four documented nametable sources stored in map.nt[]. */
+#define NESTURBATOR__NT_CIRAM0 0u
+#define NESTURBATOR__NT_CIRAM1 1u
+#define NESTURBATOR__NT_EXRAM 2u
+#define NESTURBATOR__NT_FILL 3u
 
 struct nesturbator__mapper_ops {
     /* Sets map.watch. Registers are zero from the loader's memset and kept by a
@@ -58,6 +79,17 @@ struct nesturbator__mapper_ops {
     /* Completed CPU cycle, before close-edge bus effects and IRQ capture.
        The stamp matches a CPU write on the same cycle. */
     void (*cpu_clock)(struct nesturbator *nes, uint64_t cpu_cycle);
+    /* A CPU read of $2002 or $4020-$FFFF. value is what the bus would return;
+       the handler returns the byte for this read. */
+    uint8_t (*cpu_read)(struct nesturbator *nes, uint16_t addr, uint8_t value);
+    /* A CPU write to exactly $2000, $2001 or $4014, before the PPU applies it.
+       Mirrors ($2008, $2009, ...) are not reported. */
+    void (*cpu_notify)(struct nesturbator *nes, uint16_t addr, uint8_t value);
+    /* A PPU read with its fetch source. value is what the core would return;
+       the handler returns the byte for this read. */
+    uint8_t (*ppu_fetch)(struct nesturbator *nes, uint16_t addr, uint8_t source, uint8_t value);
+    /* A nametable or attribute write to a table mapped to ExRAM or fill. */
+    void (*ppu_nt_write)(struct nesturbator *nes, uint16_t addr, uint8_t value);
 };
 
 struct nesturbator__psg_5b {
@@ -121,13 +153,34 @@ struct nesturbator__mapper {
             uint8_t irq_control;
             struct nesturbator__psg_5b psg;
         } fc_gmk;
+        /* MMC5 mapper 5: the bounded register set this project claims. The
+           loader seeds the documented power-on values; every other field is
+           zero from the loader's memset. chr[] holds the stored 10-bit CHR
+           value, exram is the 1 KiB ExRAM. Derived page pointers and the
+           multiplier product are rebuilt, never serialized. */
+        struct {
+            uint8_t prg_mode, chr_mode, protect1, protect2, exram_mode;
+            uint8_t nt_map, fill_tile, fill_palette;
+            uint8_t prg[5];
+            uint16_t chr[12];
+            uint8_t chr_upper;
+            uint8_t irq_compare, irq_enable, irq_pending, in_frame;
+            uint8_t scanline, match;
+            uint16_t last_addr;
+            uint8_t idle, ppu_read_seen;
+            uint8_t multiplicand, multiplier;
+            uint8_t ppu_ctrl, ppu_mask, last_chr_set;
+            uint8_t split_control, split_scroll, split_bank;
+            uint8_t exram[1024];
+        } mmc5_board;
     } reg;
 };
 
 /* Derived state, rebuilt by nesturbator__mapper_load and never serialised
    (ARCHITECTURE section 6). Pages are 1 KiB. cpu_r and cpu_w cover
    $4000-$FFFF at index (addr - 0x4000) >> 10; chr_r and chr_w cover the
-   pattern tables; nt[] gives the CIRAM bank (0 or 1) of each nametable. A
+   pattern tables; nt[] gives the source of each nametable: NESTURBATOR__NT_CIRAM0,
+   NESTURBATOR__NT_CIRAM1, NESTURBATOR__NT_EXRAM or NESTURBATOR__NT_FILL. A
    NULL page reads as open bus (CPU) or 0 (PPU), and a write to a NULL page
    is dropped. A zeroed instance therefore has an empty cartridge. */
 struct nesturbator__map {
@@ -137,7 +190,7 @@ struct nesturbator__map {
     const uint8_t *chr_r[8];
     uint8_t *chr_w[8];
     uint8_t nt[4];
-    uint8_t watch;
+    uint16_t watch;
     uint8_t a12; /* last A12 level seen on the PPU address bus */
 };
 
@@ -170,6 +223,9 @@ void nesturbator__mapper_mmc3_ops(struct nesturbator__mapper_ops *out);
 
 /* Fills out with the bounded NTSC MMC2 board (src/mapper_mmc2.c). */
 void nesturbator__mapper_mmc2_ops(struct nesturbator__mapper_ops *out);
+
+/* Fills out with the bounded NTSC MMC5 board (src/mapper_mmc5.c). */
+void nesturbator__mapper_mmc5_ops(struct nesturbator__mapper_ops *out);
 
 void nesturbator__mapper_fc_gmk_ops(struct nesturbator__mapper_ops *out);
 uint32_t nesturbator__mapper_fc_gmk_audio_level(const struct nesturbator *nes);

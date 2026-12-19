@@ -5114,7 +5114,7 @@ static void fc_gmk_option_cycle(const char *module_path, unsigned options_versio
     p_run();
     CHECK(video_data_nonnull && video_width == W && video_height == H);
 
-    /* Every refusal names its reason: mapper 5 by number, and NES 2.0 mapper 325, whose low byte
+    /* Every refusal names its reason: mapper 6 by number, and NES 2.0 mapper 325, whose low byte
        alone reads as 69, with no Cartridge board hint. NROM loads quietly. */
     host_board = "default";
     {
@@ -5123,8 +5123,9 @@ static void fc_gmk_option_cycle(const char *module_path, unsigned options_versio
 
         other.data = nrom;
         other.size = sizeof nrom;
+        nrom[6] = 0x60u;
+        check_board_warning(&other, "cartridge refused", "mapper 6 ", "not supported");
         nrom[6] = 0x50u;
-        check_board_warning(&other, "cartridge refused", "mapper 5 ", "not supported");
         nrom[7] = 0x48u;
         nrom[8] = 0x01u;
         check_board_warning(&other, "cartridge refused", "mapper 325 ", "not supported");

@@ -119,7 +119,7 @@ set_tests_properties(runner.exit.done runner.exit.failure runner.exit.usage
 
 # MAP-03 / D-15: a refused cartridge gets one named reason on stderr and exit 1.
 set(NESTURBATOR_REJECT_SEEDS ${PROJECT_SOURCE_DIR}/tests/fuzz/corpus)
-set(NESTURBATOR_MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 7 and 9")
+set(NESTURBATOR_MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9")
 nesturbator_runner_test(NAME runner.reject.four_screen
   ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/mmc3-four-screen --frames 1
   EXIT 1 IGNORE_STDOUT
@@ -1192,6 +1192,20 @@ target_include_directories(core.mapper_mmc3 PRIVATE ${PROJECT_SOURCE_DIR}/src)
 nesturbator_core_test(core.mapper_mmc2 core/test_mapper_mmc2.c)
 target_include_directories(core.mapper_mmc2 PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_tests_properties(core.mapper_mmc2 PROPERTIES TIMEOUT 30)
+# MMC5 (Phase 60): the loader, the new bus/PPU seams and the state round trip.
+nesturbator_core_test(core.mapper_mmc5 core/test_mapper_mmc5.c)
+target_include_directories(core.mapper_mmc5 PRIVATE ${PROJECT_SOURCE_DIR}/src)
+set_tests_properties(core.mapper_mmc5 PROPERTIES TIMEOUT 30)
+# 60-06: the owned MMC5 register tracer. Test-only, like mmc3-oracle: it links
+# the library, wraps the board's ops after load and records the sanitized
+# register surface. The runner and the public API know nothing of it.
+add_executable(mmc5_trace tools/mmc5_trace.c)
+target_link_libraries(mmc5_trace PRIVATE nesturbator::nesturbator)
+target_include_directories(mmc5_trace PRIVATE ${PROJECT_SOURCE_DIR}/src
+  ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(mmc5_trace PRIVATE
+  $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+nesturbator_warnings(mmc5_trace)
 # SAVE-01 (D-06, D-11, D-12): the battery span, its address and the write counter.
 nesturbator_core_test(core.save core/test_save.c)
 target_include_directories(core.save PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -1211,7 +1225,7 @@ target_include_directories(core.state PRIVATE ${PROJECT_SOURCE_DIR}/src)
 nesturbator_core_test(core.state_oam core/test_state_oam.c)
 target_include_directories(core.state_oam PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_tests_properties(core.state_oam PROPERTIES TIMEOUT 300)
-# STATE-03 (D-08): the fork matrix. Every fork point of eight committed ROMs on six boards loads
+# STATE-03 (D-08): the fork matrix. Every fork point of ten committed ROMs on seven boards loads
 # into an instance pre-filled with nesteroids.nes and poisoned, then continues identically; saving
 # every frame changes nothing. NESTURBATOR_SHORT_RUNS (preset asan) uses forks {0, 1, 30} over 60 frames.
 set(FORK_ROMS
@@ -1223,7 +1237,8 @@ set(FORK_ROMS
   ${PROJECT_SOURCE_DIR}/tests/roms/hm/M3_P32K_C32K_H.nes
   ${PROJECT_SOURCE_DIR}/tests/roms/hm/M4_P128K_CR8K.nes
   ${PROJECT_SOURCE_DIR}/tests/roms/hm/M4_P256K_C256K.nes
-  ${PROJECT_SOURCE_DIR}/tests/roms/hm/M7_P128K_CR8K.nes)
+  ${PROJECT_SOURCE_DIR}/tests/roms/hm/M7_P128K_CR8K.nes
+  ${PROJECT_SOURCE_DIR}/tests/roms/mmc5.nes)
 # One CTest entry per ROM plus one for the stress images, so ctest runs them in parallel and no
 # single entry carries the whole matrix (it is about 140 s of CPU in ci).
 add_executable(core.state_fork core/test_state_fork.c)
@@ -1439,8 +1454,8 @@ if(NOT NESTURBATOR_EXECUTION_CORPUS)
   message(FATAL_ERROR "execution fuzz corpus is missing or empty")
 endif()
 list(LENGTH NESTURBATOR_EXECUTION_CORPUS NESTURBATOR_EXECUTION_CORPUS_COUNT)
-if(NOT NESTURBATOR_EXECUTION_CORPUS_COUNT EQUAL 9)
-  message(FATAL_ERROR "execution fuzz corpus must contain seven family, loop and JAM descriptors; found ${NESTURBATOR_EXECUTION_CORPUS_COUNT}")
+if(NOT NESTURBATOR_EXECUTION_CORPUS_COUNT EQUAL 10)
+  message(FATAL_ERROR "execution fuzz corpus must contain eight family, loop and JAM descriptors; found ${NESTURBATOR_EXECUTION_CORPUS_COUNT}")
 endif()
 set(NESTURBATOR_EXECUTION_BUDGET_FILE "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/execution-budgets.txt")
 if(NOT EXISTS "${NESTURBATOR_EXECUTION_BUDGET_FILE}")
@@ -2299,6 +2314,7 @@ add_executable(bus.unit cpu/test_bus.c
   ${PROJECT_SOURCE_DIR}/src/mapper_axrom.c
   ${PROJECT_SOURCE_DIR}/src/mapper_mmc3.c
   ${PROJECT_SOURCE_DIR}/src/mapper_mmc2.c
+  ${PROJECT_SOURCE_DIR}/src/mapper_mmc5.c
   ${PROJECT_SOURCE_DIR}/src/mapper_fc_gmk.c
   ${PROJECT_SOURCE_DIR}/src/ppu.c)
 target_include_directories(bus.unit PRIVATE
@@ -2704,6 +2720,73 @@ add_test(NAME libretro.info_staged
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/info_claims.cmake)
 set_tests_properties(libretro.info_claims libretro.info_claims.self_test libretro.info_support
   libretro.info_staged PROPERTIES TIMEOUT 60)
+
+# 60-06: the trace tool's negative control. A fixture writes the out-of-scope
+# $5202 while the expected list marks it unexercised, so the checker must fail
+# with a contradiction and the control proves the checker is not vacuous.
+add_test(NAME mmc5.trace.negative_control
+  COMMAND ${CMAKE_COMMAND}
+    "-DCMD=$<TARGET_FILE:mmc5_trace>;--fixture;negative;--frames;2;--check;${CMAKE_CURRENT_SOURCE_DIR}/mmc5/trace-negative-expected.tsv"
+    -DEXPECT_NONZERO=ON
+    "-DEXPECT_ERR=contradiction: $5202"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_output.cmake)
+set_tests_properties(mmc5.trace.negative_control PROPERTIES TIMEOUT 30)
+
+# 60-06: each board claim's negative control. The core test builds a deliberately
+# wrong expectation and exits 0 only when the comparison helper rejects it, so a
+# claim row cannot name a vacuous control.
+foreach(mmc5_negative prg chr nametable irq state admission multiplier)
+  add_test(NAME mmc5.negative.${mmc5_negative}
+    COMMAND $<TARGET_FILE:core.mapper_mmc5> --negative ${mmc5_negative})
+  set_tests_properties(mmc5.negative.${mmc5_negative} PROPERTIES TIMEOUT 30)
+endforeach()
+
+# 60-06: the claim ladder. The configure guard runs once every add_test of this
+# directory has run, so configuring fails when a row names a test that is not
+# registered or is disabled. The guard proves registration, not passing: the full
+# workflow runs every registered test and is the passing proof.
+set(MMC5_CLAIMS ${CMAKE_CURRENT_SOURCE_DIR}/mmc5/claims.tsv)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/mmc5_claims.cmake)
+cmake_language(DEFER CALL nesturbator_mmc5_claim_guard "${MMC5_CLAIMS}")
+add_test(NAME mmc5.claims
+  COMMAND ${CMAKE_COMMAND} -DCLAIMS=${MMC5_CLAIMS}
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/mmc5_claims.cmake)
+add_test(NAME mmc5.claims.self_test
+  COMMAND ${CMAKE_COMMAND} -DSELFTEST=ON
+    -DCLAIMS=${MMC5_CLAIMS}
+    -DCLAIMS_CMAKE=${CMAKE_CURRENT_SOURCE_DIR}/cmake/mmc5_claims.cmake
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/mmc5-claims
+    "-DGENERATOR=${CMAKE_GENERATOR}"
+    -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/mmc5_claims.cmake)
+set_tests_properties(mmc5.claims mmc5.claims.self_test PROPERTIES TIMEOUT 30)
+
+# 60-06: the committed owner trace must name every known register exactly once
+# per run, sorted by register and run, with a valid access kind and status. The
+# surface comes from the tool, so the file cannot drift from the tool's list.
+add_test(NAME mmc5.trace.list_shape
+  COMMAND ${CMAKE_COMMAND}
+    "-DTRACE_TOOL=$<TARGET_FILE:mmc5_trace>"
+    "-DTRACE=${CMAKE_CURRENT_SOURCE_DIR}/mmc5/register-trace.tsv"
+    -DMODE=list_shape
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/mmc5_claims.cmake)
+set_tests_properties(mmc5.trace.list_shape PROPERTIES TIMEOUT 30)
+
+# 60-07: the committed MMC5 hash fixture is generated from owned code. The
+# generator is test-only and does not link the library; the test proves the
+# committed bytes equal a fresh run, and the manifest line binds the file to
+# its provenance and SHA-256.
+add_executable(mmc5_fixture_gen tools/mmc5_fixture_gen.c)
+target_include_directories(mmc5_fixture_gen PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+nesturbator_warnings(mmc5_fixture_gen)
+add_test(NAME mmc5.fixture_identity
+  COMMAND ${CMAKE_COMMAND}
+    "-DGENERATOR=$<TARGET_FILE:mmc5_fixture_gen>"
+    "-DFIXTURE=${PROJECT_SOURCE_DIR}/tests/roms/mmc5.nes"
+    "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/mmc5-fixture"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/mmc5_fixture_identity.cmake)
+set_tests_properties(mmc5.fixture_identity PROPERTIES TIMEOUT 30)
+
 add_test(NAME libretro.info_archives.self_test
   COMMAND ${CMAKE_COMMAND}
     -DSELFTEST=ON
