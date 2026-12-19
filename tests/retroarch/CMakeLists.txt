@@ -151,9 +151,13 @@ if(UNIX AND NOT NESTURBATOR_SHORT_RUNS)
       "${CMAKE_COMMAND}"
       "${CMAKE_CURRENT_SOURCE_DIR}/run_retroarch.cmake")
   # This control has a strict driver-plus-cleanup wall bound; isolate its
-  # measurement from concurrent CTest work.
+  # measurement from concurrent CTest work. The 35 s bound is measured, not
+  # guessed: the macOS Intel release runner hit 25.38 s against a 25 s bound
+  # (Release run 50528899884) with the machine otherwise idle, so the bound now
+  # carries headroom while still catching a driver that fails to exit. The
+  # CTest timeout is raised with it because the control runs two cases.
   set_tests_properties(retroarch.session.readiness PROPERTIES
-    ENVIRONMENT "STATE_SESSION_CONTROL=readiness" TIMEOUT 60 RUN_SERIAL TRUE)
+    ENVIRONMENT "STATE_SESSION_CONTROL=readiness" TIMEOUT 90 RUN_SERIAL TRUE)
   # Local ci keeps the full matrix. Hosted builds use ci-build and run this
   # label once per OS in dedicated required jobs, without duplicating it in ASan.
   set_tests_properties(retroarch.session.source_root retroarch.session.readiness

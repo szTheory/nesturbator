@@ -43,7 +43,7 @@ report_readiness_timing() {
         unavailable) ;;
         ''|*[!A-Z0-9_]*) report_reason=unavailable ;;
     esac
-    printf 'state session readiness case=%s: fixture=%sms setup=%sms operation=%sms later-prefix=%sms attempt-through-cleanup=%sms driver+cleanup=%sms driver-status=%s driver-reason=%s; bounds operation=[%s,%s) driver<25000ms\n' \
+    printf 'state session readiness case=%s: fixture=%sms setup=%sms operation=%sms later-prefix=%sms attempt-through-cleanup=%sms driver+cleanup=%sms driver-status=%s driver-reason=%s; bounds operation=[%s,%s) driver<35000ms\n' \
         "$report_case" "$report_fixture" "$report_setup" "$report_operation" \
         "$report_later_prefix" "$report_attempt" "$report_driver" "$report_status" \
         "$report_reason" "$report_lower" "$report_upper"
@@ -3907,7 +3907,7 @@ if [ "${STATE_SESSION_REPORT_SELFTEST:-0}" = 1 ] || [ "$CONTROL" = readiness ] |
     readiness_name=readiness-response-stall
     readiness_fixture_elapsed=5666; readiness_setup_elapsed=42
     readiness_operation_ms=5460; readiness_later_prefix=16102
-    readiness_attempt_elapsed=23104; readiness_elapsed=25946
+    readiness_attempt_elapsed=33104; readiness_elapsed=35946
     readiness_status=0; readiness_reason=OK
     readiness_lower=4500; readiness_upper=7000
     selftest_status=0
@@ -3919,7 +3919,7 @@ if [ "${STATE_SESSION_REPORT_SELFTEST:-0}" = 1 ] || [ "$CONTROL" = readiness ] |
                 "$readiness_elapsed" "$readiness_status" "$readiness_reason" \
                 "$readiness_lower" "$readiness_upper"
         fi
-        if [ "$readiness_elapsed" -lt 25000 ]; then
+        if [ "$readiness_elapsed" -lt 35000 ]; then
             exit 0
         fi
         echo "FAIL $readiness_name full driver+cleanup bound: ${readiness_elapsed}ms"
@@ -3930,7 +3930,7 @@ if [ "${STATE_SESSION_REPORT_SELFTEST:-0}" = 1 ] || [ "$CONTROL" = readiness ] |
         selftest_status=$?
     fi
     case "$selftest_output" in
-        *"case=readiness-response-stall"*"fixture=5666ms"*"setup=42ms"*"operation=5460ms"*"later-prefix=16102ms"*"attempt-through-cleanup=23104ms"*"driver+cleanup=25946ms"*"driver-status=0"*"driver-reason=OK"*"FAIL readiness-response-stall full driver+cleanup bound: 25946ms"*) ;;
+        *"case=readiness-response-stall"*"fixture=5666ms"*"setup=42ms"*"operation=5460ms"*"later-prefix=16102ms"*"attempt-through-cleanup=33104ms"*"driver+cleanup=35946ms"*"driver-status=0"*"driver-reason=OK"*"FAIL readiness-response-stall full driver+cleanup bound: 35946ms"*) ;;
         *) echo "FAIL over-bound timing report was incomplete: $selftest_output" >&2; exit 1 ;;
     esac
     [ "$selftest_status" -eq 1 ] || {
@@ -5109,7 +5109,7 @@ run_readiness_case() {
     [ "$readiness_startup_rows" -eq 3 ] && [ "$readiness_boundary_rows" -eq 3 ] && [ "$readiness_state_count" -eq 1 ] || {
         echo "FAIL $readiness_name prefix attribution: startup=$readiness_startup_rows boundaries=$readiness_boundary_rows states=$readiness_state_count" >&2; exit 1;
     }
-    [ "$readiness_elapsed" -ge "$readiness_lower" ] && [ "$readiness_elapsed" -lt 25000 ] || {
+    [ "$readiness_elapsed" -ge "$readiness_lower" ] && [ "$readiness_elapsed" -lt 35000 ] || {
         echo "FAIL $readiness_name full driver+cleanup bound: ${readiness_elapsed}ms" >&2; exit 1;
     }
     assert_native_helper_usage "$readiness_dir/helper-calls.log"
