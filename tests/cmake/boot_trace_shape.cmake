@@ -29,7 +29,7 @@ string(REPEAT "88" 32 B5)
 string(REPEAT "99" 32 I1)
 string(REPEAT "aa" 32 I7)
 
-set(HEADER "# Phase 61 boot-to-play trace. Sanitized: no ROM bytes, title, path, frame content or cycle count.\n# split_row 100\n# checkpoints title 120 start 360 stage 720 input 900 split 960 audio 1200\n# input 1s Start@300 Right@840; 1i none\n")
+set(HEADER "# Phase 61 boot-to-play trace. Sanitized: no ROM bytes, title, path, frame content or cycle count.\n# split_row 100\n# checkpoints title 120 start 360 stage 720 input 900 split 960 audio 1200\n# run 1s region=ntsc\n# run 1i region=ntsc\n# input 1s Start@300 Right@840; 1i none\n")
 
 set(ROW_TITLE "1s\ttitle\t120\t0\t${H1}\t${H1}\t${H1}\t${H1}\t${H1}\t3000\t0\n")
 set(ROW_START "1s\tstart\t360\t0\t${H2}\t${H2}\t${H2}\t${H2}\t${H2}\t3000\t100\n")
@@ -93,10 +93,45 @@ string(REPLACE "${H1}" "${G}" DIGEST "${VALID}")
 file(WRITE "${WORK}/digest.tsv" "${DIGEST}")
 expect_fail("${WORK}/digest.tsv" "digest" "digest")
 
-# A missing milestone.
-string(REPLACE "${ROW_AUDIO}" "" MISSING "${VALID}")
+# An empty file and a comments-only file: no scripted/idle pair at all.
+file(WRITE "${WORK}/empty.tsv" "")
+expect_fail("${WORK}/empty.tsv" "empty" "too few rows")
+file(WRITE "${WORK}/comments.tsv" "${HEADER}")
+expect_fail("${WORK}/comments.tsv" "comments" "too few rows")
+
+# Every idle row removed: fewer rows than one scripted/idle pair.
+set(I_ROWS "${ROW_I_TITLE}${ROW_I_START}${ROW_I_STAGE}${ROW_I_INPUT}${ROW_I_SPLIT}${ROW_I_AUDIO}")
+string(REPLACE "${I_ROWS}" "" NO_IDLE "${VALID}")
+file(WRITE "${WORK}/no_idle.tsv" "${NO_IDLE}")
+expect_fail("${WORK}/no_idle.tsv" "no_idle" "too few rows")
+
+# A missing # run header for a run that has rows.
+string(REPLACE "# run 1i region=ntsc\n" "" NO_HEADER "${VALID}")
+file(WRITE "${WORK}/no_header.tsv" "${NO_HEADER}")
+expect_fail("${WORK}/no_header.tsv" "no_header" "run header missing or duplicated")
+
+# A missing milestone, keeping the row count so the shape checks it.
+string(REPLACE "1s\taudio\t1200" "1s\tsplit\t1200" MISSING "${VALID}")
 file(WRITE "${WORK}/missing.tsv" "${MISSING}")
-expect_fail("${WORK}/missing.tsv" "missing" "milestone missing or duplicated")
+expect_fail("${WORK}/missing.tsv" "missing" "milestone missing or out of order")
+
+# The idle start hash must equal the idle title hash in fixture mode.
+string(REPLACE "${ROW_I_START}" "1i\tstart\t360\t0\t${I7}\t${I7}\t${I7}\t${I7}\t${I7}\t3000\t0\n"
+  IDLE_START "${VALID}")
+file(WRITE "${WORK}/idle_start.tsv" "${IDLE_START}")
+expect_fail("${WORK}/idle_start.tsv" "idle_start" "idle start hash differs from idle title hash")
+
+# The idle stage hash must differ from the scripted stage hash.
+string(REPLACE "${ROW_I_STAGE}" "1i\tstage\t720\t0\t${H3}\t${H3}\t${H3}\t${H3}\t${H3}\t3000\t0\n"
+  IDLE_STAGE "${VALID}")
+file(WRITE "${WORK}/idle_stage.tsv" "${IDLE_STAGE}")
+expect_fail("${WORK}/idle_stage.tsv" "idle_stage" "idle stage hash equals scripted stage hash")
+
+# The scripted input hash must differ from the idle input hash.
+string(REPLACE "${ROW_I_INPUT}" "1i\tinput\t900\t0\t${H4}\t${H4}\t${H4}\t${H4}\t${H4}\t3000\t0\n"
+  IDLE_INPUT "${VALID}")
+file(WRITE "${WORK}/idle_input.tsv" "${IDLE_INPUT}")
+expect_fail("${WORK}/idle_input.tsv" "idle_input" "input hash equals idle input hash")
 
 # Milestones out of order.
 string(REPLACE "1s\tstart\t360" "1s\tstart\t9000" ORDER "${VALID}")
@@ -114,4 +149,4 @@ string(REPLACE "${ROW_TITLE}" "1s\ttitle\t120\t0\t${H1}\t${H1}\t${H1}\t${H1}\t${
 file(WRITE "${WORK}/floor.tsv" "${FLOOR}")
 expect_fail("${WORK}/floor.tsv" "floor" "p2p below floor")
 
-message(STATUS "boot_trace_shape: valid trace accepted; seven mutations rejected with their reasons")
+message(STATUS "boot_trace_shape: valid trace accepted; fourteen mutations rejected with their reasons")

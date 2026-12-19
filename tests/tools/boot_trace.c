@@ -17,12 +17,11 @@
    band row are the fixture's observed values, recorded in the trace header.
 
    Usage:
-     boot_trace --fixture boot --frames N [--press BUTTON@FRAME]... [--out FILE]
-     boot_trace --fixture boot --frames N [--press ...] --check EXPECTED
-     boot_trace --rom FILE --region auto|ntsc|pal --frames N [--press ...] [--out FILE]
-     boot_trace --rom FILE --region auto|ntsc|pal --frames N [--press ...] --check EXPECTED
-     boot_trace [--checkpoints NAME:FRAME,...] ...
-     boot_trace --negative KIND
+     boot_trace --fixture boot --frames N [--press BUTTON@FRAME]... [--movie FILE] [--out FILE]
+     boot_trace --fixture boot --frames N [--press ...] [--movie FILE] --check EXPECTED
+     boot_trace --rom FILE --region auto|ntsc|pal --frames N [--press ...] [--movie FILE] [--out
+   FILE] boot_trace --rom FILE --region auto|ntsc|pal --frames N [--press ...] [--movie FILE]
+   --check EXPECTED boot_trace [--checkpoints NAME:FRAME,...] ... boot_trace --negative KIND
      boot_trace --check-shape FILE
 
    --checkpoints replaces the six default milestone frames with observed
@@ -32,10 +31,13 @@
 
    --check compares the emitted trace with the expected file byte for byte and
    prints the first differing line. --check-shape parses a trace and rejects a
-   path, a ticks token, a non-hex digest, a missing or out-of-order milestone,
-   a title input that is not zero, equal scripted start/stage/input hashes,
-   equal split bands, a p2p below 2048 or a stage/input changed value below
-   2048, printing the first contradiction with its line number and reason. */
+   path, a ticks token, a non-hex digest, fewer than one scripted/idle pair, a
+   missing or duplicated # run header, a missing idle partner, a missing or
+   out-of-order milestone, a title input that is not zero, equal scripted
+   start/stage/input hashes, an idle stage that equals the scripted stage, an
+   idle start that differs from the idle title (fixture mode), equal split
+   bands, a p2p below 2048 or a stage/input changed value below 2048, printing
+   the first contradiction with its line number and reason. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -102,8 +104,14 @@ struct trace_row {
 
 struct trace {
     uint32_t mapper;
+    enum nesturbator_region region;
     size_t rows;
     struct trace_row row[MAX_ROWS];
+};
+
+struct run_header {
+    char label[16];
+    char region[8];
 };
 
 /* Failed predicates. B_ORDER short-circuits the structural checks: a missing
@@ -196,6 +204,7 @@ static int collect_run(const uint8_t *image, size_t size,
     info.size = (uint32_t)sizeof info;
     nesturbator_get_info(inst, &info);
     t->mapper = info.mapper;
+    t->region = nesturbator_get_region(inst);
 
     nesturbator_run_audio_hash_init(&window);
     nesturbator__apu_set_transition_sink(inst, nesturbator_run_audio_hash_transition, &window);
@@ -272,12 +281,15 @@ static int collect_run(const uint8_t *image, size_t size,
     return next == MILESTONES;
 }
 
-/* Builds the sanitized header and rows into buf; returns the byte length. */
+/* Builds the sanitized header and rows into buf; returns the byte length. The
+   two recorded runs use the region the instance loaded, and a movie-driven
+   scripted run is named as a movie rather than as a sanitized button list. */
 static size_t emit_trace(const struct trace *t, const nesturbator_press *presses,
-                         uint32_t press_count, char *buf, size_t cap)
+                         uint32_t press_count, int movie, char *buf, size_t cap)
 {
     size_t n = 0u;
     size_t m;
+    const char *region = t->region == NESTURBATOR_REGION_PAL ? "pal" : "ntsc";
 
     n += (size_t)snprintf(buf + n, cap - n,
                           "# Phase 61 boot-to-play trace. Sanitized: no ROM bytes, title, "
@@ -288,8 +300,12 @@ static size_t emit_trace(const struct trace *t, const nesturbator_press *presses
         n += (size_t)snprintf(buf + n, cap - n, " %s %u", g_checkpoints[m].name,
                               (unsigned)g_checkpoints[m].frame);
     n += (size_t)snprintf(buf + n, cap - n, "\n");
+    n += (size_t)snprintf(buf + n, cap - n, "# run 1s region=%s\n", region);
+    n += (size_t)snprintf(buf + n, cap - n, "# run 1i region=%s\n", region);
     n += (size_t)snprintf(buf + n, cap - n, "# input 1s");
-    if (press_count == 0u) {
+    if (movie) {
+        n += (size_t)snprintf(buf + n, cap - n, " movie");
+    } else if (press_count == 0u) {
         n += (size_t)snprintf(buf + n, cap - n, " none");
     } else {
         for (m = 0u; m < press_count; m++) {
@@ -525,7 +541,9 @@ static int check_shape(const char *path, int release)
 {
     static char buf[TEXT_CAP];
     static struct trace_row rows[SHAPE_ROWS];
+    static struct run_header headers[SHAPE_ROWS];
     size_t count = 0u;
+    size_t header_count = 0u;
     char *cursor;
     unsigned line_number = 0u;
     size_t i;
@@ -561,12 +579,30 @@ static int check_shape(const char *path, int release)
                 char label[16];
                 char region[16];
                 char extra;
+                size_t h;
                 if (sscanf(line + 6, "%15s region=%15s %c", label, region, &extra) != 2 ||
                     (strcmp(region, "ntsc") != 0 && strcmp(region, "pal") != 0)) {
                     fprintf(stderr, "boot_trace: shape error at line %u: run header\n",
                             line_number);
                     return 0;
                 }
+                if (header_count == SHAPE_ROWS) {
+                    fprintf(stderr, "boot_trace: shape error at line %u: too many run headers\n",
+                            line_number);
+                    return 0;
+                }
+                for (h = 0u; h < header_count; h++)
+                    if (strcmp(headers[h].label, label) == 0) {
+                        fprintf(stderr,
+                                "boot_trace: shape error at line %u: duplicate run header\n",
+                                line_number);
+                        return 0;
+                    }
+                (void)snprintf(headers[header_count].label, sizeof headers[header_count].label,
+                               "%s", label);
+                (void)snprintf(headers[header_count].region, sizeof headers[header_count].region,
+                               "%s", region);
+                ++header_count;
             }
             continue;
         }
@@ -609,6 +645,53 @@ static int check_shape(const char *path, int release)
         }
     }
 
+    /* A trace with no scripted/idle pair cannot support the release claim: an
+       empty or comments-only file must fail, not print "shape ok, 0 rows". */
+    if (count < 2u * MILESTONES) {
+        fprintf(stderr,
+                "boot_trace: shape error: too few rows (%lu); a scripted/idle pair needs %u\n",
+                (unsigned long)count, (unsigned)(2u * MILESTONES));
+        return 0;
+    }
+
+    /* Every distinct run named in a row has exactly one # run header, and
+       every header names a run that has rows. */
+    for (i = 0u; i < count; i++) {
+        size_t j;
+        int seen = 0;
+        size_t headers_for = 0u;
+        for (j = 0u; j < i; j++)
+            if (strcmp(rows[j].run, rows[i].run) == 0) {
+                seen = 1;
+                break;
+            }
+        if (seen)
+            continue;
+        for (j = 0u; j < header_count; j++)
+            if (strcmp(headers[j].label, rows[i].run) == 0)
+                ++headers_for;
+        if (headers_for != 1u) {
+            fprintf(stderr,
+                    "boot_trace: shape error: run header missing or duplicated for run %s\n",
+                    rows[i].run);
+            return 0;
+        }
+    }
+    for (i = 0u; i < header_count; i++) {
+        size_t j;
+        int found = 0;
+        for (j = 0u; j < count; j++)
+            if (strcmp(rows[j].run, headers[i].label) == 0) {
+                found = 1;
+                break;
+            }
+        if (!found) {
+            fprintf(stderr, "boot_trace: shape error: run header names a run with no rows: %s\n",
+                    headers[i].label);
+            return 0;
+        }
+    }
+
     /* Every distinct run has the six milestones exactly once, in order. */
     for (i = 0u; i < count; i++) {
         size_t j;
@@ -647,51 +730,83 @@ static int check_shape(const char *path, int release)
         }
     }
 
-    /* Relations for every scripted run against its idle pair. */
-    for (i = 0u; i < count; i++) {
-        char idle[4];
-        const struct trace_row *title_s, *title_i, *start_s, *stage_s, *input_s, *input_i;
-        const struct trace_row *split_s;
-        size_t len = strlen(rows[i].run);
-        if (len == 0u || rows[i].run[len - 1u] != 's')
-            continue;
-        (void)snprintf(idle, sizeof idle, "%s", rows[i].run);
-        idle[len - 1u] = 'i';
-        title_s = find_shape(rows, count, rows[i].run, "title");
-        title_i = find_shape(rows, count, idle, "title");
-        start_s = find_shape(rows, count, rows[i].run, "start");
-        stage_s = find_shape(rows, count, rows[i].run, "stage");
-        input_s = find_shape(rows, count, rows[i].run, "input");
-        input_i = find_shape(rows, count, idle, "input");
-        split_s = find_shape(rows, count, rows[i].run, "split");
-        if (title_s == NULL || title_i == NULL || start_s == NULL || stage_s == NULL ||
-            input_s == NULL || input_i == NULL || split_s == NULL)
-            continue;
-        if (title_s->input != 0u) {
-            fprintf(stderr, "boot_trace: shape error: title input is not zero\n");
-            return 0;
+    /* Relations for every scripted run against its idle pair. A scripted run
+       without a complete idle partner is an error: the cross-run relations
+       are the evidence, so skipping them would accept a fabricated trace. */
+    {
+        size_t scripted_runs = 0u;
+        for (i = 0u; i < count; i++) {
+            char idle[4];
+            const struct trace_row *title_s, *title_i, *start_s, *start_i, *stage_s, *stage_i;
+            const struct trace_row *input_s, *input_i;
+            const struct trace_row *split_s;
+            size_t len = strlen(rows[i].run);
+            if (len == 0u || rows[i].run[len - 1u] != 's')
+                continue;
+            ++scripted_runs;
+            (void)snprintf(idle, sizeof idle, "%s", rows[i].run);
+            idle[len - 1u] = 'i';
+            title_s = find_shape(rows, count, rows[i].run, "title");
+            title_i = find_shape(rows, count, idle, "title");
+            start_s = find_shape(rows, count, rows[i].run, "start");
+            start_i = find_shape(rows, count, idle, "start");
+            stage_s = find_shape(rows, count, rows[i].run, "stage");
+            stage_i = find_shape(rows, count, idle, "stage");
+            input_s = find_shape(rows, count, rows[i].run, "input");
+            input_i = find_shape(rows, count, idle, "input");
+            split_s = find_shape(rows, count, rows[i].run, "split");
+            if (title_s == NULL || title_i == NULL || start_s == NULL || start_i == NULL ||
+                stage_s == NULL || stage_i == NULL || input_s == NULL || input_i == NULL ||
+                split_s == NULL) {
+                fprintf(stderr,
+                        "boot_trace: shape error: scripted run %s has no complete idle partner\n",
+                        rows[i].run);
+                return 0;
+            }
+            if (title_s->input != 0u) {
+                fprintf(stderr, "boot_trace: shape error: title input is not zero\n");
+                return 0;
+            }
+            if (strcmp(start_s->frame_sha, title_s->frame_sha) == 0) {
+                fprintf(stderr, "boot_trace: shape error: start hash equals title hash\n");
+                return 0;
+            }
+            /* The owned fixture's static title makes the idle title and idle
+               start identical. A real release's title screen animates, so its
+               idle checkpoints differ and only the fixture asserts this. */
+            if (!release && strcmp(start_i->frame_sha, title_i->frame_sha) != 0) {
+                fprintf(stderr,
+                        "boot_trace: shape error: idle start hash differs from idle title hash\n");
+                return 0;
+            }
+            if (strcmp(stage_s->frame_sha, start_s->frame_sha) == 0) {
+                fprintf(stderr, "boot_trace: shape error: stage hash equals start hash\n");
+                return 0;
+            }
+            if (strcmp(stage_i->frame_sha, stage_s->frame_sha) == 0) {
+                fprintf(stderr,
+                        "boot_trace: shape error: idle stage hash equals scripted stage hash\n");
+                return 0;
+            }
+            if (strcmp(input_s->frame_sha, input_i->frame_sha) == 0) {
+                fprintf(stderr, "boot_trace: shape error: input hash equals idle input hash\n");
+                return 0;
+            }
+            if (strcmp(split_s->top_sha, split_s->bottom_sha) == 0) {
+                fprintf(stderr, "boot_trace: shape error: split bands are equal\n");
+                return 0;
+            }
+            /* The changed floor is the fixture's scrolling-stage liveness
+               check. A real release's playable stage is static until the
+               player moves, so a release trace proves the relations and
+               sanitization only. */
+            if (!release && (stage_s->changed < 2048u || input_s->changed < 2048u)) {
+                fprintf(stderr, "boot_trace: shape error: changed below floor\n");
+                return 0;
+            }
         }
-        if (strcmp(start_s->frame_sha, title_s->frame_sha) == 0) {
-            fprintf(stderr, "boot_trace: shape error: start hash equals title hash\n");
-            return 0;
-        }
-        if (strcmp(stage_s->frame_sha, start_s->frame_sha) == 0) {
-            fprintf(stderr, "boot_trace: shape error: stage hash equals start hash\n");
-            return 0;
-        }
-        if (strcmp(input_s->frame_sha, input_i->frame_sha) == 0) {
-            fprintf(stderr, "boot_trace: shape error: input hash equals idle input hash\n");
-            return 0;
-        }
-        if (strcmp(split_s->top_sha, split_s->bottom_sha) == 0) {
-            fprintf(stderr, "boot_trace: shape error: split bands are equal\n");
-            return 0;
-        }
-        /* The changed floor is the fixture's scrolling-stage liveness check.
-           A real release's playable stage is static until the player moves,
-           so a release trace proves the relations and sanitization only. */
-        if (!release && (stage_s->changed < 2048u || input_s->changed < 2048u)) {
-            fprintf(stderr, "boot_trace: shape error: changed below floor\n");
+        if (scripted_runs == 0u) {
+            fprintf(stderr, "boot_trace: shape error: no scripted run\n");
             return 0;
         }
     }
@@ -743,9 +858,9 @@ static int parse_checkpoints(const char *text)
 static void usage(void)
 {
     fputs("usage: boot_trace --fixture boot --frames N [--press BUTTON@FRAME]... "
-          "[--out FILE | --check EXPECTED]\n"
+          "[--movie FILE] [--out FILE | --check EXPECTED]\n"
           "       boot_trace --rom FILE --region auto|ntsc|pal --frames N "
-          "[--press ...] [--out FILE | --check EXPECTED]\n"
+          "[--press ...] [--movie FILE] [--out FILE | --check EXPECTED]\n"
           "       boot_trace [--checkpoints NAME:FRAME,...]\n"
           "       boot_trace --negative KIND\n"
           "       boot_trace --check-shape [--release] FILE\n",
@@ -785,7 +900,7 @@ static int run_trace(const char *fixture, const char *rom, const char *out_path,
         }
     }
 
-    length = emit_trace(&t, presses, press_count, text, sizeof text);
+    length = emit_trace(&t, presses, press_count, movie != NULL, text, sizeof text);
     if (length >= sizeof text) {
         fprintf(stderr, "boot_trace: trace is too large\n");
         return 1;
