@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.46](https://github.com/szTheory/nesturbator/compare/v0.1.45...v0.1.46) (2026-12-19)
+
+
+### Bug Fixes
+
+* accept CRLF trace lines in the boot tracer ([#175](https://github.com/szTheory/nesturbator/issues/175)) ([aae6e5e](https://github.com/szTheory/nesturbator/commit/aae6e5e464e28b7d603f762c78b6b4ce9e53475c))
+
 ## [0.1.45](https://github.com/szTheory/nesturbator/compare/v0.1.44...v0.1.45) (2026-12-19)
 
 
