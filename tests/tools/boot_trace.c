@@ -21,8 +21,14 @@
      boot_trace --fixture boot --frames N [--press ...] --check EXPECTED
      boot_trace --rom FILE --region auto|ntsc|pal --frames N [--press ...] [--out FILE]
      boot_trace --rom FILE --region auto|ntsc|pal --frames N [--press ...] --check EXPECTED
+     boot_trace [--checkpoints NAME:FRAME,...] ...
      boot_trace --negative KIND
      boot_trace --check-shape FILE
+
+   --checkpoints replaces the six default milestone frames with observed
+   frames, in the fixed order title, start, stage, input, split, audio. The
+   fixture trace uses the defaults; a release trace uses frames observed in
+   that release's own run, so its milestone names describe the real path.
 
    --check compares the emitted trace with the expected file byte for byte and
    prints the first differing line. --check-shape parses a trace and rejects a
@@ -63,14 +69,19 @@
 #define DIGEST_LEN 64u
 #define P2P_FLOOR 2048
 
-/* The six milestones and their initial checkpoints. The fixture's observed
-   run fixes these values; the trace header repeats them. */
+/* The six milestones, their default fixture checkpoints and the mutable
+   checkpoints a run uses. The names are fixed; only the frames move. */
 struct milestone {
     const char *name;
     uint32_t frame;
 };
 
-static const struct milestone g_milestones[MILESTONES] = {
+static const struct milestone g_defaults[MILESTONES] = {
+    {"title", 120u}, {"start", 360u}, {"stage", 720u},
+    {"input", 900u}, {"split", 960u}, {"audio", 1200u},
+};
+
+static struct milestone g_checkpoints[MILESTONES] = {
     {"title", 120u}, {"start", 360u}, {"stage", 720u},
     {"input", 900u}, {"split", 960u}, {"audio", 1200u},
 };
@@ -227,7 +238,7 @@ static int collect_run(const uint8_t *image, size_t size,
             have_audio = 1;
         }
 
-        if (next < MILESTONES && frame == g_milestones[next].frame) {
+        if (next < MILESTONES && frame == g_checkpoints[next].frame) {
             struct trace_row *r = &t->row[t->rows];
             uint32_t changed = 0u;
             if (frame > WINDOW) {
@@ -237,7 +248,7 @@ static int collect_run(const uint8_t *image, size_t size,
             }
             memset(r, 0, sizeof *r);
             (void)snprintf(r->run, sizeof r->run, "%s", run);
-            (void)snprintf(r->milestone, sizeof r->milestone, "%s", g_milestones[next].name);
+            (void)snprintf(r->milestone, sizeof r->milestone, "%s", g_checkpoints[next].name);
             r->frame = frame;
             r->input = mask;
             hash_rows(g_video, 0u, NESTURBATOR_HEIGHT, r->frame_sha);
@@ -274,8 +285,8 @@ static size_t emit_trace(const struct trace *t, const nesturbator_press *presses
     n += (size_t)snprintf(buf + n, cap - n, "# split_row %u\n", (unsigned)SPLIT_ROW);
     n += (size_t)snprintf(buf + n, cap - n, "# checkpoints");
     for (m = 0u; m < MILESTONES; m++)
-        n += (size_t)snprintf(buf + n, cap - n, " %s %u", g_milestones[m].name,
-                              (unsigned)g_milestones[m].frame);
+        n += (size_t)snprintf(buf + n, cap - n, " %s %u", g_checkpoints[m].name,
+                              (unsigned)g_checkpoints[m].frame);
     n += (size_t)snprintf(buf + n, cap - n, "\n");
     n += (size_t)snprintf(buf + n, cap - n, "# input 1s");
     if (press_count == 0u) {
@@ -353,7 +364,7 @@ static unsigned judge(const struct trace *t)
         if (count_run(t, runs[k]) != MILESTONES)
             return B_ORDER;
         for (size_t m = 0u; m < MILESTONES; m++) {
-            struct trace_row *r = find_row((struct trace *)t, runs[k], g_milestones[m].name);
+            struct trace_row *r = find_row((struct trace *)t, runs[k], g_defaults[m].name);
             if (r == NULL)
                 return B_ORDER;
             if (m > 0u && r->frame <= previous)
@@ -510,7 +521,7 @@ static int parse_u32(const char *text, uint32_t *out)
 
 /* The shape checker: parses a sanitized trace and validates its relations.
    Returns 1 when it is well formed. */
-static int check_shape(const char *path)
+static int check_shape(const char *path, int release)
 {
     static char buf[TEXT_CAP];
     static struct trace_row rows[SHAPE_ROWS];
@@ -623,7 +634,7 @@ static int check_shape(const char *path)
                 size_t hits = 0u;
                 for (k = 0u; k < count; k++)
                     if (strcmp(rows[k].run, rows[i].run) == 0 &&
-                        strcmp(rows[k].milestone, g_milestones[m].name) == 0) {
+                        strcmp(rows[k].milestone, g_defaults[m].name) == 0) {
                         found = &rows[k];
                         ++hits;
                     }
@@ -676,7 +687,10 @@ static int check_shape(const char *path)
             fprintf(stderr, "boot_trace: shape error: split bands are equal\n");
             return 0;
         }
-        if (stage_s->changed < 2048u || input_s->changed < 2048u) {
+        /* The changed floor is the fixture's scrolling-stage liveness check.
+           A real release's playable stage is static until the player moves,
+           so a release trace proves the relations and sanitization only. */
+        if (!release && (stage_s->changed < 2048u || input_s->changed < 2048u)) {
             fprintf(stderr, "boot_trace: shape error: changed below floor\n");
             return 0;
         }
@@ -691,14 +705,50 @@ static int check_shape(const char *path)
     return 1;
 }
 
+/* Replaces the six milestone frames from "title:120,start:360,...". The names
+   must be the fixed six in order and the frames must increase. */
+static int parse_checkpoints(const char *text)
+{
+    const char *p = text;
+    size_t index;
+
+    for (index = 0u; index < MILESTONES; ++index) {
+        const char *colon = strchr(p, ':');
+        char *end = NULL;
+        size_t name_len;
+        unsigned long frame;
+        if (colon == NULL)
+            return 0;
+        name_len = (size_t)(colon - p);
+        if (strlen(g_defaults[index].name) != name_len ||
+            strncmp(p, g_defaults[index].name, name_len) != 0)
+            return 0;
+        frame = strtoul(colon + 1, &end, 10);
+        if (end == colon + 1 || frame == 0ul || frame > 0xfffffffful)
+            return 0;
+        if (index > 0u && frame <= g_checkpoints[index - 1u].frame)
+            return 0;
+        g_checkpoints[index].frame = (uint32_t)frame;
+        if (index + 1u < MILESTONES) {
+            if (*end != ',')
+                return 0;
+            p = end + 1;
+        } else if (*end != '\0') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static void usage(void)
 {
     fputs("usage: boot_trace --fixture boot --frames N [--press BUTTON@FRAME]... "
           "[--out FILE | --check EXPECTED]\n"
           "       boot_trace --rom FILE --region auto|ntsc|pal --frames N "
           "[--press ...] [--out FILE | --check EXPECTED]\n"
+          "       boot_trace [--checkpoints NAME:FRAME,...]\n"
           "       boot_trace --negative KIND\n"
-          "       boot_trace --check-shape FILE\n",
+          "       boot_trace --check-shape [--release] FILE\n",
           stderr);
 }
 
@@ -840,8 +890,10 @@ int main(int argc, char **argv)
     const char *out_path = NULL;
     const char *check_path = NULL;
     const char *check_shape_path = NULL;
+    int release_shape = 0;
     const char *negative = NULL;
     const char *movie_path = NULL;
+    const char *checkpoints_text = NULL;
     nesturbator_press presses[MAX_PRESSES];
     uint32_t press_count = 0u;
     enum nesturbator_region_preference preference = NESTURBATOR_REGION_PREFERENCE_AUTO;
@@ -872,12 +924,16 @@ int main(int argc, char **argv)
             ++press_count;
         } else if (strcmp(argv[i], "--movie") == 0 && i + 1 < argc)
             movie_path = argv[++i];
+        else if (strcmp(argv[i], "--checkpoints") == 0 && i + 1 < argc)
+            checkpoints_text = argv[++i];
         else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc)
             out_path = argv[++i];
         else if (strcmp(argv[i], "--check") == 0 && i + 1 < argc)
             check_path = argv[++i];
         else if (strcmp(argv[i], "--check-shape") == 0 && i + 1 < argc)
             check_shape_path = argv[++i];
+        else if (strcmp(argv[i], "--release") == 0)
+            release_shape = 1;
         else if (strcmp(argv[i], "--negative") == 0 && i + 1 < argc)
             negative = argv[++i];
         else {
@@ -887,7 +943,12 @@ int main(int argc, char **argv)
     }
 
     if (check_shape_path != NULL)
-        return check_shape(check_shape_path) ? 0 : 1;
+        return check_shape(check_shape_path, release_shape) ? 0 : 1;
+
+    if (checkpoints_text != NULL && !parse_checkpoints(checkpoints_text)) {
+        usage();
+        return 2;
+    }
 
     if (negative != NULL)
         return run_negative(negative, frames != 0u ? frames : 1260u);

@@ -2831,6 +2831,14 @@ add_test(NAME mmc5.boot_trace.shape_self_test
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/boot_trace_shape.cmake)
 set_tests_properties(mmc5.boot_trace.shape_self_test PROPERTIES TIMEOUT 30)
 
+# 61-03: the committed release trace is shape-checked only. The real releases
+# stay owner-local, so CI can check the sanitized relations but not re-derive
+# the hashes.
+add_test(NAME mmc5.boot_trace.release_shape
+  COMMAND mmc5_boot_trace --release --check-shape
+    ${CMAKE_CURRENT_SOURCE_DIR}/mmc5/boot-trace-releases.tsv)
+set_tests_properties(mmc5.boot_trace.release_shape PROPERTIES TIMEOUT 30)
+
 # 60-07: the committed MMC5 hash fixture is generated from owned code. The
 # generator is test-only and does not link the library; the test proves the
 # committed bytes equal a fresh run, and the manifest line binds the file to
