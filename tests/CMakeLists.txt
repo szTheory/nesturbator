@@ -2815,6 +2815,14 @@ add_test(NAME mmc5.boot_trace
     --check ${CMAKE_CURRENT_SOURCE_DIR}/mmc5/boot-trace.tsv)
 set_tests_properties(mmc5.boot_trace PROPERTIES TIMEOUT 60 COST 5)
 
+# 61-02: five negative controls, each asserting its exact predicate mask so the
+# judge cannot pass vacuously.
+foreach(mmc5_boot_negative no_input wrong_mapper truncated frame_hash silent_audio)
+  add_test(NAME mmc5.boot_trace.negative.${mmc5_boot_negative}
+    COMMAND mmc5_boot_trace --negative ${mmc5_boot_negative})
+  set_tests_properties(mmc5.boot_trace.negative.${mmc5_boot_negative} PROPERTIES TIMEOUT 60)
+endforeach()
+
 # 60-07: the committed MMC5 hash fixture is generated from owned code. The
 # generator is test-only and does not link the library; the test proves the
 # committed bytes equal a fresh run, and the manifest line binds the file to
