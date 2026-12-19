@@ -1225,6 +1225,22 @@ target_include_directories(mmc5_trace PRIVATE ${PROJECT_SOURCE_DIR}/src
 target_compile_definitions(mmc5_trace PRIVATE
   $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
 nesturbator_warnings(mmc5_trace)
+# 61-02: the owned boot-to-play trace judge. Test-only, like mmc5_trace: it
+# links the runner's hash and input helpers, runs the owned variant-5 fixture
+# (or a supplied image) twice and records a sanitized milestone trace. The
+# runner and the public API know nothing of it, so the AccuracyCoin live input
+# count stays 63.
+add_executable(mmc5_boot_trace tools/boot_trace.c
+  ${PROJECT_SOURCE_DIR}/runner/sha256.c
+  ${PROJECT_SOURCE_DIR}/runner/audio_hash.c
+  ${PROJECT_SOURCE_DIR}/runner/press.c
+  ${PROJECT_SOURCE_DIR}/runner/movie.c)
+target_link_libraries(mmc5_boot_trace PRIVATE nesturbator::nesturbator)
+target_include_directories(mmc5_boot_trace PRIVATE ${PROJECT_SOURCE_DIR}/src
+  ${PROJECT_SOURCE_DIR}/runner ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(mmc5_boot_trace PRIVATE
+  $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+nesturbator_warnings(mmc5_boot_trace)
 # SAVE-01 (D-06, D-11, D-12): the battery span, its address and the write counter.
 nesturbator_core_test(core.save core/test_save.c)
 target_include_directories(core.save PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -2790,6 +2806,14 @@ add_test(NAME mmc5.trace.list_shape
     -DMODE=list_shape
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/mmc5_claims.cmake)
 set_tests_properties(mmc5.trace.list_shape PROPERTIES TIMEOUT 30)
+
+# 61-02: the boot-to-play trace judge. The owned variant-5 fixture reaches the
+# six milestones, and the committed sanitized trace is compared byte for byte.
+add_test(NAME mmc5.boot_trace
+  COMMAND mmc5_boot_trace --fixture boot --frames 1260
+    --press Start@300 --press Right@840
+    --check ${CMAKE_CURRENT_SOURCE_DIR}/mmc5/boot-trace.tsv)
+set_tests_properties(mmc5.boot_trace PROPERTIES TIMEOUT 60 COST 5)
 
 # 60-07: the committed MMC5 hash fixture is generated from owned code. The
 # generator is test-only and does not link the library; the test proves the
