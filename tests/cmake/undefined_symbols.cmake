@@ -21,9 +21,11 @@ set(allowed
   __memcpy_chk __memmove_chk __memset_chk
   __stack_chk_fail __stack_chk_guard)
 # Darwin: Apple clang lowers memset(p, 0, n) to bzero (measured, Apple
-# clang 21, -O2).
+# clang 21, -O2), and a 16-byte repeating fill to memset_pattern16. Darwin's
+# stack-protector helpers drop the GCC double-underscore spelling. All are
+# toolchain-generated lowerings of the allowed C memory and hardening calls.
 if(APPLE)
-  list(APPEND allowed bzero)
+  list(APPEND allowed bzero memset_pattern16 stack_chk_fail stack_chk_guard)
 endif()
 # x86-64 ELF: position-independent code refers to the linker-defined
 # _GLOBAL_OFFSET_TABLE_ (System V x86-64 psABI, section 3.5; measured with
