@@ -491,6 +491,91 @@ WORK_ROOT=$3
 CMAKE_COMMAND=$4
 RUN_RETROARCH_CMAKE=$5
 CONTROL=${STATE_SESSION_CONTROL:-all}
+
+# One ordered case table: every top-level block CONTROL=all runs, paired with the
+# shard that runs it alone. Execution (case_selected) and STATE_SESSION_LIST both
+# read this table, so a case cannot leave the matrix without leaving the table;
+# tests/cmake/session_shards.cmake proves the four shard lists union to the
+# CONTROL=all list, are pairwise disjoint and keep the same count.
+CASE_TABLE='
+interruption-capture-selftest interruption
+lock-pid-preflight interruption
+lock-release-race interruption
+readiness-reporting interruption
+cleanup-request-failure cleanup
+tracer-prefix interruption
+missing-action interruption
+poll-sleep faults-1
+startup-lock-signal faults-1
+setup-failure cleanup
+wrong-readiness faults-2
+stalled-read faults-2
+stalled-child-attempt-cap faults-1
+send-once faults-1
+screenshot-family faults-2
+stalled-startup faults-2
+dropped-pause faults-2
+state-anchor faults-2
+host-died faults-2
+wrong-load-origin faults-1
+readiness-controls interruption
+hosted-wrapper interruption
+isolation interruption
+interruption interruption
+complete faults-2
+'
+
+case_shard() {
+    while read -r case_name case_owner; do
+        [ -n "$case_name" ] || continue
+        if [ "$case_name" = "$1" ]; then
+            printf '%s\n' "$case_owner"
+            return 0
+        fi
+    done <<EOF
+$CASE_TABLE
+EOF
+    return 1
+}
+
+shard_valid() {
+    while read -r case_name case_owner; do
+        [ -n "$case_owner" ] || continue
+        [ "$case_owner" != "$1" ] || return 0
+    done <<EOF
+$CASE_TABLE
+EOF
+    return 1
+}
+
+# The shard check comes first: CONTROL defaults to all, and a shard registration
+# sets only STATE_SESSION_SHARD, so without this order every shard would run
+# every block. With no shard, CONTROL=all keeps the oracle that runs them all.
+case_selected() {
+    if [ -n "${STATE_SESSION_SHARD:-}" ]; then
+        [ "$(case_shard "$1")" = "$STATE_SESSION_SHARD" ]
+        return
+    fi
+    [ "$CONTROL" = all ]
+}
+
+if [ -n "${STATE_SESSION_SHARD:-}" ] && ! shard_valid "$STATE_SESSION_SHARD"; then
+    echo "state session controls: invalid STATE_SESSION_SHARD=$STATE_SESSION_SHARD" >&2
+    exit 2
+fi
+
+if [ "${STATE_SESSION_LIST:-0}" = 1 ]; then
+    while read -r case_name case_owner; do
+        [ -n "$case_name" ] || continue
+        if [ -z "${STATE_SESSION_SHARD:-}" ] || [ "$case_owner" = "$STATE_SESSION_SHARD" ]; then
+            printf '%s\n' "$case_name"
+        fi
+    done <<EOF
+$CASE_TABLE
+EOF
+    exit 0
+fi
+
 test_abs_path() {
     perl -MCwd=abs_path -e '
         use strict;
@@ -3806,16 +3891,19 @@ if [ "$CONTROL" = interruption-capture-selftest ]; then
     exit 0
 fi
 
-if [ "$CONTROL" = all ] || [ "$CONTROL" = interruption ]; then
+if case_selected interruption-capture-selftest || [ "$CONTROL" = interruption ]; then
     run_interruption_capture_selftests "$WORK_ROOT/interruption-capture-selftest"
 fi
 
-if [ "$CONTROL" = all ]; then
+if case_selected lock-pid-preflight; then
     selftest_lock_pid_preflight "$WORK_ROOT/lock-pid-preflight-$$" || exit $?
+fi
+
+if case_selected lock-release-race; then
     selftest_lock_release_suite current-only "$WORK_ROOT/lock-release-race-$$" || exit $?
 fi
 
-if [ "${STATE_SESSION_REPORT_SELFTEST:-0}" = 1 ] || [ "$CONTROL" = readiness ] || [ "$CONTROL" = all ]; then
+if [ "${STATE_SESSION_REPORT_SELFTEST:-0}" = 1 ] || [ "$CONTROL" = readiness ] || case_selected readiness-reporting; then
     readiness_name=readiness-response-stall
     readiness_fixture_elapsed=5666; readiness_setup_elapsed=42
     readiness_operation_ms=5460; readiness_later_prefix=16102
@@ -4667,7 +4755,7 @@ PY
 
 script_path=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
 test_started=$(mono_ms)
-if [ "$CONTROL" = all ] || [ "$CONTROL" = cleanup-request-failure ]; then CLEANUP_MATRIX_STARTED=$(mono_ms); fi
+if case_selected cleanup-request-failure || [ "$CONTROL" = cleanup-request-failure ]; then CLEANUP_MATRIX_STARTED=$(mono_ms); fi
 if [ "$CONTROL" = cleanup-request-failure ]; then
     cp "$DRIVER" "$WORK_ROOT/state_session.sh"
     cp "$script_path" "$WORK_ROOT/test_state_session.sh"
@@ -4714,7 +4802,7 @@ if [ "$CONTROL" = cleanup-request-failure ]; then
     run_cleanup_request_failure_controls || cleanup_control_status=$?
     exit "$cleanup_control_status"
 fi
-if [ "$CONTROL" = all ]; then run_cleanup_request_failure_controls || exit $?; fi
+if case_selected cleanup-request-failure; then run_cleanup_request_failure_controls || exit $?; fi
 
 if [ "$CONTROL" = interruption ] || [ "$CONTROL" = interruption-init ]; then
     if [ "$CONTROL" = interruption-init ]; then interrupt_selection=operation-init; else interrupt_selection=ordinary; fi
@@ -4738,7 +4826,7 @@ read_count_file="$test_dir/read.count"
 state_count_file="$test_dir/state.count"
 driver_output="$test_dir/driver.out"
 
-if [ "$CONTROL" = all ]; then
+if case_selected tracer-prefix; then
 status=0
 STATE_SESSION_NC="$test_dir/recording-action-nc" \
 STATE_SESSION_TEST_READINESS_NC="$test_dir/fake-nc" \
@@ -4801,7 +4889,9 @@ sent_total=$(wc -l <"$send_log" | tr -d ' ')
 }
 
 printf 'state session tracer: PREFIX_OK; readiness bypassed the action wrapper; one FRAMEADVANCE; 2 startup and 3 boundary captures; one QUIT\n'
+fi
 
+if case_selected missing-action; then
 # A dropped frame-advance is terminal even though the screenshot request succeeds. It is
 # attempted once, fails on the wrong decoded frame, and the owned host is reaped within budget.
 negative_dir="$WORK_ROOT/session-$$-missing-action"
@@ -5070,7 +5160,7 @@ run_poll_sleep_controls() {
     grep -Fx platform-poll-sleep "$poll_dir/overrun-calls.log" >/dev/null
 }
 
-if [ "$CONTROL" = poll-sleep ] || [ "$CONTROL" = all ]; then
+if [ "$CONTROL" = poll-sleep ] || case_selected poll-sleep; then
     run_poll_sleep_controls || exit $?
     [ "$CONTROL" != poll-sleep ] || exit 0
 fi
@@ -5130,10 +5220,11 @@ if [ "$CONTROL" = readiness ]; then
         "$readiness_cases_run" "$fixture_elapsed" "$readiness_lane_elapsed"
     exit 0
 fi
-if [ "$CONTROL" = all ]; then run_startup_lock_signal_control; fi
+if case_selected startup-lock-signal; then run_startup_lock_signal_control; fi
 
 # A failed attempt-tree setup after lock acquisition must retain mkdir's exact failure status,
 # release only the lock this invocation acquired, and let a later session acquire the endpoint.
+if case_selected setup-failure; then
 setup_failure_dir="$WORK_ROOT/session-$$-setup-failure"
 setup_failure_ra="$setup_failure_dir/ra"
 setup_failure_locks="$setup_failure_dir/locks"
@@ -5201,53 +5292,63 @@ run_prefix_driver "$setup_failure_dir" "$setup_failure_ra" '' "$setup_failure_lo
     exit 1
 }
 printf 'state session setup-failure control: mkdir status 73 preserved; owned lock released; later acquisition succeeded\n'
+fi
 
 # The synthetic marker fixtures satisfy each semantic precondition; these controls execute the
 # actual shell driver and its shared production oracle, then require its own exact failure row.
 # A 300 ms fake-image publication window expired under hosted Intel scheduling before the
 # duplicate-state prerequisite. The test-only 1 s bound remains inside each 30 s operation cap.
-run_fault wrong-readiness READINESS_REPLY wrong-readiness
+if case_selected wrong-readiness; then run_fault wrong-readiness READINESS_REPLY wrong-readiness; fi
 # Intel run 38641853044 measured 6.004 s for this driver+cleanup control; other
 # long tests ran concurrently, so attribute no unproven cause to that excess. Keep
 # the readiness operation at 350 ms, journal bound at 800 ms and exact reason.
 # The direct exec-backed fake child sleeps 20 s: it cannot disappear naturally
 # before this 7.5 s ceiling and the owned-child-reap assertion.
-run_fault stalled-read READINESS_DEADLINE stalled-read '' prefix 7500 350
+if case_selected stalled-read; then run_fault stalled-read READINESS_DEADLINE stalled-read '' prefix 7500 350; fi
 # Setup must have time to launch the blocked FRAMEADVANCE child. Its 60 s stall and operation
 # ceiling exceed the 30 s attempt cap, so the test proves attempt-deadline cleanup deterministically.
 # Skip irrelevant synthetic command gaps in this one long control; their short helper deadlines
 # could preempt the intended fault before the blocked action is launched.
-run_fault stalled-child-attempt-cap ATTEMPT_DEADLINE stalled-write FRAMEADVANCE prefix 45000 30000 1000 30000 60000
+if case_selected stalled-child-attempt-cap; then run_fault stalled-child-attempt-cap ATTEMPT_DEADLINE stalled-write FRAMEADVANCE prefix 45000 30000 1000 30000 60000; fi
+if case_selected send-once; then
 run_fault pause-send-once pause-original_SEND_FAILED send-error PAUSE_TOGGLE
 run_fault screenshot-send-once SCREENSHOT_SEND_FAILED send-error SCREENSHOT
 run_fault save-send-once save-original_SEND_FAILED send-error SAVE_STATE
 run_fault advance-send-once advance-1_SEND_FAILED send-error FRAMEADVANCE
+fi
+if case_selected screenshot-family; then
 run_fault missing-screenshot SCREENSHOT_MISSING missing-image
 run_fault extra-screenshot EXTRA_PUBLICATION extra-image
 run_fault stale-screenshot STALE_PUBLICATION stale-publication
 run_fault truncated-screenshot MARKER_OBSERVE truncated-image
-run_fault stalled-startup STARTUP_NOT_ADVANCING stalled-startup
-run_fault dropped-pause PAUSE_DID_NOT_HOLD dropped-pause
+fi
+if case_selected stalled-startup; then run_fault stalled-startup STARTUP_NOT_ADVANCING stalled-startup; fi
+if case_selected dropped-pause; then run_fault dropped-pause PAUSE_DID_NOT_HOLD dropped-pause; fi
+if case_selected state-anchor; then
 run_fault missing-state STATE_MISSING missing-state
 run_fault duplicate-state STATE_AMBIGUOUS duplicate-state
 run_fault corrupt-anchor ANCHOR_CONTAINER_SIZE corrupt-state
 run_fault valid-wrong-origin-anchor ANCHOR_NATIVE_ORIGIN wrong-save-origin
 run_fault doubled-advance ADVANCE_NOT_EXACTLY_ONE doubled-advance
-run_fault host-died HOST_DIED host-died '' prefix 20000 30000 1000
+fi
+if case_selected host-died; then run_fault host-died HOST_DIED host-died '' prefix 20000 30000 1000; fi
 # Hosted complete controls measured 34.879 s under ASan and 30.458 s on macOS arm64. Keep
 # the per-operation limit at 30 s while giving the whole deterministic control a finite 75 s cap.
+if case_selected wrong-load-origin; then
 run_fault load-send-once load-probe_SEND_FAILED send-error 'LOAD_STATE_SLOT 0' complete 75000 30000 1000
 run_fault wrong-load-origin PROGRESSION wrong-load-origin '' complete 75000 30000 1000
+fi
 # Run 38598006408's macOS Intel control reached boundary 16 at 179.251 s; the
 # 180 s attempt cap left no 30 s operation window to prove QUIT_DEADLINE. Keep
 # the exact negative and operation deadline, with a finite test-only 240/250 s
 # attempt/outer envelope and the same 1 s cleanup reserve.
 
-run_readiness_controls
+if case_selected readiness-controls; then run_readiness_controls; fi
 
 # Exercise the exact CMake-generated hosted action wrapper with an independent recording
 # transport. A normal mutation forwards once, drop forwards zero times, and double forwards
 # twice. A failed first send must remain the first failure and suppress no later eligible send.
+if case_selected hosted-wrapper; then
 wrapper_dir="$WORK_ROOT/session-$$-hosted-wrapper"
 mkdir -p "$wrapper_dir"
 ln -s "$script_path" "$wrapper_dir/hosted-wrapper-nc"
@@ -5345,9 +5446,11 @@ set -- "$wrapper_dir"/timeout-fault.request.*
 [ ! -e "$1" ] || { echo "FAIL hosted wrapper leaked its owned request file" >&2; exit 1; }
 printf 'state session hosted-wrapper control: double=2 sends, drop=0, mutation=1; interrupted child reaped in %sms; no late send\n' \
     "$wrapper_lifetime"
+fi
 
 # Repeated sessions keep their own state, image and journal trees. A concurrent session must
 # fail before it reaches the fake host or sends to the occupied fixed command endpoint.
+if case_selected isolation; then
 shared_dir="$WORK_ROOT/session-$$-isolation"; shared_lock_root="$shared_dir/locks"
 first_dir="$shared_dir/first"; first_ra="$first_dir/ra"
 second_dir="$shared_dir/second"; second_ra="$second_dir/ra"
@@ -5390,12 +5493,16 @@ set -- "$first_ra"/attempts/*
 [ "$#" -eq 2 ] && [ "$1" != "$2" ] || { echo "FAIL repeated attempt reused an earlier owned tree" >&2; exit 1; }
 assert_sanitized_tree "$1"; assert_sanitized_tree "$2"
 printf 'state session isolation control: concurrent ENDPOINT_BUSY; two unique sequential attempts\n'
+fi
 
+if case_selected interruption; then
 run_interruption_control "$fixture_dir"
 run_interruption_control "$fixture_dir" operation-init
+fi
 
 # Expansion gate: the same actual driver must now run the full sixteen-boundary plan through
 # complete VERDICT_OK, retaining both native origins and using the prescribed forty rewinds.
+if case_selected complete; then
 complete_dir="$WORK_ROOT/session-$$-complete"
 complete_fixture="$fixture_dir"
 complete_ra="$complete_dir/ra"
@@ -5485,3 +5592,4 @@ case "$original_record_path" in
 esac
 [ -f "$original_record_path" ] || { echo "FAIL relative progression record path does not resolve from the session root" >&2; exit 1; }
 printf 'state session complete control: VERDICT_OK; sixteen boundaries; forty rewinds; exact one-shot counts\n'
+fi

@@ -1,0 +1,252 @@
+cmake_minimum_required(VERSION 3.25)
+
+# Read a CTest JUnit file and print the slowest tests plus the failure and skip
+# counts. Every ci, ci-build and asan run writes a lane-unique JUnit file, and
+# each hosted job appends this output to $GITHUB_STEP_SUMMARY on every run,
+# including a failed or cancelled one, so the slow tests and the failing ones
+# are visible without opening the log.
+#
+#   cmake -DJUNIT=<junit.xml> [-DTOP=5] -P tests/cmake/test_timings.cmake
+#   cmake -DSELFTEST=ON -DWORK=<dir> -P tests/cmake/test_timings.cmake
+#
+# A missing file is not an error: a lane that never ran ctest (the Windows
+# ci-msvc lane has no JUnit preset) prints a notice and exits 0.
+
+set(TOP 5 CACHE STRING "Number of slowest tests to print")
+
+if(NOT JUNIT AND NOT SELFTEST)
+  message(FATAL_ERROR "test_timings: set JUNIT=<junit.xml> or SELFTEST=ON")
+endif()
+
+string(ASCII 31 unit_separator)
+
+# "1.234" -> 1234000. The printed seconds are truncated to 0.01 s.
+function(timings_microseconds value out)
+  if(NOT value MATCHES "^([0-9]+)([.]([0-9]*))?$")
+    set(${out} 0 PARENT_SCOPE)
+    return()
+  endif()
+  set(whole "${CMAKE_MATCH_1}")
+  set(fraction "${CMAKE_MATCH_3}")
+  string(SUBSTRING "${fraction}000000" 0 6 fraction)
+  string(REGEX REPLACE "^0+" "" fraction "${fraction}")
+  if(fraction STREQUAL "")
+    set(fraction 0)
+  endif()
+  math(EXPR microseconds "${whole} * 1000000 + ${fraction}")
+  set(${out} "${microseconds}" PARENT_SCOPE)
+endfunction()
+
+# Collect testcases in file order. Returns parallel lists of names, times in
+# microseconds and child counts (failure, error, skipped).
+function(timings_parse content out_names out_microseconds out_failures out_errors out_skipped)
+  set(names "")
+  set(microseconds "")
+  set(failures "")
+  set(errors "")
+  set(skipped "")
+  set(rest "${content}")
+  while(TRUE)
+    string(FIND "${rest}" "<testcase" start)
+    if(start EQUAL -1)
+      break()
+    endif()
+    string(SUBSTRING "${rest}" ${start} -1 rest)
+    # "<testcase" is nine characters; the chunk ends at the next one.
+    string(SUBSTRING "${rest}" 9 -1 after)
+    string(FIND "${after}" "<testcase" next)
+    if(next EQUAL -1)
+      set(chunk "${rest}")
+      set(rest "")
+    else()
+      # `next` is relative to `after`, which starts nine characters in.
+      math(EXPR chunk_end "${next} + 9")
+      string(SUBSTRING "${rest}" 0 ${chunk_end} chunk)
+      string(SUBSTRING "${rest}" ${chunk_end} -1 rest)
+    endif()
+
+    set(name "")
+    set(seconds 0)
+    if(chunk MATCHES "name=\"([^\"]*)\"")
+      set(name "${CMAKE_MATCH_1}")
+    endif()
+    if(chunk MATCHES "time=\"([^\"]*)\"")
+      set(seconds "${CMAKE_MATCH_1}")
+    endif()
+    string(REPLACE "&lt;" "<" name "${name}")
+    string(REPLACE "&gt;" ">" name "${name}")
+    string(REPLACE "&quot;" "\"" name "${name}")
+    string(REPLACE "&apos;" "'" name "${name}")
+    string(REPLACE "&amp;" "&" name "${name}")
+    timings_microseconds("${seconds}" us)
+
+    string(REGEX MATCHALL "<failure" found "${chunk}")
+    list(LENGTH found count)
+    set(failure "${count}")
+    string(REGEX MATCHALL "<error" found "${chunk}")
+    list(LENGTH found count)
+    set(error "${count}")
+    string(REGEX MATCHALL "<skipped" found "${chunk}")
+    list(LENGTH found count)
+    set(skip "${count}")
+
+    list(APPEND names "${name}")
+    list(APPEND microseconds "${us}")
+    list(APPEND failures "${failure}")
+    list(APPEND errors "${error}")
+    list(APPEND skipped "${skip}")
+  endwhile()
+
+  set(${out_names} "${names}" PARENT_SCOPE)
+  set(${out_microseconds} "${microseconds}" PARENT_SCOPE)
+  set(${out_failures} "${failures}" PARENT_SCOPE)
+  set(${out_errors} "${errors}" PARENT_SCOPE)
+  set(${out_skipped} "${skipped}" PARENT_SCOPE)
+endfunction()
+
+# Print the report to stdout. message() writes to stderr, which the CI step does
+# not redirect, so the text goes through a scratch file and `cmake -E cat`.
+function(timings_emit text)
+  string(RANDOM LENGTH 12 suffix)
+  if(DEFINED ENV{TMPDIR})
+    set(scratch_dir "$ENV{TMPDIR}")
+  elseif(DEFINED ENV{TEMP})
+    set(scratch_dir "$ENV{TEMP}")
+  else()
+    set(scratch_dir "${CMAKE_CURRENT_BINARY_DIR}")
+  endif()
+  set(scratch "${scratch_dir}/test-timings-${suffix}.txt")
+  file(WRITE "${scratch}" "${text}")
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E cat "${scratch}")
+  file(REMOVE "${scratch}")
+endfunction()
+
+function(timings_report junit top)
+  if(NOT EXISTS "${junit}")
+    timings_emit("test timings: no JUnit file at ${junit}; nothing to summarise\n")
+    return()
+  endif()
+  file(READ "${junit}" content)
+  timings_parse("${content}" names microseconds failures errors skipped)
+  list(LENGTH names total)
+  if(total EQUAL 0)
+    timings_emit("test timings: no test cases in ${junit}\n")
+    return()
+  endif()
+
+  # Slowest first, then name ascending for a tie. Invert the time and sort the
+  # zero-padded key ascending: the largest time becomes the smallest key.
+  set(big 1000000000000)
+  set(keys "")
+  math(EXPR last "${total} - 1")
+  foreach(index RANGE 0 ${last})
+    list(GET microseconds ${index} us)
+    list(GET names ${index} name)
+    math(EXPR inverted "${big} - ${us}")
+    set(key "${inverted}")
+    string(LENGTH "${key}" key_length)
+    while(key_length LESS 13)
+      set(key "0${key}")
+      math(EXPR key_length "${key_length} + 1")
+    endwhile()
+    list(APPEND keys "${key}${unit_separator}${index}")
+  endforeach()
+  list(SORT keys)
+
+  set(shown "${total}")
+  if(top LESS total)
+    set(shown "${top}")
+  endif()
+  string(APPEND text "Slowest ${shown} of ${total} tests:\n\n")
+  string(APPEND text "| Test | Seconds |\n| --- | --- |\n")
+  set(printed 0)
+  foreach(key IN LISTS keys)
+    if(printed GREATER_EQUAL top)
+      break()
+    endif()
+    string(FIND "${key}" "${unit_separator}" split)
+    string(SUBSTRING "${key}" ${split} -1 index)
+    string(SUBSTRING "${index}" 1 -1 index)
+    list(GET microseconds ${index} us)
+    list(GET names ${index} name)
+    math(EXPR hundredths "${us} / 10000")
+    math(EXPR whole "${hundredths} / 100")
+    math(EXPR fraction "${hundredths} % 100")
+    if(fraction LESS 10)
+      set(fraction "0${fraction}")
+    endif()
+    string(APPEND text "| ${name} | ${whole}.${fraction} |\n")
+    math(EXPR printed "${printed} + 1")
+  endforeach()
+
+  set(failing "")
+  set(erroring "")
+  set(skipped_total 0)
+  foreach(index RANGE 0 ${last})
+    list(GET failures ${index} count)
+    if(count GREATER 0)
+      list(GET names ${index} name)
+      list(APPEND failing "${name}")
+    endif()
+    list(GET errors ${index} count)
+    if(count GREATER 0)
+      list(GET names ${index} name)
+      list(APPEND erroring "${name}")
+    endif()
+    list(GET skipped ${index} count)
+    math(EXPR skipped_total "${skipped_total} + ${count}")
+  endforeach()
+
+  list(LENGTH failing failure_total)
+  list(LENGTH erroring error_total)
+  string(APPEND text "\nFailures: ${failure_total}\n")
+  foreach(name IN LISTS failing)
+    string(APPEND text "- ${name}\n")
+  endforeach()
+  string(APPEND text "Errors: ${error_total}\n")
+  foreach(name IN LISTS erroring)
+    string(APPEND text "- ${name}\n")
+  endforeach()
+  string(APPEND text "Skipped: ${skipped_total}\n")
+
+  timings_emit("${text}")
+endfunction()
+
+if(SELFTEST)
+  if(NOT WORK)
+    message(FATAL_ERROR "test_timings: SELFTEST needs WORK=<dir>")
+  endif()
+  file(MAKE_DIRECTORY "${WORK}")
+  set(xml "${WORK}/selftest.junit.xml")
+  file(WRITE "${xml}" "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"selftest\" tests=\"6\" failures=\"1\" errors=\"0\" skipped=\"1\" time=\"30.85\">\n  <testcase name=\"alpha\" classname=\"selftest\" time=\"12.50\"/>\n  <testcase name=\"bravo\" classname=\"selftest\" time=\"7.00\"/>\n  <testcase name=\"charlie\" classname=\"selftest\" time=\"7.00\"/>\n  <testcase name=\"delta\" classname=\"selftest\" time=\"3.25\">\n    <failure message=\"boom\">trace</failure>\n  </testcase>\n  <testcase name=\"echo\" classname=\"selftest\" time=\"0.10\">\n    <skipped message=\"declared\"/>\n  </testcase>\n  <testcase name=\"foxtrot\" classname=\"selftest\" time=\"1.00\"/>\n</testsuite>\n")
+
+  set(expected "Slowest 5 of 6 tests:\n\n| Test | Seconds |\n| --- | --- |\n| alpha | 12.50 |\n| bravo | 7.00 |\n| charlie | 7.00 |\n| delta | 3.25 |\n| foxtrot | 1.00 |\n\nFailures: 1\n- delta\nErrors: 0\nSkipped: 1\n")
+
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" "-DJUNIT=${xml}" "-DTOP=5"
+      -P "${CMAKE_CURRENT_LIST_FILE}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE actual ERROR_VARIABLE error)
+  if(NOT status EQUAL 0)
+    message(FATAL_ERROR "test_timings self-test: reader exited ${status}: ${error}")
+  endif()
+  if(NOT actual STREQUAL expected)
+    message(FATAL_ERROR "test_timings self-test: output differed\n--- expected ---\n${expected}--- actual ---\n${actual}")
+  endif()
+
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" "-DJUNIT=${WORK}/absent.junit.xml" "-DTOP=5"
+      -P "${CMAKE_CURRENT_LIST_FILE}"
+    RESULT_VARIABLE missing_status OUTPUT_VARIABLE missing_output ERROR_VARIABLE missing_error)
+  if(NOT missing_status EQUAL 0)
+    message(FATAL_ERROR "test_timings self-test: missing file exited ${missing_status}: ${missing_error}")
+  endif()
+  string(FIND "${missing_output}" "no JUnit file" notice)
+  if(notice EQUAL -1)
+    message(FATAL_ERROR "test_timings self-test: missing file printed no notice: ${missing_output}")
+  endif()
+
+  message(STATUS "test timings self-test: order, tie, failure, skip and missing-file cases passed")
+  return()
+endif()
+
+timings_report("${JUNIT}" "${TOP}")

@@ -114,13 +114,35 @@ if(UNIX AND NOT NESTURBATOR_SHORT_RUNS)
       "${CMAKE_CURRENT_SOURCE_DIR}/run_retroarch.cmake")
   set_tests_properties(retroarch.session.source_root PROPERTIES
     ENVIRONMENT "STATE_SESSION_CONTROL=source-root-preflight" TIMEOUT 120 RUN_SERIAL TRUE)
-  add_test(NAME retroarch.session.controls
-    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/test_state_session.sh"
-      "${CMAKE_CURRENT_SOURCE_DIR}/state_session.sh"
-      "$<TARGET_FILE:frame_index>"
-      "${CMAKE_CURRENT_BINARY_DIR}/session controls"
-      "${CMAKE_COMMAND}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/run_retroarch.cmake")
+  # One shard per case group, each with its own work root so four concurrent
+  # shards never share a lock or temp root. The measured shard times are in
+  # 62-TUNEUP-EVIDENCE.md; 600 s is about eight times the slowest shard and
+  # replaces the 1560 s cap the whole serial matrix needed.
+  foreach(shard interruption cleanup faults-1 faults-2)
+    add_test(NAME retroarch.session.controls.${shard}
+      COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/test_state_session.sh"
+        "${CMAKE_CURRENT_SOURCE_DIR}/state_session.sh"
+        "$<TARGET_FILE:frame_index>"
+        "${CMAKE_CURRENT_BINARY_DIR}/session controls ${shard}"
+        "${CMAKE_COMMAND}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/run_retroarch.cmake")
+    set_tests_properties(retroarch.session.controls.${shard} PROPERTIES
+      ENVIRONMENT "STATE_SESSION_SHARD=${shard}" TIMEOUT 600)
+  endforeach()
+  # Prove the four shard lists union to the CONTROL=all list, are pairwise
+  # disjoint and keep the same count. The session label keeps the hosted
+  # filtered mode (ctest -LE retroarch-session) from selecting it.
+  add_test(NAME retroarch.session.shard_inventory
+    COMMAND ${CMAKE_COMMAND}
+      -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/test_state_session.sh
+      -DDRIVER=${CMAKE_CURRENT_SOURCE_DIR}/state_session.sh
+      -DFRAME_INDEX=$<TARGET_FILE:frame_index>
+      "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/session shard inventory"
+      -DCMAKE_COMMAND=${CMAKE_COMMAND}
+      -DRUN_RETROARCH=${CMAKE_CURRENT_SOURCE_DIR}/run_retroarch.cmake
+      "-DSHARDS=interruption;cleanup;faults-1;faults-2"
+      -P ${PROJECT_SOURCE_DIR}/tests/cmake/session_shards.cmake)
+  set_tests_properties(retroarch.session.shard_inventory PROPERTIES TIMEOUT 60)
   add_test(NAME retroarch.session.readiness
     COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/test_state_session.sh"
       "${CMAKE_CURRENT_SOURCE_DIR}/state_session.sh"
@@ -132,25 +154,12 @@ if(UNIX AND NOT NESTURBATOR_SHORT_RUNS)
   # measurement from concurrent CTest work.
   set_tests_properties(retroarch.session.readiness PROPERTIES
     ENVIRONMENT "STATE_SESSION_CONTROL=readiness" TIMEOUT 60 RUN_SERIAL TRUE)
-  # The full local ASan control matrix passed in 555.02 s. Run 38598006408's
-  # macOS Intel matrix failed at 510.75 s before readiness, isolation, interruption
-  # and full-positive controls: QUIT's 30 s window could not fit after a 179.251 s
-  # arrival at boundary 16. Replacing that case adds about 31 s; the unexecuted
-  # tail projects to 229.426 s from the completed ASan run's same ordered cases.
-  # The readiness correction adds about 6 s (one 1.5 s delayed exact reply and the
-  # stalled exact reply's child cap increasing from 1 to 5 s). Projected total is
-  # about 777 s, so retain a finite 900 s cap with about 123 s margin; the failed
-  # 510.75 s run is not treated as a successful sample.
-  # This test measures a cleanup matrix against its primary invocation; other
-  # concurrent tests can inflate the measured wall-time delta beyond the fixed
-  # budget without changing the cleanup behavior under test.
-  # Nightly run 49384470219's Intel session-controls job then passed in 769.62 s, 86% of
-  # that 900 s cap. About twice that measured time gives the current 1560 s cap.
-  set_tests_properties(retroarch.session.controls PROPERTIES TIMEOUT 1560 RUN_SERIAL TRUE)
   # Local ci keeps the full matrix. Hosted builds use ci-build and run this
   # label once per OS in dedicated required jobs, without duplicating it in ASan.
-  set_tests_properties(retroarch.session.source_root retroarch.session.controls
-    retroarch.session.readiness PROPERTIES LABELS retroarch-session)
+  set_tests_properties(retroarch.session.source_root retroarch.session.readiness
+    retroarch.session.controls.interruption retroarch.session.controls.cleanup
+    retroarch.session.controls.faults-1 retroarch.session.controls.faults-2
+    retroarch.session.shard_inventory PROPERTIES LABELS retroarch-session)
 endif()
 
 set(marker_rom ${CMAKE_CURRENT_BINARY_DIR}/marker.nes)

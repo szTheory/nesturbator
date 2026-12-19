@@ -113,6 +113,15 @@ jobs:
         with:
           persist-credentials: false
       # clang-format 18.1.3 is on the image.
+      # 62-03 (TUNE-01, D-05): the registered test set may only shrink as a
+      # reviewed change. Configure only (no build) and compare with the
+      # generated inventory; the check names a removed test and caps the count.
+      - name: Test inventory ratchet
+        run: |
+          cmake --preset ci
+          cmake -DCTEST="$(command -v ctest)" -DBUILD=build/ci \
+            -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=817 \
+            -P tests/cmake/test_inventory.cmake
       - run: cmake --workflow --preset hygiene
 
   build:
@@ -178,6 +187,13 @@ jobs:
       - name: Clear native hash output before testing
         run: cmake -E rm -f "build/${{ matrix.preset }}/tests/hashes.txt"
       - run: cmake --workflow --preset ${{ matrix.workflow || matrix.preset }}
+      # Per-test timings and failures on every run, including a failed or
+      # cancelled one. The file is lane-unique; the Windows ci-msvc lane writes
+      # none, and the reader exits 0 with a notice there.
+      - name: Test timing summary
+        if: always()
+        shell: bash
+        run: cmake -DJUNIT=build/${{ matrix.preset }}/${{ matrix.workflow || matrix.preset }}.junit.xml -DTOP=5 -P tests/cmake/test_timings.cmake >> "$GITHUB_STEP_SUMMARY"
       # accuracycoin.activation writes this marker only after it has compared a
       # full campaign with tests/accuracy/protected-pass.txt.
       - name: Require the full AccuracyCoin result
@@ -297,6 +313,10 @@ jobs:
       - run: cmake --preset ci
       - run: cmake --build --preset ci --target frame_index nesturbator-run
       - run: ctest --preset ci -L '^retroarch-session$' --no-tests=error
+      - name: Test timing summary
+        if: always()
+        shell: bash
+        run: cmake -DJUNIT=build/ci/ci.junit.xml -DTOP=5 -P tests/cmake/test_timings.cmake >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -346,6 +366,10 @@ jobs:
       - name: Prepare protected-main scoreboard baseline
         run: cmake -P tests/cmake/prepare_scoreboard_baseline.cmake
       - run: cmake --workflow --preset asan
+      - name: Test timing summary
+        if: always()
+        shell: bash
+        run: cmake -DJUNIT=build/asan/asan.junit.xml -DTOP=5 -P tests/cmake/test_timings.cmake >> "$GITHUB_STEP_SUMMARY"
       - name: Upload AccuracyCoin ASan diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

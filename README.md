@@ -98,9 +98,11 @@ on standard error; in RetroArch it is one warning-level on-screen message.
 
 ## Save compatibility
 
-The current implementation uses ABI 1, behavior revision 28, and native snapshot format 14.
+The current implementation uses ABI 1, behavior revision 29, and native snapshot format 14.
 A snapshot must match the loaded ROM, mapper/submapper, selected board and resolved region.
-The core refuses formats 1 through 13 and provides no converter. If you rely
+The core refuses formats 1 through 13 and provides no converter. Revision 29 refuses
+states saved by the earlier revision-28 releases (v0.1.45 and v0.1.46), because the
+loader compares the revision byte; there is no converter. If you rely
 on an older snapshot, resume it with the version that wrote it and save
 in-game before upgrading, where the game supports battery saves.
 
@@ -1180,6 +1182,15 @@ The `build` job runs `ci` on Linux and `build-hosts` runs `ci` on macOS and
 build legs use the `ci-build` workflow preset, which leaves `retroarch-session`
 tests to the `session-controls` job (Linux x64) and `session-controls-hosts`
 (macOS arm64 and x64). The full local `ci` preset still runs those tests.
+The `ci`, `ci-build` and `asan` test presets each write a lane-unique JUnit
+file (`build/ci/ci.junit.xml`, `build/ci/ci-build.junit.xml` and
+`build/asan/asan.junit.xml`), and every hosted job appends the five slowest
+tests, the failures and the skip count to its run summary, including when the
+job fails. Print the same table locally with:
+
+```sh
+cmake -DJUNIT=build/ci/ci.junit.xml -P tests/cmake/test_timings.cmake
+```
 For a generated `chore(main): release ...` push, every job in the direct `CI`
 workflow skips, while Release calls this same reusable workflow on the exact
 commit and remains eligible for full validation. Main-push Nightly remains
@@ -1589,7 +1600,7 @@ every platform. The bytes do not depend on pointer width, so 32-bit and 64-bit
 builds read each other's states. The library does no file I/O and never
 allocates for a state; the host owns the buffer and decides where states live.
 
-The current state format is 14 and the behavior revision is 28. Format 14 adds the
+The current state format is 14 and the behavior revision is 29. Format 14 adds the
 bounded MMC5 register block, its scanline-detector transient state and the 1 KiB
 ExRAM. Format 13
 binds explicit board identity and stores the FC-GMK mapper registers, pending
@@ -2345,10 +2356,10 @@ Each title has one of seven outcomes:
 - `crashed`: the runner ended abnormally.
 - `failed`: the runner could not read or run the title for a reason that is not a refusal.
 
-Each title runs with `--info`. A title that loaded has a region, `pal` or `ntsc`, and a source
+Each title runs with `--info`. A title that loaded has a region, `pal` or `ntsc`, a source
 that says why: `option` (an explicit choice), `header` (a NES 2.0 region declaration), `name`
-(the file name), or `default` (NTSC). A refused, timed-out or crashed title may have no region,
-because the info line never reached the output.
+(the file name), or `default` (NTSC), and a mapper number. A refused, timed-out or crashed title
+may have no region or mapper, because the info line never reached the output.
 
 A European-named title is counted `pal` with source `name` when the header does not declare a
 region. When such a title cannot load at PAL and runs at NTSC instead, it is counted on the `pal
@@ -2357,10 +2368,13 @@ selected PAL but the cartridge loads only at NTSC, while a title that fell back 
 names its first error line instead.
 
 `OUT/report.txt` holds the settings, the seven outcome counts, the three region counts, the four
-source counts, `pal by name` (a PAL chosen from the file name), `ntsc by default`, `pal name fell
-back to ntsc`, then the refusal reasons. `OUT/titles.tsv` holds five tab-separated columns for
-each title: the outcome, the region, the source, a reason and the path relative to `LIBRARY` (a
-tab or line break inside a name is written as a space). The reason is the refusal sentence, the
+source counts, one `mapper <m>: <n>` line per mapper in numeric order (`none` first), an
+`outcomes by mapper:` block that splits the seven outcomes by mapper, `pal by name` (a PAL chosen
+from the file name), `ntsc by default`, `pal name fell back to ntsc`, then the refusal reasons.
+`OUT/titles.tsv` holds six tab-separated columns for each title: the outcome, the region, the
+source, the mapper, a reason and the path relative to `LIBRARY` (a tab or line break inside a
+name is written as a space). A title that never loaded has mapper `none`; a loaded title carries
+the mapper the runner reported on its `--info` line. The reason is the refusal sentence, the
 fallback notice, or for a failed title the runner's first error line, and empty otherwise. Titles
 appear only in the output folder, never on the console, so keep that folder private if the list
 of games is. An interrupted run leaves `report.txt` empty and `titles.tsv` partial, and it
