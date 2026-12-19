@@ -236,9 +236,9 @@ expect_success(mixed)
 # Sorted by sentence.
 set(reasons "  1 four-screen cartridges are not supported\n")
 string(APPEND reasons "  1 malformed or unsupported cartridge (status 7), supported mappers are "
-  "0, 1, 2, 3, 4, 7 and 9\n")
+  "0, 1, 2, 3, 4, 5, 7 and 9\n")
 string(APPEND reasons "  2 mapper 118 is not supported, supported mappers are "
-  "0, 1, 2, 3, 4, 7 and 9\n")
+  "0, 1, 2, 3, 4, 5, 7 and 9\n")
 string(APPEND reasons "  1 mapper 4 submapper 4 is not supported with PAL timing\n")
 expect_report(mixed "${out}" 11 600 1:600 60 none 1 3 5 1 0 0 1 1 4 6 0 1 1 3 1 2 1 "${reasons}")
 read_text("${out}/titles.tsv" tsv)

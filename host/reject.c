@@ -4,7 +4,7 @@
 
 #include "reject.h"
 
-#define MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 7 and 9"
+#define MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9"
 /* The loader's size limit (nesturbator.h, nesturbator_load_cartridge). */
 #define IMAGE_MAX_SIZE (64u * 1024u * 1024u)
 
@@ -131,7 +131,7 @@ void nesturbator_host_reject_reason(const uint8_t *data, size_t size, enum nestu
         return;
     }
     if (mapper != 0u && mapper != 1u && mapper != 2u && mapper != 3u && mapper != 4u &&
-        mapper != 7u && mapper != 9u) {
+        mapper != 5u && mapper != 7u && mapper != 9u) {
         snprintf(out, cap, "mapper %u is not supported; " MAPPER_LIST, (unsigned)mapper);
         return;
     }
@@ -158,6 +158,43 @@ void nesturbator_host_reject_reason(const uint8_t *data, size_t size, enum nestu
         if (used != 0u) {
             snprintf(out, cap, "iNES 1 header sets console type or reserved bytes");
             return;
+        }
+    }
+    if (mapper == 5u) {
+        /* The bounded MMC5 profile. Every condition the header alone can
+           establish gets a named sentence; NES 2.0 exponent-form sizes and an
+           unsupported PRG RAM shape fall to the generic line. */
+        const int mmc5_chr_ram = nes2 ? (b[11] & 0x0fu) != 0u : b[5] == 0u;
+        if (sub != 0u) {
+            snprintf(out, cap, "mapper 5 submapper %u is not supported", (unsigned)sub);
+            return;
+        }
+        if (mmc5_chr_ram) {
+            snprintf(out, cap, "mapper 5 CHR RAM is not supported");
+            return;
+        }
+        if ((b[6] & 0x04u) != 0u) {
+            snprintf(out, cap, "mapper 5 trainer is not supported");
+            return;
+        }
+        if (!nes2 || (b[9] & 0x0fu) != 0x0fu) {
+            uint64_t prg =
+                nes2 ? ((uint64_t)b[4] | ((uint64_t)(b[9] & 0x0fu) << 8)) : (uint64_t)b[4];
+            prg *= 16384u;
+            if (prg == 0u || prg % 8192u != 0u || prg > 2097152u) {
+                snprintf(out, cap, "mapper 5 PRG size %llu is not supported",
+                         (unsigned long long)prg);
+                return;
+            }
+        }
+        if (!nes2 || (b[9] >> 4) != 0x0fu) {
+            uint64_t chr = nes2 ? ((uint64_t)b[5] | ((uint64_t)(b[9] >> 4) << 8)) : (uint64_t)b[5];
+            chr *= 8192u;
+            if (chr == 0u || chr % 1024u != 0u || chr > 1048576u) {
+                snprintf(out, cap, "mapper 5 CHR size %llu is not supported",
+                         (unsigned long long)chr);
+                return;
+            }
         }
     }
     if (pal && loads_as_ntsc(data, size)) {

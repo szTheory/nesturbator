@@ -4,6 +4,8 @@
 # Exception: on an exact 16-byte FC-GMK recipe the muted audibility twin runs
 # before_frames + after_frames more frame calls. They and its API operations are
 # outside max_frame_calls and max_operations; its allocations are counted.
+# The MMC5 recipe generates 128 KiB of PRG and 128 KiB of CHR, inside both
+# image caps; no limit changed for it.
 execution.max_prg_bytes=262144
 execution.max_chr_bytes=131072
 execution.max_input_bytes=393232

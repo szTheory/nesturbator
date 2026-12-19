@@ -14,7 +14,12 @@ cmake_minimum_required(VERSION 3.25)
 include("${CMAKE_CURRENT_LIST_DIR}/accuracycoin_input_fingerprint.cmake")
 
 # Recorded pre-edit digests of the immutable historical evidence. These were
-# captured before Plan 32-04 edited any file. Nothing may repin them.
+# captured before Plan 32-04 edited any file. Nothing may repin them. The live
+# tests/roms/manifest.txt is deliberately absent: it is an allowlist that gains
+# a row whenever a manifest-listed test ROM is added, while the historical
+# manifest it held at the baseline is authenticated inside
+# tests/accuracy/input-binding-v1.json, which is itself pinned below and whose
+# 56-row historical manifest is hashed and checked by the binding validator.
 set(ACCURACYCOIN_IMMUTABLE_ARTIFACTS
   "tests/accuracy/input-binding-v1.json|f6c0632ac0e5c6f188718ec809803a359ea3a150aa35893f7604ff69fea5a0d2"
   "tests/accuracy/baseline-metadata.txt|e48e15e7203c0eef96281cb545f0f487f9b716168570918a5ba8d80209c0e65b"
@@ -23,8 +28,7 @@ set(ACCURACYCOIN_IMMUTABLE_ARTIFACTS
   "tests/accuracy/old-673ef-scoreboard.txt|7a394b78803770cbde2ff047c9bfe0b21226d1c97e8d378e0f322b8754b7b9a4"
   "tests/accuracy/old-673ef-metadata.txt|88196fb2fbf495761ba5060664e88f0ff8cef3f1cfbdc231ef6563fcf3d4dcb0"
   "tests/cmake/accuracycoin_activation.cmake|1aa7319a403e7accdca82c649c7c9f17a585fe93230a72a05e87c7cf3ed6d430"
-  "tests/cmake/accuracycoin_input_fingerprint.cmake|67a45231e4538276f452ace4d925fa1d25480c460ac3ef0424c8fd579c31a8fe"
-  "tests/roms/manifest.txt|e56a6b2cde320a3c4b5315904b9d4dd99cefc7edf80292ed3f81fc5c008b850d")
+  "tests/cmake/accuracycoin_input_fingerprint.cmake|67a45231e4538276f452ace4d925fa1d25480c460ac3ef0424c8fd579c31a8fe")
 
 set(ACCURACYCOIN_PIN "6bee919529289c555803b612b8c9e4f7eaaeeabb")
 set(ACCURACYCOIN_OLD_PIN "673ef550db296136d52229961e7d39366116882a")

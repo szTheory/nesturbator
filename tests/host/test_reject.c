@@ -8,7 +8,7 @@
 #include "nesturbator.h"
 #include "reject.h"
 
-#define LIST "supported mappers are 0, 1, 2, 3, 4, 7 and 9"
+#define LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9"
 #define GENERIC "malformed or unsupported cartridge (status 7); " LIST
 #define FLAGS7 "unrecognised header format in flags 7"
 #define DENDY "Dendy timing is not supported"
@@ -58,6 +58,14 @@ static void row(int line, size_t size, enum nesturbator_board board,
         row(__LINE__, size, NESTURBATOR_BOARD_DEFAULT, preference, NESTURBATOR_HOST_LIBRETRO,      \
             expected);                                                                             \
     } while (0)
+
+/* A positive row: the image loads through the real loader. */
+static void expect_load(size_t size, enum nesturbator_region_preference preference)
+{
+    CHECK_EQ_U64(
+        nesturbator_load_cartridge_board(inst, image, size, NESTURBATOR_BOARD_DEFAULT, preference),
+        NESTURBATOR_OK);
+}
 
 /* An FC-GMK board row: each front has its own sentence. */
 #define GMK_ROW(size, preference, runner, libretro)                                                \
@@ -124,8 +132,46 @@ static void check_boards(void)
     row(__LINE__, size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_HOST_LIBRETRO,
         "this is mapper 69; it may load with the core option Cartridge board set to FC-GMK; change "
         "it and reload");
+
+    /* Mapper 5: the bounded MMC5 profile. Both header forms load; every named
+       refusal the header alone can establish has its own sentence. */
     size = build(5u, 1u, 1u, 0u);
-    ROW(size, AUTO, "mapper 5 is not supported; " LIST);
+    expect_load(size, AUTO);
+    size = build(5u, 1u, 1u, 1u);
+    expect_load(size, AUTO);
+    size = build(5u, 1u, 1u, 1u);
+    image[8] = 0x10u; /* submapper 1 */
+    ROW(size, AUTO, "mapper 5 submapper 1 is not supported");
+    size = build(5u, 1u, 0u, 0u); /* an iNES 1 CHR count of zero is CHR RAM */
+    ROW(size, AUTO, "mapper 5 CHR RAM is not supported");
+    {
+        static const uint8_t trainer[INES_TRAINER_SIZE] = {0};
+        struct ines_spec spec5 = {0};
+        spec5.mapper = 5u;
+        spec5.prg_16k = 1u;
+        spec5.chr_8k = 1u;
+        spec5.trainer = trainer;
+        size = ines_build(image, sizeof image, &spec5);
+        CHECK(size != 0u);
+    }
+    ROW(size, AUTO, "mapper 5 trainer is not supported");
+    size = build(5u, 1u, 1u, 0u);
+    image[4] = 0u; /* PRG size zero */
+    ROW(size, AUTO, "mapper 5 PRG size 0 is not supported");
+    size = build(5u, 1u, 1u, 0u);
+    image[4] = 129u; /* 129 * 16 KiB = 2,113,536 bytes, above 2 MiB */
+    ROW(size, AUTO, "mapper 5 PRG size 2113536 is not supported");
+    size = build(5u, 8u, 16u, 1u);
+    image[5] = 0x24u; /* NES 2.0 exponent form: 2^9 = 512-byte CHR */
+    image[9] = (uint8_t)((image[9] & 0x0fu) | 0xf0u);
+    ROW(size, AUTO, GENERIC); /* the header cannot name the computed size */
+    size = build(5u, 8u, 16u, 0u);
+    image[6] |= 0x02u; /* battery-backed 8 KiB PRG RAM */
+    expect_load(size, AUTO);
+    size = build(5u, 8u, 16u, 0u); /* 8 KiB work PRG RAM */
+    expect_load(size, AUTO);
+    size = build(5u, 8u, 16u, 0u);
+    ROW(size, PAL, "mapper 5 is not supported with PAL timing");
 
     /* A listed mapper with a layout its board refuses stays generic. */
     size = nrom(0u);

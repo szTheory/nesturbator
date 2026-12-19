@@ -74,8 +74,8 @@ foreach(corpus_var IN ITEMS rom_corpus state_corpus execution_corpus)
   endif()
 endforeach()
 list(LENGTH execution_corpus execution_count)
-if(NOT execution_count EQUAL 9)
-  message(FATAL_ERROR "execution comparison expects seven mapper-family seeds plus loop and JAM, found ${execution_count}")
+if(NOT execution_count EQUAL 10)
+  message(FATAL_ERROR "execution comparison expects eight mapper-family seeds plus loop and JAM, found ${execution_count}")
 endif()
 
 set(c_flags "-O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fprofile-instr-generate -fcoverage-mapping")
@@ -294,7 +294,7 @@ run_replay("execution" "${execution_binary}" "${execution_profile}" "${execution
 file(WRITE "${output_root}/execution-families.tsv"
   "family\tmapper\tsubmapper\taccepted\tframes\tframe_ok\tframe_jam\tcompleted_frames\tapi_operations\tgenerated_bytes\tguest_ticks\tpeak_allocation_bytes\tstop_status\telapsed_seconds\tinputs_per_second\taccepted_per_second\tpeak_rss_bytes\tbank_effects\tcore_functions_hit\tcore_functions_total\n")
 foreach(family_spec IN ITEMS "nrom|0|0|0" "mmc1|1|0|3" "uxrom|2|1|1"
-    "cnrom|3|1|2" "mmc3|4|0|3" "axrom|7|1|5" "fc-gmk|69|0|3" "loop|0|0|0" "jam|0|0|0")
+    "cnrom|3|1|2" "mmc3|4|0|3" "axrom|7|1|5" "mmc5|5|0|3" "fc-gmk|69|0|3" "loop|0|0|0" "jam|0|0|0")
   string(REPLACE "|" ";" family_fields "${family_spec}")
   list(GET family_fields 0 family)
   list(GET family_fields 1 expected_mapper)
@@ -355,7 +355,7 @@ endforeach()
 list(SORT new_core_functions)
 list(LENGTH new_core_functions new_core_count)
 if(new_core_count EQUAL 0)
-  message(FATAL_ERROR "the bounded nine-seed replay added no src/ function reach")
+  message(FATAL_ERROR "the bounded ten-seed replay added no src/ function reach")
 endif()
 
 execute_process(COMMAND git -C "${source_root}" rev-parse HEAD
@@ -421,7 +421,7 @@ file(WRITE "${output_root}/measurement.tsv"
   "rom-loader\t${rom_count}\t${rom_loader_corpus_sha256}\n"
   "state-loader\t${state_count}\t${state_loader_corpus_sha256}\n"
   "execution\t${execution_count}\t${execution_corpus_sha256}\n"
-  "execution_seed_scope\tseven mapper-family descriptors plus loop and JAM; no ROM bytes stored\n"
+  "execution_seed_scope\teight mapper-family descriptors plus loop and JAM; no ROM bytes stored\n"
   "execution_family_file\texecution-families.tsv\t${output_root}/execution-families.tsv\n"
   "target\tinputs\taccepted\tframes\tframe_ok\tframe_jam\tapi_operations\tgenerated_bytes\tmax_state_bytes\tguest_ticks\tpeak_allocation_bytes\tstop_status\telapsed_seconds\tinputs_per_second\taccepted_per_second\tpeak_rss_bytes\tcore_functions_hit\tcore_functions_total\n"
   "rom-loader\t${rom_inputs}\t${rom_accepted}\t${rom_frames}\t${rom_frame_ok}\t${rom_frame_jam}\t${rom_operations}\t${rom_generated_bytes}\t${rom_max_state_bytes}\t${rom_guest_ticks}\t${rom_allocation_peak}\t${rom_stop_status}\t${rom_elapsed}\t${rom_input_rate}\t${rom_accepted_rate}\t${rom_peak_rss}\t${rom_core_hits}\t${rom_core_total}\n"
@@ -435,4 +435,4 @@ endforeach()
 file(APPEND "${log_root}/commands.txt"
   "COMMAND: ${profdata_program} merge -sparse <target>.profraw -o <target>.profdata\n"
   "COMMAND: ${cov_program} export -format=text -instr-profile=<target>.profdata <target-binary> > <target>.json\n")
-message(STATUS "execution measurement PASS: ${rom_inputs}/${rom_accepted}, ${state_inputs}/${state_accepted}, ${execution_inputs}/${execution_accepted} inputs/accepted across seven mapper families plus loop and JAM; ${new_core_count} newly reached src functions")
+message(STATUS "execution measurement PASS: ${rom_inputs}/${rom_accepted}, ${state_inputs}/${state_accepted}, ${execution_inputs}/${execution_accepted} inputs/accepted across eight mapper families plus loop and JAM; ${new_core_count} newly reached src functions")

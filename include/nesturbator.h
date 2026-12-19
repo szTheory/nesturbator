@@ -54,7 +54,12 @@ extern "C" {
 #define NESTURBATOR_ABI_VERSION 1
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
-   the same inputs. Revision 27 blanks PAL output's top scanline and the two outer pixels of every
+   the same inputs. Revision 28 adds the bounded NTSC MMC5 board (mapper 5):
+   all four PRG modes, all four CHR modes with 1 KiB pages and the 8x16 split,
+   the $5105 nametable map with CIRAM, ExRAM and fill, the $5C00-$5FFF ExRAM
+   window, PRG RAM protect, the multiplier, the scanline IRQ with every
+   documented clear condition, the split registers, and its save-state block.
+   Revision 27 blanks PAL output's top scanline and the two outer pixels of every
    line to palette entry 0x0F, independent of the backdrop, while NTSC output is unchanged
    (NESdev Overscan; its PAL border wording rests on NESdev BBS threads rather than hardware
    documentation, so it is the best available statement, not a measured spec).
@@ -210,7 +215,7 @@ extern "C" {
    write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
    that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
    pipeline. */
-#define NESTURBATOR_BEHAVIOUR_REVISION 27
+#define NESTURBATOR_BEHAVIOUR_REVISION 28
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with
@@ -237,7 +242,9 @@ extern "C" {
    five-bit seed). Version 11 adds dp_wait (0 to 5 dots) and fetch_byte for
    the pending data-port buffer load, which can resume with rendering on or
    off. Version 12 adds PAL region identity and the unread PCM queue. Version 13 adds the
-   explicit board identity and the FC-GMK bank, IRQ and PSG state. Formats 1 through 12
+   explicit board identity and the FC-GMK bank, IRQ and PSG state. Version 14 adds the
+   bounded MMC5 register block, its scanline-detector transient state and the 1 KiB
+   ExRAM. Formats 1 through 13
    are refused with
    NESTURBATOR_ERR_STATE_FORMAT. Completed interrupt-entry actions form internal load cutpoints;
    ordinary instruction and frame execution drains a restored entry before returning to the next
@@ -247,7 +254,7 @@ extern "C" {
    saved bytes. A fix that changes only emulated output raises NESTURBATOR_BEHAVIOUR_REVISION
    instead, which a state records but a load does not enforce. Raising it is not a breaking change
    to the C interface and leaves NESTURBATOR_ABI_VERSION as it is. */
-#define NESTURBATOR_STATE_FORMAT_VERSION 13
+#define NESTURBATOR_STATE_FORMAT_VERSION 14
 
 /* Result of a call. Values are fixed and only appended. */
 enum nesturbator_status {
@@ -265,9 +272,8 @@ enum nesturbator_status {
     /* The loaded cartridge executed a JAM opcode; the instance is latched. */
     NESTURBATOR_STOP_JAM = 6,
     /* Cartridge bytes are malformed or outside a supported board profile (mappers 0 NROM, 1 MMC1,
-       2 UxROM, 3 CNROM, 4 MMC3, 7 AxROM and the bounded 9 MMC2 profile). Every rejected image
-       returns this status with
-       the instance unchanged. */
+       2 UxROM, 3 CNROM, 4 MMC3, 5 MMC5, 7 AxROM and the bounded 9 MMC2 profile). Every rejected
+       image returns this status with the instance unchanged. */
     NESTURBATOR_ERR_CARTRIDGE = 7,
     /* Not a state this library reads: the magic is wrong or the format version is not
        NESTURBATOR_STATE_FORMAT_VERSION. */
@@ -575,18 +581,25 @@ void nesturbator_destroy(nesturbator *inst);
    selected bank). Mapper 9 (MMC2) accepts iNES 1 or NES 2-format headers with
    submapper 0 and exactly 128 KiB of PRG ROM and 128 KiB of CHR ROM, no
    trainer or RAM; its PRG and CHR registers select 8 KiB and 4 KiB banks, and
-   PPU pattern reads switch between the two CHR selectors per half. NROM and UxROM
+   PPU pattern reads switch between the two CHR selectors per half. Mapper 5
+   (MMC5) accepts iNES 1 or NES 2-format headers with submapper 0, CHR ROM,
+   PRG a nonzero multiple of 8 KiB up to 2 MiB, CHR a nonzero multiple of 1 KiB
+   up to 1 MiB, and PRG RAM none or 8 KiB (an iNES 1 image gets 8 KiB,
+   battery-backed with flag 6 bit 1); CHR RAM, a trainer, a nonzero submapper
+   and an out-of-range size are refused. NROM and UxROM
    take either 8 KiB CHR ROM or 8 KiB declared CHR RAM.
    Supported NTSC MMC2: mapper 9, iNES 1 or NES 2-format submapper 0, 128 KiB PRG
    and CHR ROM, with no trainer, RAM or four-screen.
    Supported NTSC MMC3: mapper 4, submappers 0/4; MMC6=no; four-screen=no.
+   Supported NTSC MMC5: mapper 5, submapper 0, iNES 1 or NES 2 format; CHR ROM only;
+   PRG RAM none or 8 KiB; no trainer or four-screen.
    Metadata checks require exactly one canonical MMC3 support clause in this
    header, the README and each checked information file, rejecting duplicate
    clauses. Package checks reject semicolons, ASCII control characters and
    duplicate ZIP members, allow only component directories, and require each
    file pattern to match once. Listed names must agree with raw ZIP names;
    Unicode path aliases cannot substitute allowed names.
-   The supported mappers are 0, 1, 2, 3, 4, 7 and 9. Mapper 4 is the MMC3 in its
+   The supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9. Mapper 4 is the MMC3 in its
    Sharp (submapper 0, and every iNES 1 image) or NEC (submapper 4) revision:
    PRG a power of two from 16 to 512 KiB; 8 to 256 KiB CHR ROM or 8 KiB CHR
    RAM; PRG RAM none, 8 KiB work or 8 KiB battery, the battery bit equal to
@@ -734,7 +747,7 @@ void nesturbator_get_info(const nesturbator *inst, nesturbator_info *out);
  * mispredicted input that ends in a JAM on the first frame after a load leaves
  * no such frame, and black is the safe picture.
  * Test-only bounded
- * execution replay uses generated representative mapper 0, 1, 2, 3, 4 and 7
+ * execution replay uses generated representative mapper 0, 1, 2, 3, 4, 5 and 7
  * content to check deterministic continuation and instance isolation. Its
  * successful-frame comparison uses defined metadata, native pixels and only
  * samples written by a successful call; JAM comparison uses status and saved

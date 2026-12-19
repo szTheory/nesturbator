@@ -1,6 +1,6 @@
 /* Fuzz and replay the public save-state load path (Phase 13, D-30 to D-35).
  *
- * Input: byte 0 bits 0-3 pick one of thirteen synthetic carts (six boards, each with a small and a
+ * Input: byte 0 bits 0-3 pick one of fifteen synthetic carts (seven boards, each with a small and a
  * maximum PRG and CHR, then FC-GMK), bit 4 selects raw mode, bits 5-7 the length mode (exact, one
  * byte short, one byte long, header only; the mode is the 3-bit value modulo 4). Bytes 1 onwards
  * are patches, three bytes each: a little-endian offset (taken modulo the candidate length) and an
@@ -32,7 +32,7 @@
 #define NESTURBATOR_REPLAY_NAME NT_REPLAY_NAME
 #define NESTURBATOR_REPLAY_EXTRA_MAIN 1
 
-#define NT_CART_COUNT 13u
+#define NT_CART_COUNT 15u
 #define NT_FC_GMK_MAPPER 69u
 #define NT_HEADER 64u
 #define NT_FRAMES 2u
@@ -67,6 +67,8 @@ static const struct nt_cart nt_carts[] = {
     {"m7-small", 7u, 2u, 0u},
     {"m7-max", 7u, 8u, 0u},
     {"fc-gmk", NT_FC_GMK_MAPPER, 16u, 16u},
+    {"m5-small", 5u, 1u, 1u},
+    {"m5-max", 5u, 128u, 128u},
 };
 _Static_assert(sizeof nt_carts / sizeof nt_carts[0] == NT_CART_COUNT, "cart count");
 

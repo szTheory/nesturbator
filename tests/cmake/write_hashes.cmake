@@ -32,7 +32,8 @@ set(required_manifest
   "tests/roms/dabg.nes\thttps://github.com/NovaSquirrel/DABG/tree/5ecc60b6af3f726851bfeb1c2555388c5953e0c0\t5ecc60b6af3f726851bfeb1c2555388c5953e0c0\tZlib\teca79b9d0b546e96c1bc73099e239539fb9c7773ff10a431bb3a9cd6763208ca"
   "tests/roms/nesteroids.nes\thttps://github.com/battlelinegames/nesteroids/tree/ae65d78048af68f3e735c49d77a7f37e976a7afe\tae65d78048af68f3e735c49d77a7f37e976a7afe\tMIT\ta30dcfb12c1447dc121619c93b4083d2b83c7405a883ed490c3a59e52ce74f36"
   "tests/roms/rhde.nes\thttps://github.com/pinobatch/rhde-nes/tree/71b18aeb54fefa16373cb3ad2996a2aff90181b5\t71b18aeb54fefa16373cb3ad2996a2aff90181b5\tFSFAP\tb2c4748a5b3651e393572046daf126213653b58b55472cdfdf4b863834dd0241"
-  "tests/roms/runner.nes\thttps://github.com/zorchenhimer/nes-runner/tree/47537be0ccb8baeb8462547a1c08888ee2a6cfac\t47537be0ccb8baeb8462547a1c08888ee2a6cfac\tMIT\t1a67bfabdde2d96eacb04eb7f9d17e8da6c082d4976c318315fe31e2d19b4384")
+  "tests/roms/runner.nes\thttps://github.com/zorchenhimer/nes-runner/tree/47537be0ccb8baeb8462547a1c08888ee2a6cfac\t47537be0ccb8baeb8462547a1c08888ee2a6cfac\tMIT\t1a67bfabdde2d96eacb04eb7f9d17e8da6c082d4976c318315fe31e2d19b4384"
+  "tests/roms/mmc5.nes\thttps://github.com/szTheory/nesturbator\t4b092773f20d06e83268c459ffc6fb8e2a942d0b\tMIT\t45ae0666eb2666b4bf40a95706d571e4b75f7601bde1d3b757515a0088b66d46")
 list(APPEND required_manifest ${NESTURBATOR_HOLYMAPPEREL_MANIFEST})
 foreach(required IN LISTS required_manifest)
   if(NOT required IN_LIST manifest_lines)
@@ -293,7 +294,9 @@ endif()
 string(REGEX REPLACE "^.* ([0-9]+)$" "\\1" state_format "${state_format_lines}")
 list(APPEND output_lines "state_format ${state_format}")
 
-set(state_boards "dabg:${source_dir}/tests/roms/dabg.nes")
+set(state_boards
+  "dabg:${source_dir}/tests/roms/dabg.nes"
+  "mmc5:${source_dir}/tests/roms/mmc5.nes")
 foreach(entry IN LISTS NESTURBATOR_HOLYMAPPEREL_ROMS)
   string(REPLACE ":" ";" parts "${entry}")
   list(GET parts 0 hm_key)
@@ -308,7 +311,10 @@ foreach(entry IN LISTS NESTURBATOR_HOLYMAPPEREL_ROMS)
 endforeach()
 list(LENGTH state_boards state_board_count)
 list(LENGTH NESTURBATOR_STATE_HM_BOARDS state_hm_count)
-math(EXPR state_hm_want "${state_hm_count} + 1")
+# dabg and the extra boards (NESTURBATOR_STATE_EXTRA_BOARDS) join the Holy
+# Mapperel boards.
+list(LENGTH NESTURBATOR_STATE_EXTRA_BOARDS state_extra_count)
+math(EXPR state_hm_want "${state_hm_count} + 1 + ${state_extra_count}")
 if(NOT state_board_count EQUAL state_hm_want)
   message(FATAL_ERROR "write_hashes: found ${state_board_count} state boards; expected ${state_hm_want}")
 endif()

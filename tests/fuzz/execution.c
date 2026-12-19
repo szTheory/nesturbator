@@ -118,7 +118,8 @@ enum nt_exec_profile_code {
     NT_EXEC_PROFILE_AXROM = 6u,
     NT_EXEC_PROFILE_JAM = 7u,
     NT_EXEC_PROFILE_LOOP = 8u,
-    NT_EXEC_PROFILE_FC_GMK = 9u
+    NT_EXEC_PROFILE_FC_GMK = 9u,
+    NT_EXEC_PROFILE_MMC5 = 10u
 };
 
 enum nt_exec_bank_effect {
@@ -199,7 +200,7 @@ static int nt_exec_decode(const uint8_t *data, size_t size, struct nt_exec_recip
         recipe == NULL)
         return 0;
     if (data[0] != 'N' || data[1] != 'E' || data[2] != 'X' || data[3] != 'E' || data[4] != 1u ||
-        data[5] < NT_EXEC_PROFILE_NROM || data[5] > NT_EXEC_PROFILE_FC_GMK)
+        data[5] < NT_EXEC_PROFILE_NROM || data[5] > NT_EXEC_PROFILE_MMC5)
         return 0;
     recipe->profile_code = data[5];
     recipe->jam = (uint8_t)(data[5] == NT_EXEC_PROFILE_JAM);
@@ -300,6 +301,15 @@ static int nt_exec_profile_for(uint8_t code, struct nt_exec_profile *profile)
            sits in the fixed last 8 KiB bank at $E000. */
         profile->mapper = 69u;
         profile->prg_16k = 16u;
+        profile->chr_8k = 16u;
+        profile->code_address = 0xe000u;
+        return 1;
+    case NT_EXEC_PROFILE_MMC5:
+        /* 128 KiB PRG and 128 KiB CHR, the small end of the board's profile.
+           Power-on PRG mode 3 with $5117=$FF maps the last 8 KiB bank at
+           $E000, where the program sits. */
+        profile->mapper = 5u;
+        profile->prg_16k = 8u;
         profile->chr_8k = 16u;
         profile->code_address = 0xe000u;
         return 1;
@@ -472,6 +482,13 @@ static size_t nt_exec_make_program(uint8_t code[NT_EXEC_PROGRAM_BYTES],
             nt_exec_emit_sta(code, &n, 0x2007u);
         }
     }
+    if (profile->mapper == 5u) {
+        /* Power-on PRG mode 3 leaves $5114 at 0, which maps PRG RAM at
+           $8000-$9FFF. Select ROM bank 0 so the initial marker read sees the
+           builder's 0x40 byte, as every other family's first read does. */
+        nt_exec_emit_imm(code, &n, 0x80u);
+        nt_exec_emit_sta(code, &n, 0x5114u);
+    }
     nt_exec_emit_lda(code, &n, 0x8400u);
     nt_exec_emit(code, &n, 0x85u);
     nt_exec_emit(code, &n, 0x00u); /* Initial PRG bank marker. */
@@ -521,6 +538,24 @@ static size_t nt_exec_make_program(uint8_t code[NT_EXEC_PROGRAM_BYTES],
         nt_exec_emit_imm(code, &n, 3u);
         nt_exec_emit_sta(code, &n, 0x8001u);
         nt_exec_emit_ppu_read(code, &n, 0x1100u, 0x03u);
+        break;
+    case 5u:
+        /* PRG mode 2 puts $5115's 16 KiB bank at $8000; bit 7 selects ROM and
+           bits 6-1 are PRG A19-A14, so $82 selects ROM bank 1, where the
+           builder wrote the 0x41 marker. CHR mode 3 makes $5120 a 1 KiB page;
+           page 3 carries the 0x54 marker. [NESdev Wiki "MMC5"] */
+        nt_exec_emit_imm(code, &n, 2u);
+        nt_exec_emit_sta(code, &n, 0x5100u);
+        nt_exec_emit_imm(code, &n, 0x82u);
+        nt_exec_emit_sta(code, &n, 0x5115u);
+        nt_exec_emit_lda(code, &n, 0x8400u);
+        nt_exec_emit(code, &n, 0x85u);
+        nt_exec_emit(code, &n, 0x01u);
+        nt_exec_emit_imm(code, &n, 3u);
+        nt_exec_emit_sta(code, &n, 0x5101u);
+        nt_exec_emit_imm(code, &n, 3u);
+        nt_exec_emit_sta(code, &n, 0x5120u);
+        nt_exec_emit_ppu_read(code, &n, 0x0100u, 0x03u);
         break;
     case 7u:
         nt_exec_emit_ppu_write(code, &n, 0x2001u, 0x5au);
@@ -647,7 +682,7 @@ static uint8_t *nt_exec_generate(const struct nt_exec_recipe *recipe, const uint
         } else if (profile->mapper == 3u) {
             chr[0x100u] = 0x51u;
             chr[2u * INES_CHR_BANK + 0x100u] = 0x53u;
-        } else if (profile->mapper == 4u) {
+        } else if (profile->mapper == 4u || profile->mapper == 5u) {
             chr[0x100u] = 0x51u;
             chr[3u * 1024u + 0x100u] = 0x54u;
         } else {
@@ -675,7 +710,7 @@ static uint8_t *nt_exec_generate(const struct nt_exec_recipe *recipe, const uint
         nt_exec_write_vector(prg, INES_PRG_BANK * 4u, profile->code_address);
     } else {
         size_t code_offset;
-        if (profile->mapper == 4u || profile->mapper == 69u)
+        if (profile->mapper == 4u || profile->mapper == 5u || profile->mapper == 69u)
             code_offset = prg_size - 8192u;
         else if (profile->code_address == 0xc000u)
             code_offset = prg_size - INES_PRG_BANK;
@@ -902,10 +937,10 @@ static uint8_t nt_exec_expected_effects(const struct nt_exec_profile *profile)
 {
     uint8_t effects = 0u;
     if (profile->mapper == 1u || profile->mapper == 2u || profile->mapper == 4u ||
-        profile->mapper == 7u || profile->mapper == 69u)
+        profile->mapper == 5u || profile->mapper == 7u || profile->mapper == 69u)
         effects |= NT_EXEC_EFFECT_PRG;
     if (profile->mapper == 1u || profile->mapper == 3u || profile->mapper == 4u ||
-        profile->mapper == 69u)
+        profile->mapper == 5u || profile->mapper == 69u)
         effects |= NT_EXEC_EFFECT_CHR;
     if (profile->mapper == 7u)
         effects |= NT_EXEC_EFFECT_NAMETABLE;
@@ -1276,9 +1311,9 @@ static int nt_exec_read_path(const char *path, uint8_t **bytes, size_t *size)
 
 static int nt_exec_seed_code(const char *name)
 {
-    static const char *const names[] = {"nrom-deep",  "mmc1-deep", "uxrom-deep",
-                                        "cnrom-deep", "mmc3-deep", "axrom-deep",
-                                        "jam",        "loop",      "fc-gmk-deep"};
+    static const char *const names[] = {"nrom-deep",   "mmc1-deep",  "uxrom-deep", "cnrom-deep",
+                                        "mmc3-deep",   "axrom-deep", "jam",        "loop",
+                                        "fc-gmk-deep", "mmc5-deep"};
     for (size_t i = 0u; i < sizeof names / sizeof names[0]; ++i)
         if (strcmp(name, names[i]) == 0)
             return (int)i + 1;
@@ -1287,10 +1322,10 @@ static int nt_exec_seed_code(const char *name)
 
 static int nt_exec_check_seeds(int argc, char **argv)
 {
-    uint8_t seen[10] = {0u};
+    uint8_t seen[11] = {0u};
     unsigned valid_count = 0u;
     if (argc < 3) {
-        fputs(NT_EXEC_REPLAY_NAME ": --check-seeds requires the nine committed recipes\n", stderr);
+        fputs(NT_EXEC_REPLAY_NAME ": --check-seeds requires the ten committed recipes\n", stderr);
         return 1;
     }
     for (int i = 2; i < argc; ++i) {
@@ -1358,17 +1393,17 @@ static int nt_exec_check_seeds(int argc, char **argv)
                observed.operation_count, (unsigned)observed.bank_effects, observed.states_equal);
         free(bytes);
     }
-    if (valid_count != 9u) {
-        fputs(NT_EXEC_REPLAY_NAME ": corpus must contain exactly nine qualified recipes\n", stderr);
+    if (valid_count != 10u) {
+        fputs(NT_EXEC_REPLAY_NAME ": corpus must contain exactly ten qualified recipes\n", stderr);
         return 1;
     }
-    for (size_t i = 1u; i <= 9u; ++i) {
+    for (size_t i = 1u; i <= 10u; ++i) {
         if (seen[i] == 0u) {
             fputs(NT_EXEC_REPLAY_NAME ": a required family seed is missing\n", stderr);
             return 1;
         }
     }
-    puts(NT_EXEC_REPLAY_NAME ": seven family, loop and JAM recipes executed and restored");
+    puts(NT_EXEC_REPLAY_NAME ": eight family, loop and JAM recipes executed and restored");
     return 0;
 }
 
@@ -1416,7 +1451,7 @@ static int nt_exec_self_test(void)
     if (nt_exec_decode(seed, sizeof seed, &recipe))
         return 1;
     nt_exec_seed(seed);
-    seed[5] = 10u;
+    seed[5] = 11u;
     if (nt_exec_decode(seed, sizeof seed, &recipe))
         return 1;
     nt_exec_seed(seed);

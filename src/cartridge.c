@@ -104,7 +104,7 @@ static int board_profile_ok(uint16_t mapper, uint8_t submapper, size_t prg_size,
     const int chr_8k_ok = chr_is_ram || chr_size == 8192u;
     const int no_ram = !battery && ram_work == 0u && ram_nv == 0u && chr_nv == 0u;
     /* Boards without RAM rows keep refusing the battery bit and every RAM size. */
-    if (mapper != 1u && mapper != 4u && !no_ram)
+    if (mapper != 1u && mapper != 4u && mapper != 5u && !no_ram)
         return 0;
     switch (mapper) {
     case 0u:
@@ -164,6 +164,23 @@ static int board_profile_ok(uint16_t mapper, uint8_t submapper, size_t prg_size,
         if (!chr_is_ram && (!is_pow2(chr_size) || chr_size < 8192u || chr_size > 262144u))
             return 0;
         if (chr_nv != 0u)
+            return 0;
+        if (!((ram_work == 0u && ram_nv == 0u) || (ram_work == 8192u && ram_nv == 0u) ||
+              (ram_work == 0u && ram_nv == 8192u)))
+            return 0;
+        return battery == (ram_nv != 0u);
+    }
+    case 5u: {
+        /* MMC5: iNES 1 or NES 2 format submapper 0; CHR ROM only; PRG a nonzero
+           multiple of 8 KiB up to 2 MiB; CHR a nonzero multiple of 1 KiB up to
+           1 MiB; PRG RAM none or exactly 8 KiB, work or battery-backed. The
+           loader seeds 8 KiB for an iNES 1 image, which cannot declare it.
+           NESdev Wiki "MMC5". */
+        if (submapper != 0u || chr_is_ram || chr_nv != 0u)
+            return 0;
+        if (prg_size == 0u || prg_size % 8192u != 0u || prg_size > 2097152u)
+            return 0;
+        if (chr_size == 0u || chr_size % 1024u != 0u || chr_size > 1048576u)
             return 0;
         if (!((ram_work == 0u && ram_nv == 0u) || (ram_work == 8192u && ram_nv == 0u) ||
               (ram_work == 0u && ram_nv == 8192u)))
@@ -271,11 +288,19 @@ static int validate_image(const uint8_t *image, size_t size, struct cartridge_la
             else
                 layout->ram_work = 8192u;
         }
+        /* An iNES 1 header cannot declare PRG RAM, so mapper 5 gets 8 KiB of
+           it, battery-backed with the battery bit, as mappers 1 and 4 do. */
+        if (mapper == 5u) {
+            if ((image[6] & 2u) != 0u)
+                layout->ram_nv = 8192u;
+            else
+                layout->ram_work = 8192u;
+        }
     }
     layout->battery = (image[6] & 2u) != 0u;
     if (fc_gmk && (mapper != 69u || layout->region != NESTURBATOR_REGION_NTSC))
         return 0;
-    if ((mapper == 9u || mapper == 69u) && layout->trainer_size != 0u)
+    if ((mapper == 5u || mapper == 9u || mapper == 69u) && layout->trainer_size != 0u)
         return 0;
     if (!board_profile_ok(mapper, submapper, layout->prg_size, layout->chr_size, layout->chr_is_ram,
                           layout->ram_work, layout->ram_nv, layout->chr_nv, layout->battery))
@@ -332,6 +357,9 @@ int nesturbator__mapper_ops_for(uint16_t id, uint8_t board, struct nesturbator__
         return 1;
     case 4u:
         nesturbator__mapper_mmc3_ops(out);
+        return 1;
+    case 5u:
+        nesturbator__mapper_mmc5_ops(out);
         return 1;
     case 7u:
         nesturbator__mapper_axrom_ops(out);
@@ -458,6 +486,15 @@ static nesturbator_status load_cartridge(nesturbator *inst, const void *data, si
         inst->mapper.reg.mmc2.mirror = (uint8_t)((image[6] & 1u) != 0u ? 0u : 1u);
         inst->mapper.reg.mmc2.latch[0] = 1u;
         inst->mapper.reg.mmc2.latch[1] = 1u;
+    } else if (inst->mapper.id == 5u) {
+        /* The documented power-on values; every other register and the ExRAM
+           stay zero from the memset. Seeded here, never in init, so a state
+           load cannot reset a restored machine. NESdev Wiki "MMC5". */
+        inst->mapper.reg.mmc5_board.prg_mode = 3u;
+        inst->mapper.reg.mmc5_board.protect1 = 1u;
+        inst->mapper.reg.mmc5_board.protect2 = 2u;
+        inst->mapper.reg.mmc5_board.exram_mode = 3u;
+        inst->mapper.reg.mmc5_board.prg[4] = 0xFFu; /* $5117: the last ROM bank */
     } else if (board == NESTURBATOR_BOARD_FC_GMK) {
         /* Deterministic 5B startup model. These are fresh-load defaults,
            so mapper rebuild after state load must not apply them. */

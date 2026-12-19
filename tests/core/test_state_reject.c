@@ -15,8 +15,9 @@
    Every refusal is checked against a snapshot of the whole instance and save_generation.
    The fields come from nesturbator__state_bounds, which walks the same field list the load uses,
    so this file keeps no second copy of the layout; only the names of the rows are written here.
-   Usage: core.state_reject [--short] <rom>...  (dabg.nes, M1_P512K_CR8K_S32K.nes and
-   M4_P128K_CR8K.nes among them supply the at-bound rows; two NROM ROMs give the same-board pair).
+   Usage: core.state_reject [--short] <rom>...  (dabg.nes, M1_P512K_CR8K_S32K.nes,
+   M4_P128K_CR8K.nes and mmc5.nes among them supply the at-bound rows; two NROM ROMs give the
+   same-board pair).
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -549,6 +550,22 @@ static const struct row ROWS[] = {
     BROW(69, mapper.reg.fc_gmk.psg.envelope_level, 31),
     BROW(69, mapper.reg.fc_gmk.psg.envelope_up, 1),
     BROW(69, mapper.reg.fc_gmk.psg.envelope_hold, 1),
+    /* MMC5 (mapper 5): every serialized field with a bound below its type's maximum. */
+    BROW(5, mapper.reg.mmc5_board.prg_mode, 3),
+    BROW(5, mapper.reg.mmc5_board.chr_mode, 3),
+    BROW(5, mapper.reg.mmc5_board.protect1, 3),
+    BROW(5, mapper.reg.mmc5_board.protect2, 3),
+    BROW(5, mapper.reg.mmc5_board.exram_mode, 3),
+    BROW(5, mapper.reg.mmc5_board.fill_palette, 3),
+    BARR(5, mapper.reg.mmc5_board.chr, 12u, 1023),
+    BROW(5, mapper.reg.mmc5_board.chr_upper, 3),
+    BROW(5, mapper.reg.mmc5_board.irq_enable, 1),
+    BROW(5, mapper.reg.mmc5_board.irq_pending, 1),
+    BROW(5, mapper.reg.mmc5_board.in_frame, 1),
+    BROW(5, mapper.reg.mmc5_board.match, 2),
+    BROW(5, mapper.reg.mmc5_board.idle, 3),
+    BROW(5, mapper.reg.mmc5_board.ppu_read_seen, 1),
+    BROW(5, mapper.reg.mmc5_board.last_chr_set, 1),
 };
 #define NROWS (sizeof ROWS / sizeof ROWS[0])
 
@@ -1604,6 +1621,8 @@ int main(int argc, char **argv)
             which = 1;
         else if (strcmp(nm, "M4_P128K_CR8K.nes") == 0)
             which = 4;
+        else if (strcmp(nm, "mmc5.nes") == 0)
+            which = 5;
         printf("%s: %zu bytes, %zu bounded fields\n", nm, roms[i].state_size, nb);
         case_header(&roms[i]);
         case_truncation(&roms[i]);

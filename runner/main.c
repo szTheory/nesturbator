@@ -16,7 +16,7 @@
  * prints the same text to stderr and exits 2. --version prints "nesturbator-run X.Y.Z" from
  * nesturbator_get_version and exits 0.
  *
- * Runs N frames with mappers 0, 1, 2, 3, 4 and 7, plus the bounded mapper 9,
+ * Runs N frames with mappers 0, 1, 2, 3, 4, 5 and 7, plus the bounded mapper 9,
  * submapper 0 profile, and, only with --board fc-gmk, the bounded NTSC mapper 69
  * FC-GMK profile. A movie supplies
  * the two port masks for every frame and prints the native hash of every replayed frame. For each
@@ -126,8 +126,8 @@ static void print_usage(FILE *out)
         "stderr; needs --rom\n"
         "  --bench-state        with --bench, also save and load the state after every frame and "
         "time each\n"
-        "  --rom FILE           load mapper 0, 1, 2, 3, 4 or 7; mapper 9/submapper 0, iNES 1 or "
-        "NES 2.0\n"
+        "  --rom FILE           load mapper 0, 1, 2, 3, 4, 5 or 7; mapper 9/submapper 0; mapper 5 "
+        "admits submapper 0 only; iNES 1 or NES 2.0\n"
         "  --board fc-gmk       explicitly select the bounded NTSC mapper 69 profile; needs "
         "--rom\n"
         "  --region MODE        select auto, ntsc or pal for content loads (default auto)\n"

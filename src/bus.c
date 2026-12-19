@@ -190,6 +190,17 @@ static inline uint8_t controller_read(struct nesturbator *nes, uint16_t addr)
     return (uint8_t)((nes->bus.open_bus & 0xe0u) | bit);
 }
 
+/* The page-table read plus the board's side-effecting read hook. A board that
+   sets NESTURBATOR_WATCH_CPU_READ hears $2002 and $4020-$FFFF, the addresses
+   the MMC5 decodes; its handler may change the byte (the multiplier product,
+   the $5204 acknowledge). The cheat table applies last, as it always has. */
+static inline uint8_t cpu_read_value(struct nesturbator *nes, uint16_t addr, uint8_t value)
+{
+    if ((nes->map.watch & NESTURBATOR_WATCH_CPU_READ) != 0u && (addr == 0x2002u || addr >= 0x4020u))
+        value = nes->map.ops.cpu_read(nes, addr, value);
+    return nesturbator__cheat_read(nes, addr, value);
+}
+
 /* A CPU read cycle: RAM mirrors, the controller ports, $4015, the PPU
    registers and the mapper decode. Every read drives the returned value onto
    both the external open-bus latch and the internal data-bus latch, except
@@ -199,8 +210,7 @@ static inline uint8_t controller_read(struct nesturbator *nes, uint16_t addr)
 static inline uint8_t bus_read_cpu(struct nesturbator *nes, uint16_t addr, uint8_t status_value)
 {
     if (addr >= 0x4020u) {
-        nes->bus.open_bus =
-            nesturbator__cheat_read(nes, addr, nesturbator__map_cpu_read(nes, addr));
+        nes->bus.open_bus = cpu_read_value(nes, addr, nesturbator__map_cpu_read(nes, addr));
     } else if (addr == 0x4016u || addr == 0x4017u) {
         nes->bus.open_bus = controller_read(nes, addr);
     } else if (addr == 0x4015u) {
@@ -212,8 +222,8 @@ static inline uint8_t bus_read_cpu(struct nesturbator *nes, uint16_t addr, uint8
         nes->bus.open_bus = nes->bus.ram[addr & 0x7FFu];
     } else if (addr < 0x4000u) {
         uint16_t reg = (uint16_t)(0x2000u | (addr & 7u));
-        nes->bus.open_bus =
-            reg == 0x2002u ? status_value : nesturbator__ppu_register_read(nes, reg);
+        nes->bus.open_bus = reg == 0x2002u ? cpu_read_value(nes, addr, status_value)
+                                           : nesturbator__ppu_register_read(nes, reg);
     }
     nes->bus.internal_bus = nes->bus.open_bus;
     return nes->bus.open_bus;
@@ -229,14 +239,13 @@ static inline uint8_t bus_read_dma_source(struct nesturbator *nes, uint16_t addr
                                           uint8_t status_value)
 {
     if (addr >= 0x4020u) {
-        nes->bus.open_bus =
-            nesturbator__cheat_read(nes, addr, nesturbator__map_cpu_read(nes, addr));
+        nes->bus.open_bus = cpu_read_value(nes, addr, nesturbator__map_cpu_read(nes, addr));
     } else if (addr < 0x2000u) {
         nes->bus.open_bus = nes->bus.ram[addr & 0x7FFu];
     } else if (addr < 0x4000u) {
         uint16_t reg = (uint16_t)(0x2000u | (addr & 7u));
-        nes->bus.open_bus =
-            reg == 0x2002u ? status_value : nesturbator__ppu_register_read(nes, reg);
+        nes->bus.open_bus = reg == 0x2002u ? cpu_read_value(nes, addr, status_value)
+                                           : nesturbator__ppu_register_read(nes, reg);
     }
     nes->bus.internal_bus = nes->bus.open_bus;
     return nes->bus.open_bus;
@@ -296,7 +305,7 @@ static uint8_t dmc_dma(struct nesturbator *nes, uint16_t parked_read, uint8_t *s
     }
     (void)cycle(nes, 0u, 0u, 1u, NULL); /* DMC memory get. [HWC.01, HWC.09] */
     uint8_t fetched =
-        nesturbator__cheat_read(nes, dmc->address, nesturbator__map_cpu_read(nes, dmc->address));
+        cpu_read_value(nes, dmc->address, nesturbator__map_cpu_read(nes, dmc->address));
     dmc->sample_buffer = fetched;
     /* The fetched byte and any register activation live in the shared DMA
        helper: a fetch ending $15-$17 hits $4015-$4017 while the CPU is
@@ -415,7 +424,7 @@ static void oam_dmc_get(struct nesturbator *nes, uint8_t *dmc_sample_ready)
        so the next OAM cycle's APU clock gets sample_ready 0. */
     *dmc_sample_ready = 0u;
     dmc->sample_buffer =
-        nesturbator__cheat_read(nes, dmc->address, nesturbator__map_cpu_read(nes, dmc->address));
+        cpu_read_value(nes, dmc->address, nesturbator__map_cpu_read(nes, dmc->address));
     nes->bus.open_bus = dmc->sample_buffer;
     sample_interrupt_lines(nes);
     ppu_catch_up(nes);
@@ -578,6 +587,12 @@ void nesturbator__bus_write(struct nesturbator *nes, uint16_t addr, uint8_t valu
            NESdev DMA, Cadence and DMC DMA. */
         nes->apu.dmc.dma_halt_phase ^= 1u;
     }
+    /* The board hears the write's fully decoded address before the register or
+       store side effect applies. Only $2000, $2001 and $4014 are reported: the
+       MMC5 does not hear the $2008/$2009 mirrors. */
+    if ((nes->map.watch & NESTURBATOR_WATCH_CPU_NOTIFY) != 0u &&
+        (addr == 0x2000u || addr == 0x2001u || addr == 0x4014u))
+        nes->map.ops.cpu_notify(nes, addr, value);
     nes->bus.open_bus = value;
     /* A CPU write drives the value onto both latches. */
     nes->bus.internal_bus = value;

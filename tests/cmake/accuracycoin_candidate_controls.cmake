@@ -53,6 +53,9 @@ function(history_expect_rejection label expected_pattern)
   endif()
 endfunction()
 
+# tests/roms/manifest.txt is not here: it is a live allowlist, and its
+# historical 56-row content is covered by the input-binding-v1.json control
+# below, which pins that file and checks the recorded historical manifest.
 foreach(relative_path IN ITEMS
     tests/accuracy/input-binding-v1.json
     tests/accuracy/baseline-metadata.txt
@@ -61,8 +64,7 @@ foreach(relative_path IN ITEMS
     tests/accuracy/old-673ef-scoreboard.txt
     tests/accuracy/old-673ef-metadata.txt
     tests/cmake/accuracycoin_activation.cmake
-    tests/cmake/accuracycoin_input_fingerprint.cmake
-    tests/roms/manifest.txt)
+    tests/cmake/accuracycoin_input_fingerprint.cmake)
   file(APPEND "${history_fixture}/${relative_path}" "\n")
   history_expect_rejection("altered ${relative_path}" "immutable historical artifact bytes changed")
   configure_file("${SOURCE_DIR}/${relative_path}" "${history_fixture}/${relative_path}" COPYONLY)

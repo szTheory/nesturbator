@@ -1,0 +1,75 @@
+# mmc5 register trace: register, access, values, status
+# values are the sorted distinct hex bytes seen. $FFFA, $FFFB and
+# $5C00-$5FFF are withheld: those bytes are commercial ROM or frame
+# content, so those rows record access and status only.
+$0000-$1FFF	fetch-bg	26594	touched
+$0000-$1FFF	fetch-spr	6256	touched
+$2000	notify	$00	touched
+$2001	notify	$0A	touched
+$2002	read		unexercised
+$4014	notify		unexercised
+$5000	write		unexercised
+$5001	write		unexercised
+$5002	write		unexercised
+$5003	write		unexercised
+$5004	write		unexercised
+$5005	write		unexercised
+$5006	write		unexercised
+$5007	write		unexercised
+$5008	write		unexercised
+$5009	write		unexercised
+$500A	write		unexercised
+$500B	write		unexercised
+$500C	write		unexercised
+$500D	write		unexercised
+$500E	write		unexercised
+$500F	write		unexercised
+$5010	write		unexercised
+$5011	write		unexercised
+$5012	write		unexercised
+$5013	write		unexercised
+$5014	write		unexercised
+$5015	write		unexercised
+$5100	write	$02	touched
+$5101	write	$03	touched
+$5102	write	$02	touched
+$5103	write	$01	touched
+$5104	write	$03	touched
+$5105	write	$00	touched
+$5106	write	$00	touched
+$5107	write	$00	touched
+$5113	write		unexercised
+$5114	write	$81	touched
+$5115	write	$84	touched
+$5116	write	$86	touched
+$5117	write	$8F	touched
+$5120	write	$03	touched
+$5121	write	$04	touched
+$5122	write	$05	touched
+$5123	write	$06	touched
+$5124	write	$07	touched
+$5125	write	$08	touched
+$5126	write	$09	touched
+$5127	write	$0A	touched
+$5128	write	$0B	touched
+$5129	write	$0C	touched
+$512A	write	$0D	touched
+$512B	write	$0E	touched
+$5130	write	$00	touched
+$5200	write		unexercised
+$5201	write		unexercised
+$5202	write		unexercised
+$5203	write		unexercised
+$5204	write		unexercised
+$5204	read		unexercised
+$5205	write		unexercised
+$5205	read		unexercised
+$5206	write		unexercised
+$5206	read		unexercised
+$5207	write		unexercised
+$5208	write		unexercised
+$5209	write		unexercised
+$520A	write		unexercised
+$5C00-$5FFF	read	withheld	unexercised
+$FFFA	read	withheld	unexercised
+$FFFB	read	withheld	unexercised
