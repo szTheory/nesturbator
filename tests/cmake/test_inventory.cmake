@@ -11,7 +11,7 @@ cmake_minimum_required(VERSION 3.25)
 # with -DCAP, so editing one side without the other is caught.
 #
 #   cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci \
-#     -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=817 \
+#     -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=807 \
 #     -P tests/cmake/test_inventory.cmake                 # MODE defaults to check
 #   cmake ... -DMODE=update -P tests/cmake/test_inventory.cmake
 #   cmake -DSELFTEST=ON -DWORK=<scratch> -P tests/cmake/test_inventory.cmake
