@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.49](https://github.com/szTheory/nesturbator/compare/v0.1.48...v0.1.49) (2026-12-19)
+
+
+### Bug Fixes
+
+* give the readiness control headroom on the slowest runner ([#182](https://github.com/szTheory/nesturbator/issues/182)) ([01a08c7](https://github.com/szTheory/nesturbator/commit/01a08c72daf8095e79d509254fcc62e5d34546d6))
+
 ## [0.1.48](https://github.com/szTheory/nesturbator/compare/v0.1.47...v0.1.48) (2026-12-19)
 
 
