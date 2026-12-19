@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.45](https://github.com/szTheory/nesturbator/compare/v0.1.44...v0.1.45) (2026-12-19)
+
+
+### Features
+
+* make Castlevania III boot to play at PAL and NTSC ([#173](https://github.com/szTheory/nesturbator/issues/173)) ([a743be8](https://github.com/szTheory/nesturbator/commit/a743be82efff2f2f1439df32ab004a6202114b4b))
+
 ## [0.1.44](https://github.com/szTheory/nesturbator/compare/v0.1.43...v0.1.44) (2026-12-19)
 
 
