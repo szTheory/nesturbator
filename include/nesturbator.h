@@ -55,9 +55,9 @@ extern "C" {
 
 /* Raised whenever emulated behaviour changes the frame or audio output for
    the same inputs. Revision 29 records the PAL mapper-5 (MMC5) admission
-   that first shipped in v0.1.46 without a revision change: v0.1.44 through
-   v0.1.46 all wrote revision 28, and a load records this byte without
-   comparing it. NTSC output is unchanged.
+   that first shipped in an earlier release without a revision change: every
+   revision-28 release wrote the same byte, and a load records this byte
+   without comparing it. NTSC output is unchanged.
    Revision 28 adds the bounded NTSC MMC5 board (mapper 5):
    all four PRG modes, all four CHR modes with 1 KiB pages and the 8x16 split,
    the $5105 nametable map with CIRAM, ExRAM and fill, the $5C00-$5FFF ExRAM
