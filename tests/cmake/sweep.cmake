@@ -54,11 +54,11 @@ function(read_text path out_var)
 endfunction()
 
 # The whole report, from its settings, the seven counts, the region and source split, the mapper
-# block, the two derived counts and the reason lines.
+# and declared-mapper blocks, the two derived counts and the cause lines.
 function(expect_report case out titles frames window timeout press non_silent silent refused
     jammed timed_out crashed failed region_pal region_ntsc region_unknown source_option
-    source_header source_name source_default mapper_counts mapper_outcomes pal_by_name
-    ntsc_by_default fell_back reasons)
+    source_header source_name source_default mapper_counts declared_counts mapper_outcomes
+    declared_outcomes pal_by_name ntsc_by_default fell_back causes)
   read_text("${out}/report.txt" report)
   set(wanted "titles: ${titles}\nframes: ${frames}\nwindow: ${window}\ntimeout: ${timeout}\n")
   string(APPEND wanted "press: ${press}\n")
@@ -70,10 +70,12 @@ function(expect_report case out titles frames window timeout press non_silent si
   string(APPEND wanted "source option: ${source_option}\nsource header: ${source_header}\n")
   string(APPEND wanted "source name: ${source_name}\nsource default: ${source_default}\n")
   string(APPEND wanted "${mapper_counts}")
+  string(APPEND wanted "${declared_counts}")
   string(APPEND wanted "outcomes by mapper:\n${mapper_outcomes}")
+  string(APPEND wanted "outcomes by declared mapper:\n${declared_outcomes}")
   string(APPEND wanted "pal by name: ${pal_by_name}\nntsc by default: ${ntsc_by_default}\n")
   string(APPEND wanted "pal name fell back to ntsc: ${fell_back}\n")
-  string(APPEND wanted "refused by reason:\n${reasons}")
+  string(APPEND wanted "refused by cause:\n${causes}")
   if(NOT report STREQUAL wanted)
     message(FATAL_ERROR
       "runner.sweep ${case}: report differs\n--- got\n${report}--- wanted\n${wanted}")
@@ -212,6 +214,8 @@ run_sweep("${RUNNER}" "${names}" "${out}" -DFRAMES=60 -DPRESS=)
 expect_success(names)
 expect_report(names "${out}" 7 60 1:60 60 none 0 7 0 0 0 0 0 0 7 0 0 0 0 7
   "mapper 0: 7\n"
+  "declared mapper 0: 7\n"
+  "  0 ran non-silent=0 ran silent=7 refused=0 jammed=0 timed out=0 crashed=0 failed=0\n"
   "  0 ran non-silent=0 ran silent=7 refused=0 jammed=0 timed out=0 crashed=0 failed=0\n"
   0 7 0 "")
 read_text("${out}/titles.tsv" tsv)
@@ -219,7 +223,7 @@ foreach(name IN ITEMS "a [.nes" "c [!].nes" "d\\;e.nes" "e ].nes" "g \$x {y}.nes
     "sub [x]/inner.nes")
   # A quoted ITEMS entry keeps its semicolon only when escaped.
   string(REPLACE "\\;" ";" name "${name}")
-  string(FIND "${tsv}" "ran silent\tntsc\tdefault\t0\t0\t\t${name}\n" position)
+  string(FIND "${tsv}" "ran silent\tntsc\tdefault\t0\t0\t\t\t${name}\n" position)
   if(position EQUAL -1)
     message(FATAL_ERROR "runner.sweep names: titles.tsv lacks '${name}':\n${tsv}")
   endif()
@@ -231,6 +235,8 @@ expect_success(odd)
 expect_report(odd "${out}" ${odd_count} 60 1:60 60 none 0 ${odd_count} 0 0 0 0 0 0 ${odd_count} 0
   0 0 0 ${odd_count}
   "mapper 0: ${odd_count}\n"
+  "declared mapper 0: ${odd_count}\n"
+  "  0 ran non-silent=0 ran silent=${odd_count} refused=0 jammed=0 timed out=0 crashed=0 failed=0\n"
   "  0 ran non-silent=0 ran silent=${odd_count} refused=0 jammed=0 timed out=0 crashed=0 failed=0\n"
   0 ${odd_count} 0 "")
 read_text("${out}/titles.tsv" tsv)
@@ -239,7 +245,7 @@ if(NOT CMAKE_HOST_WIN32)
   list(APPEND names_wanted "tab here.nes" "line break.nes")
 endif()
 foreach(name IN LISTS names_wanted)
-  string(FIND "${tsv}" "ran silent\tntsc\tdefault\t0\t0\t\t${name}\n" position)
+  string(FIND "${tsv}" "ran silent\tntsc\tdefault\t0\t0\t\t\t${name}\n" position)
   if(position EQUAL -1)
     message(FATAL_ERROR "runner.sweep odd: titles.tsv lacks '${name}':\n${tsv}")
   endif()
@@ -249,45 +255,55 @@ set(out "${WORK}/out-mixed")
 # dabg sounds only in the first second.
 run_sweep("${RUNNER}" "${mixed}" "${out}" -DFRAMES=600 -DWINDOW=1:600 -DPRESS=)
 expect_success(mixed)
-# Sorted by sentence.
-set(reasons "  1 four-screen cartridges are not supported\n")
-string(APPEND reasons "  2 mapper 118 is not supported, supported mappers are "
-  "0, 1, 2, 3, 4, 5, 7 and 9\n")
-string(APPEND reasons "  1 mapper 4 submapper 4 is not supported with PAL timing\n")
-string(APPEND reasons "  1 not an iNES image: the file is shorter than 16 bytes, above 64 MiB, "
-  "or lacks the NES magic\n")
+# Sorted by cause token.
+set(causes "  1 four-screen\n")
+string(APPEND causes "  1 header\n")
+string(APPEND causes "  2 mapper-range\n")
+string(APPEND causes "  1 pal-board\n")
 set(mapper_counts "mapper none: 6\nmapper 0: 4\nmapper 4: 1\n")
+set(declared_counts "declared mapper none: 2\ndeclared mapper 0: 4\n")
+string(APPEND declared_counts "declared mapper 4: 3\ndeclared mapper 118: 2\n")
 set(mapper_outcomes "  none ran non-silent=0 ran silent=0 refused=5 jammed=0 timed out=0 crashed=0 failed=1\n")
 string(APPEND mapper_outcomes
   "  0 ran non-silent=1 ran silent=2 refused=0 jammed=1 timed out=0 crashed=0 failed=0\n")
 string(APPEND mapper_outcomes
   "  4 ran non-silent=0 ran silent=1 refused=0 jammed=0 timed out=0 crashed=0 failed=0\n")
+set(declared_outcomes
+  "  none ran non-silent=0 ran silent=0 refused=1 jammed=0 timed out=0 crashed=0 failed=1\n")
+string(APPEND declared_outcomes
+  "  0 ran non-silent=1 ran silent=2 refused=0 jammed=1 timed out=0 crashed=0 failed=0\n")
+string(APPEND declared_outcomes
+  "  4 ran non-silent=0 ran silent=1 refused=2 jammed=0 timed out=0 crashed=0 failed=0\n")
+string(APPEND declared_outcomes
+  "  118 ran non-silent=0 ran silent=0 refused=2 jammed=0 timed out=0 crashed=0 failed=0\n")
 expect_report(mixed "${out}" 11 600 1:600 60 none 1 3 5 1 0 0 1 1 4 6 0 1 1 3
-  "${mapper_counts}" "${mapper_outcomes}" 1 2 1 "${reasons}")
+  "${mapper_counts}" "${declared_counts}" "${mapper_outcomes}" "${declared_outcomes}" 1 2 1
+  "${causes}")
 read_text("${out}/titles.tsv" tsv)
 # The European-named copy is PAL because of its name.
-string(FIND "${tsv}" "ran silent\tpal\tname\t0\t0\t\t${europe}\n" position)
+string(FIND "${tsv}" "ran silent\tpal\tname\t0\t0\t\t\t${europe}\n" position)
 if(position EQUAL -1)
   message(FATAL_ERROR "runner.sweep mixed: titles.tsv lacks the pal/name row:\n${tsv}")
 endif()
 # A name-picked PAL that loads only at NTSC carries the notice in its row.
 string(FIND "${tsv}"
-  "ran silent\tntsc\tdefault\t4\t4\tthe file name selects PAL, but this cartridge loads only at NTSC, running it at NTSC\t${fallback_image}\n"
+  "ran silent\tntsc\tdefault\t4\t4\t\tthe file name selects PAL, but this cartridge loads only at NTSC, running it at NTSC\t${fallback_image}\n"
   position)
 if(position EQUAL -1)
   message(FATAL_ERROR "runner.sweep mixed: titles.tsv lacks the fallback row:\n${tsv}")
 endif()
 # A failed title names the runner's first error line; its own header declares nothing.
-string(FIND "${tsv}" "failed\tunknown\t-\tnone\tnone\tcannot read cartridge" position)
+string(FIND "${tsv}" "failed\tunknown\t-\tnone\tnone\t\tcannot read cartridge" position)
 if(position EQUAL -1)
   message(FATAL_ERROR "runner.sweep mixed: titles.tsv lacks the failed cause:\n${tsv}")
 endif()
-# A refused row carries the mapper its own header declares, beside the loader's none.
+# A refused row carries the mapper its own header declares, beside the loader's none, and the
+# stable cause token beside the sentence.
 foreach(row IN ITEMS
-    "refused\tunknown\t-\tnone\t118\tmapper 118 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9\tmapper-118.nes"
-    "refused\tunknown\t-\tnone\t4\tfour-screen cartridges are not supported\tfour-screen.nes"
-    "refused\tunknown\t-\tnone\t4\tmapper 4 submapper 4 is not supported with PAL timing\tpal.nes"
-    "refused\tunknown\t-\tnone\tnone\tnot an iNES image: the file is shorter than 16 bytes, above 64 MiB, or lacks the NES magic\ttruncated.nes")
+    "refused\tunknown\t-\tnone\t118\tmapper-range\tmapper 118 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9\tmapper-118.nes"
+    "refused\tunknown\t-\tnone\t4\tfour-screen\tfour-screen cartridges are not supported\tfour-screen.nes"
+    "refused\tunknown\t-\tnone\t4\tpal-board\tmapper 4 submapper 4 is not supported with PAL timing\tpal.nes"
+    "refused\tunknown\t-\tnone\tnone\theader\tnot an iNES image: the file is shorter than 16 bytes, above 64 MiB, or lacks the NES magic\ttruncated.nes")
   string(FIND "${tsv}" "${row}\n" position)
   if(position EQUAL -1)
     message(FATAL_ERROR "runner.sweep mixed: titles.tsv lacks '${row}':\n${tsv}")
@@ -300,15 +316,20 @@ set(out "${WORK}/out-mapper")
 run_sweep("${RUNNER}" "${mapper_lib}" "${out}" -DFRAMES=60 -DPRESS=)
 expect_success(mapper)
 set(mapper_counts "mapper 0: 1\nmapper 5: 1\n")
+set(declared_counts "declared mapper 0: 1\ndeclared mapper 5: 1\n")
 set(mapper_outcomes
   "  0 ran non-silent=0 ran silent=1 refused=0 jammed=0 timed out=0 crashed=0 failed=0\n")
 string(APPEND mapper_outcomes
   "  5 ran non-silent=1 ran silent=0 refused=0 jammed=0 timed out=0 crashed=0 failed=0\n")
+set(declared_outcomes
+  "  0 ran non-silent=0 ran silent=1 refused=0 jammed=0 timed out=0 crashed=0 failed=0\n")
+string(APPEND declared_outcomes
+  "  5 ran non-silent=1 ran silent=0 refused=0 jammed=0 timed out=0 crashed=0 failed=0\n")
 expect_report(mapper "${out}" 2 60 1:60 60 none 1 1 0 0 0 0 0 0 2 0 0 0 0 2
-  "${mapper_counts}" "${mapper_outcomes}" 0 2 0 "")
+  "${mapper_counts}" "${declared_counts}" "${mapper_outcomes}" "${declared_outcomes}" 0 2 0 "")
 read_text("${out}/titles.tsv" tsv)
-foreach(row IN ITEMS "ran non-silent\tntsc\tdefault\t5\t5\t\tmmc5.nes"
-    "ran silent\tntsc\tdefault\t0\t0\t\tnesteroids.nes")
+foreach(row IN ITEMS "ran non-silent\tntsc\tdefault\t5\t5\t\t\tmmc5.nes"
+    "ran silent\tntsc\tdefault\t0\t0\t\t\tnesteroids.nes")
   string(FIND "${tsv}" "${row}\n" position)
   if(position EQUAL -1)
     message(FATAL_ERROR "runner.sweep mapper: titles.tsv lacks '${row}':\n${tsv}")
@@ -321,10 +342,12 @@ run_sweep("${FIXTURE}" "${one}" "${out}" -DFRAMES=600 -DPRESS=Start@30)
 expect_success(press)
 expect_report(press "${out}" 1 600 61:600 60 Start@30 1 0 0 0 0 0 0 1 0 0 0 0 1 0
   "mapper 0: 1\n"
+  "declared mapper 0: 1\n"
+  "  0 ran non-silent=1 ran silent=0 refused=0 jammed=0 timed out=0 crashed=0 failed=0\n"
   "  0 ran non-silent=1 ran silent=0 refused=0 jammed=0 timed out=0 crashed=0 failed=0\n"
   1 0 0 "")
 read_text("${out}/titles.tsv" tsv)
-if(NOT tsv STREQUAL "ran non-silent\tpal\tname\t0\t0\t\tone.nes\n")
+if(NOT tsv STREQUAL "ran non-silent\tpal\tname\t0\t0\t\t\tone.nes\n")
   message(FATAL_ERROR "runner.sweep press: titles.tsv differs:\n${tsv}")
 endif()
 
@@ -333,7 +356,9 @@ run_sweep("${RUNNER}" "${one}" "${out}" -DFRAMES=4294967295 -DTIMEOUT=1)
 expect_success(timeout)
 expect_report(timeout "${out}" 1 4294967295 61:4294967295 1 Start@120 0 0 0 0 1 0 0 0 0 1 0 0 0 0
   "mapper none: 1\n"
+  "declared mapper 0: 1\n"
   "  none ran non-silent=0 ran silent=0 refused=0 jammed=0 timed out=1 crashed=0 failed=0\n"
+  "  0 ran non-silent=0 ran silent=0 refused=0 jammed=0 timed out=1 crashed=0 failed=0\n"
   0 0 0 "")
 
 set(out "${WORK}/out-crash")
@@ -341,7 +366,9 @@ run_sweep("${FIXTURE}" "${one}" "${out}" -DFRAMES=60 -DPRESS=)
 expect_success(crash)
 expect_report(crash "${out}" 1 60 1:60 60 none 0 0 0 0 0 1 0 0 0 1 0 0 0 0
   "mapper none: 1\n"
+  "declared mapper 0: 1\n"
   "  none ran non-silent=0 ran silent=0 refused=0 jammed=0 timed out=0 crashed=1 failed=0\n"
+  "  0 ran non-silent=0 ran silent=0 refused=0 jammed=0 timed out=0 crashed=1 failed=0\n"
   0 0 0 "")
 
 set(out "${WORK}/out-seeds")
@@ -473,6 +500,8 @@ run_sweep("${RUNNER}" "${one}" "${out}" -DFRAMES=60 -DPRESS=)
 expect_success(hard-linked)
 expect_report(hard-linked "${out}" 1 60 1:60 60 none 0 1 0 0 0 0 0 0 1 0 0 0 0 1
   "mapper 0: 1\n"
+  "declared mapper 0: 1\n"
+  "  0 ran non-silent=0 ran silent=1 refused=0 jammed=0 timed out=0 crashed=0 failed=0\n"
   "  0 ran non-silent=0 ran silent=1 refused=0 jammed=0 timed out=0 crashed=0 failed=0\n"
   0 1 0 "")
 expect_library_unchanged(hard-linked)
@@ -483,10 +512,12 @@ run_sweep("${RUNNER}" lib-one out-mixed -DFRAMES=600)
 expect_success(again)
 expect_report(again "${out}" 1 600 61:600 60 Start@120 0 1 0 0 0 0 0 0 1 0 0 0 0 1
   "mapper 0: 1\n"
+  "declared mapper 0: 1\n"
+  "  0 ran non-silent=0 ran silent=1 refused=0 jammed=0 timed out=0 crashed=0 failed=0\n"
   "  0 ran non-silent=0 ran silent=1 refused=0 jammed=0 timed out=0 crashed=0 failed=0\n"
   0 1 0 "")
 read_text("${out}/titles.tsv" tsv)
-if(NOT tsv STREQUAL "ran silent\tntsc\tdefault\t0\t0\t\tone.nes\n")
+if(NOT tsv STREQUAL "ran silent\tntsc\tdefault\t0\t0\t\t\tone.nes\n")
   message(FATAL_ERROR "runner.sweep again: titles.tsv differs:\n${tsv}")
 endif()
 expect_library_unchanged(again)
