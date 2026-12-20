@@ -273,10 +273,8 @@ static enum nesturbator_cartridge_check check_image(const uint8_t *image, size_t
     /* iNES v1 and NES v2 header/layout rules are documented by NESdev. [HWP 14] */
     nes2 = (image[7] & 0x0cu) == 0x08u;
     layout->nes2 = nes2;
-    if ((image[7] & 0x0cu) == 0x04u || (image[7] & 0x0cu) == 0x0cu)
-        return NESTURBATOR_CART_CHECK_FLAGS7;
-    /* The declared mapper is read before the four-screen and range refusals,
-       so their info still carries it. */
+    /* The declared mapper is a pure read of bytes 6-8, so it is taken before every refusal
+       that follows, including the flags-7 one, and each refusal's info still carries it. */
     mapper = (uint16_t)((image[6] >> 4) | (image[7] & 0xf0u));
     if (nes2) {
         mapper = (uint16_t)(mapper | ((image[8] & 0x0fu) << 8));
@@ -284,6 +282,8 @@ static enum nesturbator_cartridge_check check_image(const uint8_t *image, size_t
     }
     layout->mapper = mapper;
     layout->submapper = submapper;
+    if ((image[7] & 0x0cu) == 0x04u || (image[7] & 0x0cu) == 0x0cu)
+        return NESTURBATOR_CART_CHECK_FLAGS7;
     layout->four_screen = (image[6] & 0x08u) != 0u;
     if (layout->four_screen)
         return NESTURBATOR_CART_CHECK_FOUR_SCREEN;
@@ -632,6 +632,14 @@ nesturbator_status nesturbator_load_cartridge_board(nesturbator *inst, const voi
     return load_cartridge(inst, data, size, preference, 1, board);
 }
 
+/* The info's size fields are 32-bit. A NES 2.0 exponent-form header can declare a size at or
+   above 4 GiB, which the loader refuses; the field then reports UINT32_MAX rather than wrapping
+   to 0, so the sentence never says "PRG size 0" about a huge image. */
+static uint32_t size_field(size_t value)
+{
+    return value > UINT32_MAX ? UINT32_MAX : (uint32_t)value;
+}
+
 nesturbator_status nesturbator_check_cartridge_image(const void *data, size_t size,
                                                      enum nesturbator_board board,
                                                      enum nesturbator_region_preference preference,
@@ -668,12 +676,12 @@ nesturbator_status nesturbator_check_cartridge_image(const void *data, size_t si
     info.check = (uint32_t)check;
     info.mapper = layout.mapper;
     info.submapper = layout.submapper;
-    info.prg_size = (uint32_t)layout.prg_size;
-    info.chr_size = (uint32_t)layout.chr_size;
-    info.ram_work = (uint32_t)layout.ram_work;
-    info.ram_nv = (uint32_t)layout.ram_nv;
-    info.chr_nv = (uint32_t)layout.chr_nv;
-    info.trainer_size = (uint32_t)layout.trainer_size;
+    info.prg_size = size_field(layout.prg_size);
+    info.chr_size = size_field(layout.chr_size);
+    info.ram_work = size_field(layout.ram_work);
+    info.ram_nv = size_field(layout.ram_nv);
+    info.chr_nv = size_field(layout.chr_nv);
+    info.trainer_size = size_field(layout.trainer_size);
     info.battery = (uint32_t)layout.battery;
     info.chr_is_ram = (uint32_t)layout.chr_is_ram;
     info.four_screen = (uint32_t)layout.four_screen;

@@ -367,6 +367,31 @@ static void check_causes(void)
               NESTURBATOR_CART_CHECK_FILE_LENGTH, LENGTH);
     CAUSE_ROW(size + 1u, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
               NESTURBATOR_CART_CHECK_FILE_LENGTH, LENGTH);
+
+    /* The info's size fields saturate rather than wrap: a NES 2.0 exponent-form header that
+       declares 4 GiB is refused, and the sentence must not report "PRG size 0" about it. */
+    size = build(0u, 1u, 1u, 1u);
+    image[4] = 0x80u;                                 /* exponent 32, multiplier 1 => 4 GiB */
+    image[9] = (uint8_t)((image[9] & 0xf0u) | 0x0fu); /* exponent form for the PRG size */
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE,
+              "mapper 0 PRG size 4294967295 is not "
+              "supported");
+
+    /* The declared mapper is read before the flags-7 refusal, so that info carries it too. */
+    size = build(2u, 2u, 1u, 0u);
+    image[7] = (uint8_t)((image[7] & 0x0fu) | 0x04u);
+    {
+        nesturbator_cartridge_check_info info;
+
+        memset(&info, 0, sizeof info);
+        info.size = (uint32_t)sizeof info;
+        CHECK(nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_DEFAULT, AUTO,
+                                                NESTURBATOR_LOAD_MODE_REGIONAL,
+                                                &info) == NESTURBATOR_OK);
+        CHECK(info.check == NESTURBATOR_CART_CHECK_FLAGS7);
+        CHECK(info.mapper == 2u);
+    }
 }
 
 static void check_malformed(void)

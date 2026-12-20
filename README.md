@@ -2420,7 +2420,7 @@ cause token and, as its reason, the refusal sentence; the other rows leave the c
 reason is the refusal sentence, the fallback notice, or for a failed title the runner's first
 error line, and empty otherwise.
 
-A loaded title's declared mapper must equal the mapper the runner reported. A disagreement means
+A title that ran to completion (the runner exited 0) must have the mapper its own header declares equal the mapper the runner reported. A disagreement means
 the runner and the image do not describe the same cartridge, so the sweep fails and names that
 title; this is the one exception to titles never reaching the console. Titles otherwise appear
 only in the output folder, so keep that folder private if the list of games is. An interrupted run
