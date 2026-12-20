@@ -1199,6 +1199,17 @@ commit and remains eligible for full validation. Main-push Nightly remains
 enabled. The offline `hygiene.ci_release_push_policy` check and its self-test
 verify the source-level routing and release gates; they do not exercise hosted
 GitHub execution.
+The `Release` workflow runs a `preflight` before the six-platform CI. It
+requires the release tag format, the pushed commit, `main` ancestry,
+`version.txt` and exactly one draft release, so a wrong identity fails before
+any runner starts, and the matrix does not run at all when no release was
+created. A final `Release required` job fails the run unless every job
+succeeded, or the only skips are `ci` and `publish` on a push that created no
+release. A separate `Release recovery` workflow, dispatched from the release
+tag, finishes publishing a draft whose complete, attested 20-asset set is
+already attached; `rehearse: true` verifies it and publishes nothing. See
+[`docs/releases.md`](docs/releases.md#finishing-an-interrupted-release) for the
+command.
 The AccuracyCoin build-input fingerprint treats only the three
 `NESTURBATOR_VERSION_*` numbers as release metadata; every other public-header
 byte and fingerprinted input stays exact. Nightly excludes the label from its
