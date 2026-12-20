@@ -32,11 +32,14 @@ sub_git() {
     git -C .planning "$@"
 }
 
+# A pre-commit hook cannot read the message of the commit it is running for:
+# git writes COMMIT_EDITMSG only after pre-commit, so the file still holds the
+# PREVIOUS commit's message (verified 2026-12-19). Reusing it mislabels the
+# planning commit, so use one stable message. The content is what matters; the
+# public commit that carries the pointer is the association.
 if [ -n "$(sub_git status --porcelain)" ]; then
-  message=$(head -n 1 "$(git rev-parse --git-dir)/COMMIT_EDITMSG" 2>/dev/null || true)
-  [ -n "$message" ] || message="planning: sync"
   sub_git add -A
-  sub_git -c core.hooksPath=/dev/null commit -q -m "$message"
+  sub_git -c core.hooksPath=/dev/null commit -q -m "chore(planning): sync private planning submodule"
 fi
 
 git add .planning
