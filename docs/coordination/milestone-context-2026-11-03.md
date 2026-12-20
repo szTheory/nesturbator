@@ -369,3 +369,27 @@ button names and gives a reason for a refused game; the runner gains
 moved its experimental NES release package to v0.1.35 and keeps its source
 route on v0.1.12. Any further move remains LibFuturo's. No Nesturbator provider
 gap is known. The next Nesturbator scope is not yet approved.
+
+## v25, v26 and the v27 opening
+
+v25 "European games play right" shipped in v0.1.40–v0.1.42: Auto selects PAL
+from a European content name in both hosts, mapper 9/0 loads under PAL, the PAL
+border is drawn in the core, and the sweep reports region, source and cause.
+v26 "Castlevania III plays" shipped in v0.1.52: mapper 5 is an owned board,
+both Castlevania III releases boot to play (Europe at PAL), save state format
+14 and behaviour revision 29, and the sweep attributes each title to its
+mapper. Neither milestone changed the public API or ABI.
+
+v27 "The latch boards play" adds iNES mappers 11, 66, 79 and 87 (one-byte
+latch boards, no IRQ, expansion audio, battery or CHR RAM), makes the sweep
+read each image's declared mapper and name every refusal cause, and moves save
+state format 14 to 15 and behaviour revision 29 to 30. It changes no public
+API or ABI. Consumers that persist save states must expect format 15 to refuse
+older states, as with every prior board milestone.
+
+LibFuturo at `c28d1ba8` shipped browser-host v2.5 and selected browser-host
+v2.6, the low-latency audio and input redesign. Its intake table records
+Nesturbator v0.1.46 as the latest published release and defers a bump because
+v2.6 changes no core audio or input API. No Nesturbator provider gap is known.
+Its pin refresh, wasm32 consumer check and player qualification remain
+LibFuturo's.
