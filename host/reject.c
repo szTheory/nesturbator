@@ -105,10 +105,10 @@ void nesturbator_host_reject_reason_info(const nesturbator_cartridge_check_info 
                                          enum nesturbator_region_preference preference,
                                          enum nesturbator_host_front front, char *out, size_t cap)
 {
-    if (info == NULL) {
-        generic(out, cap);
-        return;
-    }
+    const nesturbator_cartridge_check_info none = {0}; /* check 0 is OK: the generic line */
+
+    if (info == NULL)
+        info = &none;
     /* Every refusal on the FC-GMK board keeps the board-wide sentence it prints today. */
     if (board == NESTURBATOR_BOARD_FC_GMK && info->check != NESTURBATOR_CART_CHECK_OK &&
         info->check <= NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED) {
@@ -229,8 +229,8 @@ void nesturbator_host_reject_reason(const uint8_t *data, size_t size, enum nestu
     if (nesturbator_check_cartridge_image(data, size, board, preference,
                                           NESTURBATOR_LOAD_MODE_REGIONAL,
                                           &info) != NESTURBATOR_OK) {
-        generic(out, cap);
-        return;
+        /* check 0 is OK, so the formatter writes the defensive generic line. */
+        info.check = NESTURBATOR_CART_CHECK_OK;
     }
     nesturbator_host_reject_reason_info(&info, board, preference, front, out, cap);
 }
