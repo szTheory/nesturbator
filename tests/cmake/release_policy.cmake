@@ -6,10 +6,10 @@ endif()
 
 # Canonical gate lines. Edit together with .github/workflows/release.yml: the
 # check is exact, so any extra condition or reformatting fails on purpose.
-set(RELEASE_PUBLISH_NEEDS "    needs: [release-please, ci]")
-set(RELEASE_PUBLISH_IF "    if: needs.release-please.outputs.release_created == 'true'")
-set(RELEASE_CI_NEEDS "    needs: release-please")
-set(RELEASE_CI_IF "    if: needs.release-please.outputs.release_created == 'true'")
+set(RELEASE_PUBLISH_NEEDS "    needs: [release-please, preflight, ci]")
+set(RELEASE_PUBLISH_IF "    if: needs.preflight.outputs.release_created == 'true'")
+set(RELEASE_CI_NEEDS "    needs: [release-please, preflight]")
+set(RELEASE_CI_IF "    if: needs.preflight.outputs.release_created == 'true'")
 
 # Keep ';', '[' and ']' from splitting or merging list elements (a shell line
 # such as `for c in a b; do` must stay one line).
@@ -258,8 +258,8 @@ if(SELFTEST)
     override_mutation "${config}")
   expect_rejected("a changelog override" "${override_mutation}" "${workflow}")
 
-  set(gate_condition "needs.release-please.outputs.release_created == 'true'")
-  set(publish_needs "    needs: [release-please, ci]\n")
+  set(gate_condition "needs.preflight.outputs.release_created == 'true'")
+  set(publish_needs "    needs: [release-please, preflight, ci]\n")
   set(publish_gate "${publish_needs}    if: ${gate_condition}\n")
 
   mutate(m "appended || always()" "${publish_gate}"
@@ -286,16 +286,20 @@ if(SELFTEST)
   expect_rejected("a duplicated publish if" "${config}" "${m}")
 
   mutate(m "dropped needs" "${publish_gate}"
-    "    needs: [release-please]\n    if: ${gate_condition}\n")
+    "    needs: [release-please, preflight]\n    if: ${gate_condition}\n")
   expect_rejected("a publish job that dropped ci" "${config}" "${m}")
 
   mutate(m "reordered needs" "${publish_gate}"
-    "    needs: [ci, release-please]\n    if: ${gate_condition}\n")
+    "    needs: [ci, preflight, release-please]\n    if: ${gate_condition}\n")
   expect_rejected("reordered publish needs" "${config}" "${m}")
 
-  mutate(m "ci widened" "    needs: release-please\n    if: ${gate_condition}\n"
-    "    needs: release-please\n    if: ${gate_condition} || always()\n")
+  mutate(m "ci widened" "    needs: [release-please, preflight]\n    if: ${gate_condition}\n"
+    "    needs: [release-please, preflight]\n    if: ${gate_condition} || always()\n")
   expect_rejected("a widened ci job condition" "${config}" "${m}")
+
+  mutate(m "publish keyed on release-please" "${publish_gate}"
+    "${publish_needs}    if: needs.release-please.outputs.release_created == 'true'\n")
+  expect_rejected("a publish gate keyed on release-please instead of preflight" "${config}" "${m}")
 
   mutate(m "step if" "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n"
     "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n        if: always()\n")
