@@ -17,6 +17,10 @@
  *                            line without the mapper= field, as a runner from before that field
  *   sweep_fixture ... --rom FILE ... --press BUTTON@FRAME
  *                            answers a pressed title run: PAL from the name, and non-silent
+ *   sweep_fixture ... --rom FILE ...
+ *                            with a mapper override set in the environment, answers a title run
+ *                            that reports mapper 5, so that a sweep can prove it compares the
+ *                            runner's mapper with the one the image declares
  *   sweep_fixture ...        anything else aborts: a runner that crashes
  */
 #include <stdio.h>
@@ -122,6 +126,13 @@ int main(int argc, char **argv)
         else
             puts("info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default "
                  "mapper=none");
+        puts("audio frames 1-1 silent");
+        return 0;
+    }
+    /* A title run whose reported mapper differs from the image's own, so that the sweep's
+     * header-versus-runner comparison is exercised. */
+    if (getenv("SWEEP_FIXTURE_WRONG_MAPPER") != NULL) {
+        puts("info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=5");
         puts("audio frames 1-1 silent");
         return 0;
     }

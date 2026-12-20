@@ -2404,12 +2404,15 @@ names its first error line instead.
 source counts, one `mapper <m>: <n>` line per mapper in numeric order (`none` first), an
 `outcomes by mapper:` block that splits the seven outcomes by mapper, `pal by name` (a PAL chosen
 from the file name), `ntsc by default`, `pal name fell back to ntsc`, then the refusal reasons.
-`OUT/titles.tsv` holds six tab-separated columns for each title: the outcome, the region, the
-source, the mapper, a reason and the path relative to `LIBRARY` (a tab or line break inside a
-name is written as a space). A title that never loaded has mapper `none`; a loaded title carries
-the mapper the runner reported on its `--info` line. The reason is the refusal sentence, the
+`OUT/titles.tsv` holds seven tab-separated columns for each title: the outcome, the region, the
+source, the loader mapper, the declared mapper, a reason and the path relative to `LIBRARY` (a tab
+or line break inside a name is written as a space). A title that never loaded has loader mapper
+`none`; a loaded title carries the mapper the runner reported on its `--info` line. The declared
+mapper is read from the image's own 16-byte header, independently of the runner; a file shorter
+than 16 bytes or without the NES magic declares `none`. The reason is the refusal sentence, the
 fallback notice, or for a failed title the runner's first error line, and empty otherwise. Titles
-appear only in the output folder, never on the console, so keep that folder private if the list
+appear only in the output folder, never on the console — except that a loaded title whose declared
+mapper differs from the runner's is named in the failure — so keep that folder private if the list
 of games is. An interrupted run leaves `report.txt` empty and `titles.tsv` partial, and it
 leaves `OUT/sweep-work` behind: remove that folder by hand before the next run.
 

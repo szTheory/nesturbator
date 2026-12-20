@@ -12,8 +12,8 @@
 #
 # The library is only read. The script writes OUT/report.txt, OUT/titles.tsv and the folder
 # OUT/sweep-work, which it makes itself and removes; it deletes nothing else but an earlier run's
-# two result files. Titles appear only
-# in titles.tsv, never on the console.
+# two result files. Titles appear only in titles.tsv, never on the console, except that a loaded
+# title whose header and runner disagree on the mapper is named in that failure.
 
 cmake_minimum_required(VERSION 3.25)
 
@@ -83,6 +83,32 @@ function(sweep_resolve path out_var)
     string(REGEX REPLACE "/$" "" real "${real}")
   endif()
   set(${out_var} "${real}${tail}" PARENT_SCOPE)
+endfunction()
+
+# sweep_declared_mapper: the mapper an image's own header declares, read here rather than taken
+# from the runner. Source: NESdev Wiki "INES" (flags 6 and 7) and "NES 2.0" (bits 2-3 of byte 7
+# equal 0b10 in a NES 2.0 header; byte 8's low nibble holds mapper bits 8-11). Bytes, not text: a
+# file shorter than 16 bytes, or one without the NES magic, reports none and the run continues.
+function(sweep_declared_mapper path out_var)
+  set(declared none)
+  if(NOT IS_DIRECTORY "${path}" AND EXISTS "${path}")
+    file(READ "${path}" header_hex HEX LIMIT 16)
+    string(LENGTH "${header_hex}" header_len)
+    if(header_len GREATER 31 AND header_hex MATCHES "^4e45531a")
+      string(SUBSTRING "${header_hex}" 12 2 b6_hex)
+      string(SUBSTRING "${header_hex}" 14 2 b7_hex)
+      string(SUBSTRING "${header_hex}" 16 2 b8_hex)
+      math(EXPR b6 "0x${b6_hex}")
+      math(EXPR b7 "0x${b7_hex}")
+      math(EXPR b8 "0x${b8_hex}")
+      math(EXPR declared "(${b6} >> 4) | (${b7} & 0xf0)")
+      math(EXPR nes2_flag "${b7} & 0x0c")
+      if(nes2_flag EQUAL 8)
+        math(EXPR declared "${declared} | ((${b8} & 0x0f) << 8)")
+      endif()
+    endif()
+  endif()
+  set(${out_var} "${declared}" PARENT_SCOPE)
 endfunction()
 
 # Whether path is base or lies inside it. Letter case is ignored, so that a file system that
@@ -242,6 +268,7 @@ foreach(title IN LISTS titles)
   math(EXPR index "${index} + 1")
   set(save "${work}/${index}")
   file(MAKE_DIRECTORY "${save}")
+  sweep_declared_mapper("${root}/${title}" declared)
   execute_process(
     COMMAND "${runner}" --rom "${root}/${title}" --frames ${FRAMES}
       --audio-window ${WINDOW} --save-dir "${save}" --info ${press_arg}
@@ -260,6 +287,16 @@ foreach(title IN LISTS titles)
     set(region "${CMAKE_MATCH_2}")
     set(source "${CMAKE_MATCH_3}")
     set(mapper "${CMAKE_MATCH_4}")
+  endif()
+
+  # A title that loaded must have the mapper its own header declares. A disagreement means the
+  # runner's mapper and the image do not describe the same cartridge, so the measurement is
+  # unsound; the failure names the title, the one console message that does.
+  if(rc EQUAL 0)
+    if(NOT declared MATCHES "^[0-9]+$" OR NOT declared EQUAL mapper)
+      message(FATAL_ERROR
+        "sweep: ${title} declares mapper ${declared} but the runner loaded mapper ${mapper}")
+    endif()
   endif()
 
   # A result that is not a number is CMake's description of a timeout or a fatal signal. The
@@ -341,7 +378,7 @@ foreach(title IN LISTS titles)
   # A tab or a line break in a name would break the row.
   string(REGEX REPLACE "[\t\r\n]" " " row_title "${title}")
   file(APPEND "${out_dir}/titles.tsv"
-    "${outcome}\t${region}\t${source}\t${mapper}\t${reason}\t${row_title}\n")
+    "${outcome}\t${region}\t${source}\t${mapper}\t${declared}\t${reason}\t${row_title}\n")
 endforeach()
 file(REMOVE_RECURSE "${work}")
 
