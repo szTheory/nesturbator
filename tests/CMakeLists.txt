@@ -135,11 +135,11 @@ nesturbator_runner_test(NAME runner.reject.mapper
 nesturbator_runner_test(NAME runner.reject.generic
   ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/mmc3-prg-8k --frames 1
   EXIT 1 IGNORE_STDOUT
-  EXPECT_ERR "${NESTURBATOR_MAPPER_LIST}")
+  EXPECT_ERR "nesturbator-run: mapper 4 PRG size 8192 is not supported")
 nesturbator_runner_test(NAME runner.reject.truncated
   ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/truncated-header --frames 1
   EXIT 1 IGNORE_STDOUT
-  EXPECT_ERR "${NESTURBATOR_MAPPER_LIST}")
+  EXPECT_ERR "nesturbator-run: not an iNES image: the file is shorter than 16 bytes, above 64 MiB, or lacks the NES magic")
 
 # FRAME-03 / D-16: --dump-frame writes the test card as a 256x240 P6 image
 # (15 header bytes + 256*240*3) while the hash line stays over the native
