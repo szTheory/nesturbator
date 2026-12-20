@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.53](https://github.com/szTheory/nesturbator/compare/v0.1.52...v0.1.53) (2026-12-20)
+
+
+### Features
+
+* **63:** the sweep names every refusal cause ([#195](https://github.com/szTheory/nesturbator/issues/195)) ([a47f76c](https://github.com/szTheory/nesturbator/commit/a47f76c16b988cc381f00378fb86d7522fc2b6e9))
+
 ## [0.1.52](https://github.com/szTheory/nesturbator/compare/v0.1.51...v0.1.52) (2026-12-19)
 
 
