@@ -59,8 +59,8 @@ NROM-256 image with 32 KiB PRG ROM and CHR RAM. The regional loader has a
 separate admission contract.
 
 A successful load establishes the cartridge. Reset is a soft console reset;
-unload removes the cartridge. A malformed or unsupported replacement returns
-`NESTURBATOR_ERR_CARTRIDGE` and leaves the active session unchanged. A
+unload removes the cartridge. A refused replacement returns
+`NESTURBATOR_ERR_CARTRIDGE` with a named cause and leaves the active session unchanged. A
 successful later load replaces it. With no cartridge the core supplies its
 test pattern and silence using NTSC timing; this does not qualify a game.
 

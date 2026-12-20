@@ -251,11 +251,11 @@ run_sweep("${RUNNER}" "${mixed}" "${out}" -DFRAMES=600 -DWINDOW=1:600 -DPRESS=)
 expect_success(mixed)
 # Sorted by sentence.
 set(reasons "  1 four-screen cartridges are not supported\n")
-string(APPEND reasons "  1 malformed or unsupported cartridge (status 7), supported mappers are "
-  "0, 1, 2, 3, 4, 5, 7 and 9\n")
 string(APPEND reasons "  2 mapper 118 is not supported, supported mappers are "
   "0, 1, 2, 3, 4, 5, 7 and 9\n")
 string(APPEND reasons "  1 mapper 4 submapper 4 is not supported with PAL timing\n")
+string(APPEND reasons "  1 not an iNES image: the file is shorter than 16 bytes, above 64 MiB, "
+  "or lacks the NES magic\n")
 set(mapper_counts "mapper none: 6\nmapper 0: 4\nmapper 4: 1\n")
 set(mapper_outcomes "  none ran non-silent=0 ran silent=0 refused=5 jammed=0 timed out=0 crashed=0 failed=1\n")
 string(APPEND mapper_outcomes

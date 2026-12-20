@@ -229,11 +229,10 @@ endif()
 # The one sentence both hosts print when a name-picked PAL loads only at NTSC.
 set(fallback_notice "the file name selects PAL, but this cartridge loads only at NTSC; running it at NTSC")
 
-# The sentences of host/reject.c, anchored at the start of the runner's line so that a path in
-# another message cannot pass for one.
-set(refusal "(mapper [0-9]+ (submapper [0-9]+ |CHR RAM |trainer |PRG size [0-9]+ |CHR size [0-9]+ )?is not supported|four-screen |MMC6 |Dendy timing |FC-GMK profile ")
-string(APPEND refusal "refused|malformed or unsupported|unrecognised header format|")
-string(APPEND refusal "region conflict|iNES 1 header|file length does not match)")
+# The runner names a refusal with a stable cause token and then the sentence from host/reject.c,
+# anchored at the start of its output so that a path in another message cannot pass for one. The
+# cause token is the stable key; the sentence stays the readable detail in the report.
+set(refusal "(^|\n)nesturbator-run: cause=([a-z0-9-]+) ([^\n]*)")
 
 set(index 0)
 foreach(title IN LISTS titles)
@@ -276,9 +275,9 @@ foreach(title IN LISTS titles)
     set(outcome "ran non-silent")
   elseif(rc EQUAL 1 AND stderr MATCHES "(^|\n)nesturbator-run: JAM stopped replay")
     set(outcome "jammed")
-  elseif(rc EQUAL 1 AND stderr MATCHES "(^|\n)nesturbator-run: ${refusal}[^\n]*")
+  elseif(rc EQUAL 1 AND stderr MATCHES "${refusal}")
     set(outcome "refused")
-    string(REGEX REPLACE "^\n?nesturbator-run: " "" reason "${CMAKE_MATCH_0}")
+    set(reason "${CMAKE_MATCH_3}")
     string(REPLACE ";" "," reason "${reason}")
     string(MD5 key "${reason}")
     if(NOT DEFINED "reason_${key}")

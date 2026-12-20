@@ -1255,11 +1255,26 @@ int main(int argc, char **argv)
             if (st != NESTURBATOR_ERR_CARTRIDGE)
                 fprintf(stderr, "nesturbator-run: cannot load cartridge (status %d)\n", (int)st);
             else {
-                /* Why a cartridge was refused (D-15). */
+                /* Why a cartridge was refused (D-15), named by the loader's own check. The
+                   diagnostic reports the mode the load used: the strict loader for the
+                   AccuracyCoin pages, the regional loader otherwise. */
                 char reason[256];
-                nesturbator_host_reject_reason(bytes, size, opt.board, effective,
-                                               NESTURBATOR_HOST_RUNNER, reason, sizeof reason);
-                fprintf(stderr, "nesturbator-run: %s\n", reason);
+                nesturbator_cartridge_check_info info;
+                const int strict = opt.accuracy_page != 0u || opt.accuracy_observe_page != 0u;
+                const enum nesturbator_board diag_board =
+                    strict ? NESTURBATOR_BOARD_DEFAULT : opt.board;
+                const enum nesturbator_region_preference diag_preference =
+                    strict ? NESTURBATOR_REGION_PREFERENCE_AUTO : effective;
+
+                memset(&info, 0, sizeof info);
+                info.size = (uint32_t)sizeof info;
+                (void)nesturbator_check_cartridge_image(
+                    bytes, size, diag_board, diag_preference,
+                    strict ? NESTURBATOR_LOAD_MODE_STRICT : NESTURBATOR_LOAD_MODE_REGIONAL, &info);
+                nesturbator_host_reject_reason_info(&info, diag_board, diag_preference,
+                                                    NESTURBATOR_HOST_RUNNER, reason, sizeof reason);
+                fprintf(stderr, "nesturbator-run: cause=%s %s\n",
+                        nesturbator_host_cause_token(info.check), reason);
             }
             free(bytes);
             nesturbator_destroy(inst);

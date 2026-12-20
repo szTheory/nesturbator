@@ -729,7 +729,9 @@ void nesturbator_destroy(nesturbator *inst);
    cartridge untouched. Allocation failure returns NESTURBATOR_ERR_NO_MEMORY. A loaded image starts
    the CPU at the reset vector read through the board's power-on banks. An image whose mapper has no
    board is refused before any allocation. The diagnostic above reports which check refused an
-   image, without an instance. Every rejection returns
+   image, without an instance. Every loader check has a named value in
+   enum nesturbator_cartridge_check, so a host can name the refusal; a host's generic fallback
+   sentence is a defensive default that no reachable refusal produces. Every rejection returns
    NESTURBATOR_ERR_CARTRIDGE with the instance unchanged. Unload releases
    cartridge state. */
 /* MMC5 limits: the board implements all four PRG modes, all four CHR modes with 1 KiB pages and the

@@ -1900,31 +1900,47 @@ submapper 0 only.
 The loader validates the entire image before allocating
 cartridge state. It rejects unsupported mapper, console, region, RAM and ROM
 geometries, truncation, trailing bytes, and images larger than 64 MiB; the
-runner prints a diagnostic on stderr and exits 1 for rejected content. It names the
-reason: `nesturbator-run: four-screen cartridges are not supported`,
-`nesturbator-run: MMC6 (mapper 4, submapper 1) is not supported`,
-`nesturbator-run: mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk`,
-`nesturbator-run: mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9`,
-`nesturbator-run: mapper 5 submapper S is not supported`,
-`nesturbator-run: mapper 5 CHR RAM is not supported`,
-`nesturbator-run: mapper 5 trainer is not supported`,
-`nesturbator-run: mapper 5 PRG size N is not supported`,
-`nesturbator-run: mapper 5 CHR size N is not supported`,
-`nesturbator-run: unrecognised header format in flags 7`,
-`nesturbator-run: Dendy timing is not supported`,
-`nesturbator-run: region conflict: the header declares NTSC, the region preference is PAL` (or the
-reverse),
-`nesturbator-run: iNES 1 header sets console type or reserved bytes`,
-`nesturbator-run: mapper N is not supported with PAL timing` (only when the same image loads with
-NTSC timing; an NES 2.0 image with a submapper other than 0 reads
-`mapper N submapper S is not supported with PAL timing`), or
-`nesturbator-run: file length does not match the header sizes`.
-Anything that the header and the file size cannot establish, such as a supported mapper with a
-refused layout or a file shorter than the 16-byte header, gets the generic
-`malformed or unsupported cartridge` line naming the same eight mappers. With `--board fc-gmk` a
-refused cartridge with a readable header gets the [FC-GMK profile](#sunsoft-5b-fc-gmk) line
-instead, and one without it gets the generic line. A load that fails for a reason other than the
-cartridge prints `nesturbator-run: cannot load cartridge (status N)`.
+runner prints a diagnostic on stderr and exits 1 for rejected content. Every
+refusal line begins `nesturbator-run: cause=<token> `, where the token is a
+stable, lowercase name for the loader check that refused the image, followed by
+the sentence a player should read:
+
+| Token | Sentence |
+|---|---|
+| `header` | not an iNES image: the file is shorter than 16 bytes, above 64 MiB, or lacks the NES magic |
+| `flags7` | unrecognised header format in flags 7 |
+| `four-screen` | four-screen cartridges are not supported |
+| `mapper-range` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9 |
+| `nes2-reserved` | NES 2.0 header reserved bytes are not zero |
+| `nes2-timing-strict` | the strict loader requires NES 2.0 timing byte 12 to be zero |
+| `dendy` | Dendy timing is not supported |
+| `region-conflict` | region conflict: the header declares NTSC, the region preference is PAL (or the reverse) |
+| `size-field` | the NES 2.0 size fields are out of range |
+| `chr-ram-shape` | the NES 2.0 CHR RAM field is not supported |
+| `ines1-dirty` | iNES 1 header sets console type or reserved bytes |
+| `fc-gmk-header`, `fc-gmk-mapper` | the FC-GMK board's own sentence, described below |
+| `trainer` | mapper N trainer is not supported |
+| `profile-mapper` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9 |
+| `profile-submapper` | mapper N submapper S is not supported, or MMC6 (mapper 4, submapper 1) is not supported |
+| `profile-chr-ram` | mapper N CHR RAM is not supported, or mapper N needs CHR RAM |
+| `profile-chr-size` | mapper N CHR size S is not supported |
+| `profile-prg-size` | mapper N PRG size S is not supported |
+| `profile-ram` | mapper N cartridge RAM shape is not supported |
+| `profile-battery` | mapper N battery-backed RAM is not supported |
+| `pal-board` | mapper N is not supported with PAL timing, or mapper N submapper S is not supported with PAL timing |
+| `file-length` | file length does not match the header sizes |
+| `mapper-unsupported` | defensive; no current image reaches it |
+
+A mapper 69 image is reported as needing the opt-in FC-GMK board:
+`mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk` on the
+runner, and the same advice about the Cartridge board option in the libretro adapter. The generic
+fallback sentence is a defensive default that no reachable refusal produces; every loader check
+has a named token and its own sentence. With `--board fc-gmk` a refused cartridge gets the
+[FC-GMK profile](#sunsoft-5b-fc-gmk) line, whichever check refused it. A load that fails for a
+reason other than the cartridge prints `nesturbator-run: cannot load cartridge (status N)`.
+
+The sweep recognises a refusal by this token, so a title refused by a new check cannot silently
+read as an old one, while its reason column and report keep the sentence.
 
 ```sh
 nesturbator-run --frames N [--rom FILE] [--board fc-gmk] [--region auto|ntsc|pal] [--info]
