@@ -2383,7 +2383,8 @@ The `-D` variables come before `-P`.
 Each title has one of seven outcomes:
 
 - `ran non-silent` and `ran silent`: all frames ran, and the audio window was not or was silent.
-- `refused`: the cartridge was rejected. The report also counts these by reason.
+- `refused`: the cartridge was rejected. The report counts these by declared mapper and by a
+  stable cause token, and the row keeps the sentence as readable detail.
 - `jammed`: the CPU hit a JAM opcode.
 - `timed out`: the run was still going after `TIMEOUT` seconds.
 - `crashed`: the runner ended abnormally.
@@ -2401,20 +2402,30 @@ selected PAL but the cartridge loads only at NTSC, while a title that fell back 
 names its first error line instead.
 
 `OUT/report.txt` holds the settings, the seven outcome counts, the three region counts, the four
-source counts, one `mapper <m>: <n>` line per mapper in numeric order (`none` first), an
-`outcomes by mapper:` block that splits the seven outcomes by mapper, `pal by name` (a PAL chosen
-from the file name), `ntsc by default`, `pal name fell back to ntsc`, then the refusal reasons.
-`OUT/titles.tsv` holds seven tab-separated columns for each title: the outcome, the region, the
-source, the loader mapper, the declared mapper, a reason and the path relative to `LIBRARY` (a tab
-or line break inside a name is written as a space). A title that never loaded has loader mapper
-`none`; a loaded title carries the mapper the runner reported on its `--info` line. The declared
-mapper is read from the image's own 16-byte header, independently of the runner; a file shorter
-than 16 bytes or without the NES magic declares `none`. The reason is the refusal sentence, the
-fallback notice, or for a failed title the runner's first error line, and empty otherwise. Titles
-appear only in the output folder, never on the console — except that a loaded title whose declared
-mapper differs from the runner's is named in the failure — so keep that folder private if the list
-of games is. An interrupted run leaves `report.txt` empty and `titles.tsv` partial, and it
-leaves `OUT/sweep-work` behind: remove that folder by hand before the next run.
+source counts, one `mapper <m>: <n>` line per loader mapper in numeric order (`none` first), one
+`declared mapper <m>: <n>` line per mapper the images' own headers declare in the same order, an
+`outcomes by mapper:` block that splits the seven outcomes by loader mapper, an
+`outcomes by declared mapper:` block that does the same for the declared mapper, `pal by name` (a
+PAL chosen from the file name), `ntsc by default`, `pal name fell back to ntsc`, then the
+`refused by cause:` block: one `<count> <token>` line per cause, sorted by token. The token is the
+stable key; the sentence in each row is readable detail and is never counted.
+
+`OUT/titles.tsv` holds eight tab-separated columns for each title: the outcome, the region, the
+source, the loader mapper, the declared mapper, the cause token, a reason and the path relative to
+`LIBRARY` (a tab or line break inside a name is written as a space). A title that never loaded has
+loader mapper `none`; a loaded title carries the mapper the runner reported on its `--info` line.
+The declared mapper is read from the image's own 16-byte header, independently of the runner; a
+file shorter than 16 bytes or without the NES magic declares `none`. A refused row carries the
+cause token and, as its reason, the refusal sentence; the other rows leave the cause empty. The
+reason is the refusal sentence, the fallback notice, or for a failed title the runner's first
+error line, and empty otherwise.
+
+A loaded title's declared mapper must equal the mapper the runner reported. A disagreement means
+the runner and the image do not describe the same cartridge, so the sweep fails and names that
+title; this is the one exception to titles never reaching the console. Titles otherwise appear
+only in the output folder, so keep that folder private if the list of games is. An interrupted run
+leaves `report.txt` empty and `titles.tsv` partial, and it leaves `OUT/sweep-work` behind: remove
+that folder by hand before the next run.
 
 The library is only read. An `OUT/report.txt` or `OUT/titles.tsv` already there is removed and
 made again, so a link to a title is not written through. Battery saves go to a temporary folder

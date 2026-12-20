@@ -101,7 +101,7 @@ endfunction()
 function(snapshot out_var)
   file(GLOB_RECURSE entries LIST_DIRECTORIES true "${WORK}/lib-names [[]x]/*"
     "${WORK}/lib-mixed/*" "${WORK}/lib-mapper/*" "${WORK}/lib-odd/*" "${WORK}/lib-one/*"
-    "${WORK}/lib-seeds/*")
+    "${WORK}/lib-seeds/*" "${WORK}/lib-boundary/*")
   set(${out_var} "${entries}" PARENT_SCOPE)
 endfunction()
 
@@ -187,6 +187,21 @@ set(mapper_lib "${WORK}/lib-mapper")
 file(MAKE_DIRECTORY "${mapper_lib}")
 add_file("${SOURCE_DIR}/tests/roms/mmc5.nes" "${mapper_lib}/mmc5.nes")
 add_file("${silent_rom}" "${mapper_lib}/nesteroids.nes")
+
+# The iNES 1 mapper-field boundary: mapper 15 has a zero high nibble in byte 7 and no board
+# profile, while mapper 16 sets byte 7 bit 4 and is refused by the default board's mapper range.
+set(boundary "${WORK}/lib-boundary")
+file(MAKE_DIRECTORY "${boundary}")
+execute_process(COMMAND "${FIXTURE}" mapper15 "${boundary}/mapper15.nes" RESULT_VARIABLE rc)
+if(NOT rc STREQUAL "0")
+  message(FATAL_ERROR "runner.sweep: the fixture could not write the mapper-15 image (${rc})")
+endif()
+remember("${boundary}/mapper15.nes")
+execute_process(COMMAND "${FIXTURE}" mapper16 "${boundary}/mapper16.nes" RESULT_VARIABLE rc)
+if(NOT rc STREQUAL "0")
+  message(FATAL_ERROR "runner.sweep: the fixture could not write the mapper-16 image (${rc})")
+endif()
+remember("${boundary}/mapper16.nes")
 
 # macOS metadata files are not titles, and a name cannot break its row.
 set(odd "${WORK}/lib-odd")
@@ -336,6 +351,29 @@ foreach(row IN ITEMS "ran non-silent\tntsc\tdefault\t5\t5\t\t\tmmc5.nes"
   endif()
 endforeach()
 
+# The iNES 1 mapper-field boundary: both images are refused, each by its own check, and the
+# declared mapper is read from the header rather than restated from the loader.
+set(out "${WORK}/out-boundary")
+run_sweep("${RUNNER}" "${boundary}" "${out}" -DFRAMES=60 -DPRESS=)
+expect_success(boundary)
+read_text("${out}/report.txt" report)
+foreach(line IN ITEMS "mapper none: 2" "declared mapper 15: 1" "declared mapper 16: 1"
+    "refused by cause:" "  1 mapper-range" "  1 profile-mapper")
+  string(FIND "${report}" "${line}\n" position)
+  if(position EQUAL -1)
+    message(FATAL_ERROR "runner.sweep boundary: report lacks '${line}':\n${report}")
+  endif()
+endforeach()
+read_text("${out}/titles.tsv" tsv)
+foreach(row IN ITEMS
+    "refused\tunknown\t-\tnone\t15\tprofile-mapper\tmapper 15 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9\tmapper15.nes"
+    "refused\tunknown\t-\tnone\t16\tmapper-range\tmapper 16 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9\tmapper16.nes")
+  string(FIND "${tsv}" "${row}\n" position)
+  if(position EQUAL -1)
+    message(FATAL_ERROR "runner.sweep boundary: titles.tsv lacks '${row}':\n${tsv}")
+  endif()
+endforeach()
+
 # A pressed title run: the fixture answers Start as a game that is heard.
 set(out "${WORK}/out-press")
 run_sweep("${FIXTURE}" "${one}" "${out}" -DFRAMES=600 -DPRESS=Start@30)
@@ -418,6 +456,20 @@ set(ENV{SWEEP_FIXTURE_WRONG_MAPPER} 1)
 run_sweep("${FIXTURE}" "${one}" "${WORK}/out-wrong-mapper" -DFRAMES=60 -DPRESS=)
 expect_failure(wrong-mapper "declares mapper 0 but the runner loaded mapper 5")
 unset(ENV{SWEEP_FIXTURE_WRONG_MAPPER})
+# A completed run whose info line is unreadable fails: a mapper that is not a number, an extra
+# trailing field, and a missing mapper field.
+set(ENV{SWEEP_FIXTURE_BAD_MAPPER} 1)
+run_sweep("${FIXTURE}" "${one}" "${WORK}/out-bad-mapper" -DFRAMES=60 -DPRESS=)
+expect_failure(bad-mapper "the --info line is missing or unreadable")
+unset(ENV{SWEEP_FIXTURE_BAD_MAPPER})
+set(ENV{SWEEP_FIXTURE_EXTRA_FIELD} 1)
+run_sweep("${FIXTURE}" "${one}" "${WORK}/out-extra-field" -DFRAMES=60 -DPRESS=)
+expect_failure(extra-field "the --info line is missing or unreadable")
+unset(ENV{SWEEP_FIXTURE_EXTRA_FIELD})
+set(ENV{SWEEP_FIXTURE_TITLE_NO_MAPPER} 1)
+run_sweep("${FIXTURE}" "${one}" "${WORK}/out-title-no-mapper" -DFRAMES=60 -DPRESS=)
+expect_failure(title-no-mapper "the --info line is missing or unreadable")
+unset(ENV{SWEEP_FIXTURE_TITLE_NO_MAPPER})
 foreach(window IN ITEMS 0:10 10:9 1:601 600)
   run_sweep("${RUNNER}" "${one}" "${out}" -DFRAMES=600 -DWINDOW=${window})
   expect_failure(window-${window} "WINDOW")
