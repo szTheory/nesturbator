@@ -38,14 +38,25 @@ static void row(int line, size_t size, enum nesturbator_board board,
                 const char *expected)
 {
     char reason[256];
+    nesturbator_cartridge_check_info info;
     int status = (int)nesturbator_load_cartridge_board(inst, image, size, board, preference);
+    int diag;
 
+    memset(&info, 0, sizeof info);
+    info.size = (uint32_t)sizeof info;
+    diag = (int)nesturbator_check_cartridge_image(image, size, board, preference,
+                                                  NESTURBATOR_LOAD_MODE_REGIONAL, &info);
     memset(reason, 'x', sizeof reason);
     nesturbator_host_reject_reason(image, size, board, preference, front, reason, sizeof reason);
     if (status != NESTURBATOR_ERR_CARTRIDGE || strcmp(reason, expected) != 0 ||
         strlen(reason) >= 200u) {
         fprintf(stderr, "%s:%d: status %d, reason \"%s\", expected \"%s\"\n", __FILE__, line,
                 status, reason, expected);
+        check_failures++;
+    }
+    if (diag != NESTURBATOR_OK || info.check == NESTURBATOR_CART_CHECK_OK) {
+        fprintf(stderr, "%s:%d: diagnostic status %d, check %u\n", __FILE__, line, diag,
+                (unsigned)info.check);
         check_failures++;
     }
 }
@@ -123,6 +134,18 @@ static void check_boards(void)
 
     image[6] |= 0x08u;
     ROW(size, AUTO, "four-screen cartridges are not supported");
+    /* The diagnostic names the cause and still carries the declared mapper. */
+    {
+        nesturbator_cartridge_check_info info;
+
+        memset(&info, 0, sizeof info);
+        info.size = (uint32_t)sizeof info;
+        CHECK_EQ_U64(nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_DEFAULT, AUTO,
+                                                       NESTURBATOR_LOAD_MODE_REGIONAL, &info),
+                     NESTURBATOR_OK);
+        CHECK_EQ_U64(info.check, NESTURBATOR_CART_CHECK_FOUR_SCREEN);
+        CHECK_EQ_U64(info.mapper, 0u);
+    }
     size = build(4u, 2u, 1u, 1u);
     image[8] = 0x10u;
     ROW(size, AUTO, "MMC6 (mapper 4, submapper 1) is not supported");
@@ -271,11 +294,25 @@ int main(void)
     check_boards();
     check_timing();
     check_length();
-    /* Positive control: the builder's plain NROM image loads. */
+    /* Positive control: the builder's plain NROM image loads, and the
+       diagnostic agrees that the regional loader accepts it. */
     size = nrom(0u);
     CHECK_EQ_U64(
         nesturbator_load_cartridge_board(inst, image, size, NESTURBATOR_BOARD_DEFAULT, AUTO),
         NESTURBATOR_OK);
+    {
+        nesturbator_cartridge_check_info info;
+
+        memset(&info, 0, sizeof info);
+        info.size = (uint32_t)sizeof info;
+        CHECK_EQ_U64(nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_DEFAULT, AUTO,
+                                                       NESTURBATOR_LOAD_MODE_REGIONAL, &info),
+                     NESTURBATOR_OK);
+        CHECK_EQ_U64(info.check, NESTURBATOR_CART_CHECK_OK);
+        CHECK_EQ_U64(info.mapper, 0u);
+        CHECK_EQ_U64(info.prg_size, 16384u);
+        CHECK_EQ_U64(info.chr_size, 8192u);
+    }
     nesturbator_destroy(inst);
     CHECK_DONE();
 }

@@ -24,7 +24,7 @@ nesturbator_status nesturbator__check_size_in(const void *s, uint32_t first, uin
 
 /* Writes min(caller size, ours) bytes of a fully built output struct whose
    own size field already holds the caller's value. */
-static void write_out(void *out, const void *full, uint32_t ours)
+void nesturbator__write_out(void *out, const void *full, uint32_t ours)
 {
     uint32_t size;
     memcpy(&size, out, sizeof size);
@@ -43,7 +43,7 @@ void nesturbator_get_version(nesturbator_version *out)
     v.patch = NESTURBATOR_VERSION_PATCH;
     v.abi = NESTURBATOR_ABI_VERSION;
     v.behaviour_revision = NESTURBATOR_BEHAVIOUR_REVISION;
-    write_out(out, &v, (uint32_t)sizeof v);
+    nesturbator__write_out(out, &v, (uint32_t)sizeof v);
 }
 
 void nesturbator_get_info(const nesturbator *inst, nesturbator_info *out)
@@ -60,7 +60,7 @@ void nesturbator_get_info(const nesturbator *inst, nesturbator_info *out)
     info.sample_rate_num = 48000u;
     info.sample_rate_den = 1u;
     info.mapper = inst->cart.bytes != NULL ? inst->mapper.id : UINT32_MAX;
-    write_out(out, &info, (uint32_t)sizeof info);
+    nesturbator__write_out(out, &info, (uint32_t)sizeof info);
 }
 
 /* The default allocator, used when the config's allocator is all NULL. */

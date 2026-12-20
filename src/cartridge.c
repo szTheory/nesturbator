@@ -25,6 +25,12 @@ struct cartridge_layout {
     size_t chr_nv;
     int battery;
     int chr_is_ram;
+    int four_screen;
+    int nes2;
+    uint32_t mapper;
+    uint8_t submapper;
+    uint8_t timing;       /* NES 2.0 byte 12 bits 0-1, or 0xff for iNES 1 */
+    uint8_t region_known; /* set once a check assigns region */
     enum nesturbator_region region;
 };
 
@@ -99,61 +105,105 @@ static int nes2_ram_size(uint8_t shift, size_t *out)
 }
 
 /* The accepted shapes of each board (BOARD-01): submapper range, PRG size and
-   CHR kind. Every other id has no row and is refused. */
-static int board_profile_ok(uint16_t mapper, uint8_t submapper, size_t prg_size, size_t chr_size,
-                            int chr_is_ram, size_t ram_work, size_t ram_nv, size_t chr_nv,
-                            int battery)
+   CHR kind. Every other id has no row and is refused. Each refusal names the
+   category it belongs to; no comparison or its order changes. */
+static enum nesturbator_cartridge_check board_profile_ok(uint16_t mapper, uint8_t submapper,
+                                                         size_t prg_size, size_t chr_size,
+                                                         int chr_is_ram, size_t ram_work,
+                                                         size_t ram_nv, size_t chr_nv, int battery)
 {
     const int chr_8k_ok = chr_is_ram || chr_size == 8192u;
     const int no_ram = !battery && ram_work == 0u && ram_nv == 0u && chr_nv == 0u;
     /* Boards without RAM rows keep refusing the battery bit and every RAM size. */
     if (mapper != 1u && mapper != 4u && mapper != 5u && !no_ram)
-        return 0;
+        return battery != 0 ? NESTURBATOR_CART_CHECK_PROFILE_BATTERY
+                            : NESTURBATOR_CART_CHECK_PROFILE_RAM;
     switch (mapper) {
     case 0u:
-        return chr_8k_ok && submapper == 0u && (prg_size == 16384u || prg_size == 32768u);
+        if (!chr_8k_ok)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        if (submapper != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (prg_size != 16384u && prg_size != 32768u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        return NESTURBATOR_CART_CHECK_OK;
     case 2u:
         /* UxROM: up to 4 MiB of PRG in 16 KiB banks. */
-        return chr_8k_ok && submapper <= 2u && prg_size != 0u && prg_size % 16384u == 0u &&
-               prg_size <= 4194304u;
+        if (!chr_8k_ok)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        if (submapper > 2u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (prg_size == 0u || prg_size % 16384u != 0u || prg_size > 4194304u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        return NESTURBATOR_CART_CHECK_OK;
     case 3u:
         /* CNROM: 16 or 32 KiB PRG and 8, 16 or 32 KiB of CHR ROM, never CHR RAM. */
-        return !chr_is_ram && submapper <= 2u && (prg_size == 16384u || prg_size == 32768u) &&
-               (chr_size == 8192u || chr_size == 16384u || chr_size == 32768u);
+        if (chr_is_ram)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        if (submapper > 2u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (prg_size != 16384u && prg_size != 32768u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        if (chr_size != 8192u && chr_size != 16384u && chr_size != 32768u)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        return NESTURBATOR_CART_CHECK_OK;
     case 7u:
         /* AxROM: 32 to 256 KiB of PRG in 32 KiB banks and 8 KiB of CHR RAM. */
-        return chr_is_ram && submapper <= 2u && prg_size >= 32768u && prg_size <= 262144u &&
-               prg_size % 32768u == 0u;
+        if (!chr_is_ram)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        if (submapper > 2u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (prg_size < 32768u || prg_size > 262144u || prg_size % 32768u != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        return NESTURBATOR_CART_CHECK_OK;
     case 9u:
         /* This port admits iNES 1 or NES 2-format mapper 9/submapper 0, with 128 KiB
            each of PRG and CHR ROM; all RAM forms are refused above. */
-        return submapper == 0u && !chr_is_ram && prg_size == 131072u && chr_size == 131072u;
+        if (submapper != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (chr_is_ram)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        if (prg_size != 131072u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        if (chr_size != 131072u)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        return NESTURBATOR_CART_CHECK_OK;
     case 69u:
-        return submapper == 0u && !chr_is_ram && prg_size == 262144u && chr_size == 131072u;
+        if (submapper != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (chr_is_ram)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        if (prg_size != 262144u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        if (chr_size != 131072u)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        return NESTURBATOR_CART_CHECK_OK;
     case 1u: {
         /* MMC1: 32 to 512 KiB of PRG (512 KiB only with 8 KiB of CHR), 8 to
            128 KiB of CHR ROM or 8 KiB of CHR RAM, and 0, 8, 16 or 32 KiB of
            PRG RAM in total, work first (D-08; research C5 refuses 24 KiB). */
         const size_t ram_total = ram_work + ram_nv;
         if (submapper != 0u && !(submapper == 5u && prg_size == MMC1_PRG_MIN))
-            return 0;
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
         if (!is_pow2(prg_size) || prg_size < MMC1_PRG_MIN || prg_size > MMC1_PRG_MAX)
-            return 0;
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
         if (prg_size == MMC1_PRG_MAX && !chr_8k_ok)
-            return 0;
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
         if (!chr_is_ram &&
             (!is_pow2(chr_size) || chr_size < MMC1_CHR_MIN || chr_size > MMC1_CHR_MAX))
-            return 0;
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
         if (chr_nv != 0u)
-            return 0;
+            return NESTURBATOR_CART_CHECK_PROFILE_RAM;
         if (ram_work % MMC1_RAM_UNIT != 0u || ram_nv % MMC1_RAM_UNIT != 0u ||
             ram_work > MMC1_RAM_MAX || ram_nv > MMC1_RAM_MAX)
-            return 0;
+            return NESTURBATOR_CART_CHECK_PROFILE_RAM;
         if (ram_total != 0u && !is_pow2(ram_total))
-            return 0;
+            return NESTURBATOR_CART_CHECK_PROFILE_RAM;
         if (ram_total > MMC1_RAM_MAX || (ram_total > MMC1_RAM_UNIT && !chr_8k_ok))
-            return 0;
-        return battery == (ram_nv != 0u);
+            return NESTURBATOR_CART_CHECK_PROFILE_RAM;
+        if (battery != (ram_nv != 0u))
+            return NESTURBATOR_CART_CHECK_PROFILE_BATTERY;
+        return NESTURBATOR_CART_CHECK_OK;
     }
     case 4u: {
         /* MMC3: Sharp (submapper 0) or NEC (submapper 4); 16 to 512 KiB of PRG,
@@ -161,17 +211,19 @@ static int board_profile_ok(uint16_t mapper, uint8_t submapper, size_t prg_size,
            8 KiB of it, work or battery-backed (D-12). NESdev Wiki "MMC3" and
            "NES 2 submappers". */
         if (submapper != 0u && submapper != 4u)
-            return 0;
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
         if (!is_pow2(prg_size) || prg_size < 16384u || prg_size > 524288u)
-            return 0;
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
         if (!chr_is_ram && (!is_pow2(chr_size) || chr_size < 8192u || chr_size > 262144u))
-            return 0;
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
         if (chr_nv != 0u)
-            return 0;
+            return NESTURBATOR_CART_CHECK_PROFILE_RAM;
         if (!((ram_work == 0u && ram_nv == 0u) || (ram_work == 8192u && ram_nv == 0u) ||
               (ram_work == 0u && ram_nv == 8192u)))
-            return 0;
-        return battery == (ram_nv != 0u);
+            return NESTURBATOR_CART_CHECK_PROFILE_RAM;
+        if (battery != (ram_nv != 0u))
+            return NESTURBATOR_CART_CHECK_PROFILE_BATTERY;
+        return NESTURBATOR_CART_CHECK_OK;
     }
     case 5u: {
         /* MMC5: iNES 1 or NES 2 format submapper 0; CHR ROM only; PRG a nonzero
@@ -179,25 +231,32 @@ static int board_profile_ok(uint16_t mapper, uint8_t submapper, size_t prg_size,
            1 MiB; PRG RAM none or exactly 8 KiB, work or battery-backed. The
            loader seeds 8 KiB for an iNES 1 image, which cannot declare it.
            NESdev Wiki "MMC5". */
-        if (submapper != 0u || chr_is_ram || chr_nv != 0u)
-            return 0;
+        if (submapper != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (chr_is_ram)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        if (chr_nv != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_RAM;
         if (prg_size == 0u || prg_size % 8192u != 0u || prg_size > 2097152u)
-            return 0;
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
         if (chr_size == 0u || chr_size % 1024u != 0u || chr_size > 1048576u)
-            return 0;
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
         if (!((ram_work == 0u && ram_nv == 0u) || (ram_work == 8192u && ram_nv == 0u) ||
               (ram_work == 0u && ram_nv == 8192u)))
-            return 0;
-        return battery == (ram_nv != 0u);
+            return NESTURBATOR_CART_CHECK_PROFILE_RAM;
+        if (battery != (ram_nv != 0u))
+            return NESTURBATOR_CART_CHECK_PROFILE_BATTERY;
+        return NESTURBATOR_CART_CHECK_OK;
     }
     default:
-        return 0;
+        return NESTURBATOR_CART_CHECK_PROFILE_MAPPER;
     }
 }
 
-static int validate_image(const uint8_t *image, size_t size, struct cartridge_layout *layout,
-                          int regional, enum nesturbator_region_preference preference,
-                          enum nesturbator_board board)
+static enum nesturbator_cartridge_check check_image(const uint8_t *image, size_t size,
+                                                    struct cartridge_layout *layout, int regional,
+                                                    enum nesturbator_region_preference preference,
+                                                    enum nesturbator_board board)
 {
     size_t total;
     int nes2;
@@ -210,38 +269,51 @@ static int validate_image(const uint8_t *image, size_t size, struct cartridge_la
                                                   : NESTURBATOR_REGION_NTSC;
     if (size < 16u || size > NESTURBATOR_CART_MAX_SIZE || image[0] != 'N' || image[1] != 'E' ||
         image[2] != 'S' || image[3] != 0x1au)
-        return 0;
+        return NESTURBATOR_CART_CHECK_HEADER;
     /* iNES v1 and NES v2 header/layout rules are documented by NESdev. [HWP 14] */
     nes2 = (image[7] & 0x0cu) == 0x08u;
+    layout->nes2 = nes2;
     if ((image[7] & 0x0cu) == 0x04u || (image[7] & 0x0cu) == 0x0cu)
-        return 0;
-    if ((image[6] & 0x08u) != 0u || (!fc_gmk && (image[7] & 0xf0u) != 0u))
-        return 0;
-    layout->trainer_size = (image[6] & 4u) != 0u ? 512u : 0u;
-    layout->chr_is_ram = 0;
+        return NESTURBATOR_CART_CHECK_FLAGS7;
+    /* The declared mapper is read before the four-screen and range refusals,
+       so their info still carries it. */
     mapper = (uint16_t)((image[6] >> 4) | (image[7] & 0xf0u));
     if (nes2) {
-        size_t prg_ram, prg_nvram, chr_ram, chr_nvram;
         mapper = (uint16_t)(mapper | ((image[8] & 0x0fu) << 8));
         submapper = (uint8_t)(image[8] >> 4);
+    }
+    layout->mapper = mapper;
+    layout->submapper = submapper;
+    layout->four_screen = (image[6] & 0x08u) != 0u;
+    if (layout->four_screen)
+        return NESTURBATOR_CART_CHECK_FOUR_SCREEN;
+    if (!fc_gmk && (image[7] & 0xf0u) != 0u)
+        return NESTURBATOR_CART_CHECK_MAPPER_RANGE;
+    layout->trainer_size = (image[6] & 4u) != 0u ? 512u : 0u;
+    layout->chr_is_ram = 0;
+    if (nes2) {
+        size_t prg_ram, prg_nvram, chr_ram, chr_nvram;
+        layout->timing = (uint8_t)(image[12] & 3u);
         if ((image[7] & 3u) != 0u || image[13] != 0u || image[14] != 0u ||
-            (regional ? (image[12] & 0xfcu) != 0u : image[12] != 0u))
-            return 0;
+            (image[12] & 0xfcu) != 0u)
+            return NESTURBATOR_CART_CHECK_NES2_RESERVED;
+        if (!regional && image[12] != 0u)
+            return NESTURBATOR_CART_CHECK_NES2_TIMING_STRICT;
         /* NES 2 byte 15 is the default expansion device (NESdev Wiki, NES 2 page). The core
            models no expansion-port device, so any value is accepted and ignored; the FC-GMK
            profile still needs a clean header. */
         if (fc_gmk && (image[9] != 0u || image[15] != 0u ||
                        (image[12] == 2u && preference != NESTURBATOR_REGION_PREFERENCE_NTSC)))
-            return 0;
+            return NESTURBATOR_CART_CHECK_FC_GMK_HEADER;
         if (regional) {
             const uint8_t timing = image[12] & 3u;
             if (timing == 3u)
-                return 0;
+                return NESTURBATOR_CART_CHECK_DENDY;
             if (timing < 2u) {
                 const enum nesturbator_region declared =
                     timing == 0u ? NESTURBATOR_REGION_NTSC : NESTURBATOR_REGION_PAL;
                 if (preference != NESTURBATOR_REGION_PREFERENCE_AUTO && declared != requested)
-                    return 0;
+                    return NESTURBATOR_CART_CHECK_REGION_CONFLICT;
                 layout->region = declared;
             } else {
                 layout->region = requested;
@@ -249,32 +321,34 @@ static int validate_image(const uint8_t *image, size_t size, struct cartridge_la
         } else {
             layout->region = NESTURBATOR_REGION_NTSC;
         }
+        layout->region_known = 1;
         if (!nes2_rom_size(image[4], image[9] & 0x0fu, 16384u, &layout->prg_size) ||
             !nes2_rom_size(image[5], image[9] >> 4, 8192u, &layout->chr_size) ||
             !nes2_ram_size(image[10] & 0x0fu, &prg_ram) ||
             !nes2_ram_size(image[10] >> 4, &prg_nvram) ||
             !nes2_ram_size(image[11] & 0x0fu, &chr_ram) ||
             !nes2_ram_size(image[11] >> 4, &chr_nvram))
-            return 0;
+            return NESTURBATOR_CART_CHECK_SIZE_FIELD;
         layout->ram_work = prg_ram;
         layout->ram_nv = prg_nvram;
         layout->chr_nv = chr_nvram;
         if (layout->chr_size == 0u && chr_ram == 8192u)
             layout->chr_is_ram = 1;
         else if (chr_ram != 0u)
-            return 0;
+            return NESTURBATOR_CART_CHECK_CHR_RAM_SHAPE;
     } else {
         if ((image[7] & 3u) != 0u)
-            return 0;
+            return NESTURBATOR_CART_CHECK_INES1_DIRTY;
         for (size_t i = 8u; i < 16u; ++i)
             if (image[i] != 0u)
-                return 0;
+                return NESTURBATOR_CART_CHECK_INES1_DIRTY;
         if (!checked_mul(image[4], 16384u, &layout->prg_size) ||
             !checked_mul(image[5], 8192u, &layout->chr_size))
-            return 0;
+            return NESTURBATOR_CART_CHECK_SIZE_FIELD;
         if (image[5] == 0u)
             layout->chr_is_ram = 1;
         layout->region = regional ? requested : NESTURBATOR_REGION_NTSC;
+        layout->region_known = 1;
         /* D-07: iNES 1 gives MMC1 8 KiB of RAM, or 32 KiB above 256 KiB of PRG,
            all of it battery-backed when the battery bit is set. */
         if (mapper == 1u) {
@@ -302,23 +376,27 @@ static int validate_image(const uint8_t *image, size_t size, struct cartridge_la
     }
     layout->battery = (image[6] & 2u) != 0u;
     if (fc_gmk && (mapper != 69u || layout->region != NESTURBATOR_REGION_NTSC))
-        return 0;
+        return NESTURBATOR_CART_CHECK_FC_GMK_MAPPER;
     if ((mapper == 5u || mapper == 9u || mapper == 69u) && layout->trainer_size != 0u)
-        return 0;
-    if (!board_profile_ok(mapper, submapper, layout->prg_size, layout->chr_size, layout->chr_is_ram,
-                          layout->ram_work, layout->ram_nv, layout->chr_nv, layout->battery))
-        return 0;
+        return NESTURBATOR_CART_CHECK_TRAINER;
+    {
+        const enum nesturbator_cartridge_check profile = board_profile_ok(
+            mapper, submapper, layout->prg_size, layout->chr_size, layout->chr_is_ram,
+            layout->ram_work, layout->ram_nv, layout->chr_nv, layout->battery);
+        if (profile != NESTURBATOR_CART_CHECK_OK)
+            return profile;
+    }
     if (layout->region == NESTURBATOR_REGION_PAL && !pal_board_allowed(mapper, submapper))
-        return 0;
+        return NESTURBATOR_CART_CHECK_PAL_BOARD;
     if (!checked_add(16u, layout->trainer_size, &total) ||
         !checked_add(total, layout->prg_size, &total) ||
         !checked_add(total, layout->chr_size, &total) || total != size)
-        return 0;
+        return NESTURBATOR_CART_CHECK_FILE_LENGTH;
     /* Probe the board switch before anything is allocated, so an image whose
        mapper has no board leaves the instance as it was (D-10). */
     if (!nesturbator__mapper_ops_for(mapper, (uint8_t)board, &probe))
-        return 0;
-    return 1;
+        return NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED;
+    return NESTURBATOR_CART_CHECK_OK;
 }
 
 void nesturbator_unload_cartridge(nesturbator *inst)
@@ -335,7 +413,7 @@ void nesturbator_unload_cartridge(nesturbator *inst)
     nesturbator__power_on_no_cartridge(inst);
 }
 
-/* The only place a board is chosen; each board adds a case. validate_image
+/* The only place a board is chosen; each board adds a case. check_image
    probes it before allocating (D-10). */
 int nesturbator__mapper_ops_for(uint16_t id, uint8_t board, struct nesturbator__mapper_ops *out)
 {
@@ -403,7 +481,7 @@ static nesturbator_status load_cartridge(nesturbator *inst, const void *data, si
         return NESTURBATOR_ERR_ARGUMENT;
     }
     memset(&layout, 0, sizeof layout);
-    if (!validate_image(image, size, &layout, regional, preference, board))
+    if (check_image(image, size, &layout, regional, preference, board) != NESTURBATOR_CART_CHECK_OK)
         return NESTURBATOR_ERR_CARTRIDGE;
     offset = 16u + layout.trainer_size;
     allocation_size = size;
@@ -518,7 +596,7 @@ static nesturbator_status load_cartridge(nesturbator *inst, const void *data, si
             nesturbator__crc32(inst->cart.rom_crc32, inst->cart.chr, layout.chr_size);
     /* Last, so the pages see the final cartridge pointers. */
     if (!nesturbator__mapper_load(inst)) {
-        /* Unreachable: validate_image probed the same switch. */
+        /* Unreachable: check_image probed the same switch. */
         nesturbator_unload_cartridge(inst);
         return NESTURBATOR_ERR_CARTRIDGE;
     }
@@ -552,6 +630,58 @@ nesturbator_status nesturbator_load_cartridge_board(nesturbator *inst, const voi
                                                     enum nesturbator_region_preference preference)
 {
     return load_cartridge(inst, data, size, preference, 1, board);
+}
+
+nesturbator_status nesturbator_check_cartridge_image(const void *data, size_t size,
+                                                     enum nesturbator_board board,
+                                                     enum nesturbator_region_preference preference,
+                                                     enum nesturbator_load_mode mode,
+                                                     nesturbator_cartridge_check_info *out)
+{
+    struct cartridge_layout layout;
+    nesturbator_cartridge_check_info info;
+    enum nesturbator_cartridge_check check;
+    const int regional = mode == NESTURBATOR_LOAD_MODE_REGIONAL;
+    uint32_t caller_size;
+
+    if (out == NULL)
+        return NESTURBATOR_ERR_ARGUMENT;
+    if (nesturbator__check_size_in(out, NESTURBATOR_CART_CHECK_INFO_SIZE_V1,
+                                   (uint32_t)sizeof *out) != NESTURBATOR_OK)
+        return NESTURBATOR_ERR_STRUCT_SIZE;
+    if ((data == NULL && size != 0u) ||
+        (board != NESTURBATOR_BOARD_DEFAULT && board != NESTURBATOR_BOARD_FC_GMK) ||
+        (preference != NESTURBATOR_REGION_PREFERENCE_AUTO &&
+         preference != NESTURBATOR_REGION_PREFERENCE_NTSC &&
+         preference != NESTURBATOR_REGION_PREFERENCE_PAL) ||
+        (mode != NESTURBATOR_LOAD_MODE_STRICT && mode != NESTURBATOR_LOAD_MODE_REGIONAL))
+        return NESTURBATOR_ERR_ARGUMENT;
+    memcpy(&caller_size, out, sizeof caller_size);
+    memset(&layout, 0, sizeof layout);
+    layout.mapper = UINT32_MAX;
+    layout.timing = 0xffu;
+    /* The strict loader ignores the board and the preference; use its own. */
+    check = check_image((const uint8_t *)data, size, &layout, regional,
+                        regional ? preference : NESTURBATOR_REGION_PREFERENCE_AUTO,
+                        regional ? board : NESTURBATOR_BOARD_DEFAULT);
+    info.size = caller_size;
+    info.check = (uint32_t)check;
+    info.mapper = layout.mapper;
+    info.submapper = layout.submapper;
+    info.prg_size = (uint32_t)layout.prg_size;
+    info.chr_size = (uint32_t)layout.chr_size;
+    info.ram_work = (uint32_t)layout.ram_work;
+    info.ram_nv = (uint32_t)layout.ram_nv;
+    info.chr_nv = (uint32_t)layout.chr_nv;
+    info.trainer_size = (uint32_t)layout.trainer_size;
+    info.battery = (uint32_t)layout.battery;
+    info.chr_is_ram = (uint32_t)layout.chr_is_ram;
+    info.four_screen = (uint32_t)layout.four_screen;
+    info.nes2 = (uint32_t)layout.nes2;
+    info.timing = layout.timing == 0xffu ? UINT32_MAX : layout.timing;
+    info.region = layout.region_known != 0u ? (uint32_t)layout.region : UINT32_MAX;
+    nesturbator__write_out(out, &info, (uint32_t)sizeof info);
+    return NESTURBATOR_OK;
 }
 
 enum nesturbator_region nesturbator_get_region(const nesturbator *inst)
