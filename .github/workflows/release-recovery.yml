@@ -1,0 +1,259 @@
+# Finish publishing a draft release whose complete, attested 20-asset set is
+# already attached. Dispatched only from the release tag. This workflow is
+# secret-free: it uses the repository token, never mints an App token, and
+# never uploads, attests or regenerates the provider receipt. The receipt
+# stays bound to the original Release/push run's identity.
+#
+# Rehearsal (rehearse: true) runs the same verification against a draft or an
+# already-published release and publishes nothing.
+name: Release recovery
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "release tag to finish, for example vX.Y.Z"
+        type: string
+        required: true
+      rehearse:
+        description: "verify the release and publish nothing"
+        type: boolean
+        default: false
+
+permissions: {}
+
+# The same group as Release, so a recovery cannot race a live release run.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    # 5-minute floor for a network-bound job, ENGINEERING section 5; the
+    # identity check reads the release inventory (run 38306108774).
+    timeout-minutes: 5
+    # Draft releases are listed by the REST API only for tokens with push
+    # access, so this read needs contents: write.
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - name: Resolve the dispatch ref
+        id: resolve
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -eu
+          if [ "$GITHUB_REF" != "refs/tags/$TAG" ]; then
+            echo "::error::dispatch from refs/tags/$TAG, not $GITHUB_REF"
+            exit 1
+          fi
+          if ! printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::tag $TAG is not vX.Y.Z"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the release identity
+        env:
+          TAG: ${{ inputs.tag }}
+          REHEARSE: ${{ inputs.rehearse }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          head=$(git rev-parse HEAD)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::checked out commit $head is not the dispatched commit $GITHUB_SHA"
+            exit 1
+          fi
+          tag_commit=$(git rev-parse "refs/tags/$TAG^{commit}")
+          if [ "$tag_commit" != "$GITHUB_SHA" ]; then
+            echo "::error::tag $TAG points at $tag_commit, not the dispatched commit $GITHUB_SHA"
+            exit 1
+          fi
+          if ! git rev-parse --verify --quiet origin/main >/dev/null; then
+            git fetch --no-tags origin main:refs/remotes/origin/main
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::release commit $GITHUB_SHA is not on main"
+            exit 1
+          fi
+          if [ "$(cat version.txt)" != "${TAG#v}" ]; then
+            echo "::error::version.txt does not equal ${TAG#v}"
+            exit 1
+          fi
+          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          matches=$(printf '%s' "$releases" | jq -c --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]')
+          if [ "$REHEARSE" = "true" ]; then
+            if ! printf '%s' "$matches" | jq -e 'length == 1 and (.[0].draft == true or (.[0].draft == false and .[0].immutable == true))' >/dev/null; then
+              echo "::error::expected exactly one release for $TAG, a draft or a published immutable release"
+              exit 1
+            fi
+          else
+            if ! printf '%s' "$matches" | jq -e 'length == 1 and .[0].draft == true' >/dev/null; then
+              echo "::error::expected exactly one draft release for $TAG"
+              exit 1
+            fi
+          fi
+
+  publish:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    # 10-minute cap: recovery downloads 20 release assets and verifies 19
+    # attestations, more work than the publish-shaped sample run 38081193284.
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      attestations: read
+    env:
+      TAG: ${{ needs.preflight.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - name: Verify the release inventory
+        env:
+          REHEARSE: ${{ inputs.rehearse }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -eu
+          version="${TAG#v}"
+          expected=$(
+            {
+              for component in library runner libretro; do
+                for os in linux macos windows; do
+                  for arch in x64 arm64; do
+                    echo "nesturbator-$version-$component-$os-$arch.zip"
+                  done
+                done
+              done
+              echo SHA256SUMS
+              echo provider-ntsc-release.json
+            } | LC_ALL=C sort
+          )
+          releases=$(gh api --paginate --slurp "repos/$REPOSITORY/releases?per_page=100")
+          release=$(printf '%s' "$releases" | jq -ce --arg tag "$TAG" '
+            [.[][] | select(.tag_name == $tag)] as $matches |
+            if ($matches | length) == 1 then $matches[0]
+            else error("expected exactly one matching release") end
+          ')
+          if [ "$REHEARSE" = "true" ]; then
+            printf '%s' "$release" | jq -e '.draft == true or (.draft == false and .immutable == true)' >/dev/null
+          else
+            printf '%s' "$release" | jq -e '.draft == true' >/dev/null
+          fi
+          if ! printf '%s' "$release" | jq -e --arg tag "$TAG" '
+            .tag_name == $tag and
+            all(.assets[]; .size > 0 and (.digest | type == "string")) and
+            ([.assets[].name] | unique | length == 20)
+          ' >/dev/null; then
+            echo "::error::release $TAG is missing a complete, digest-bearing 20-asset set"
+            exit 1
+          fi
+          actual=$(printf '%s' "$release" | jq -r '.assets[].name' | LC_ALL=C sort)
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::release $TAG assets differ from the exact archives, checksum and receipt"
+            exit 1
+          fi
+          printf '%s' "$release" > "$RUNNER_TEMP/release.json"
+      - name: Download the release assets
+        run: gh release download "$TAG" --dir dist --repo "$GITHUB_REPOSITORY"
+      - name: Compare the downloaded bytes with the asset digests
+        run: |
+          set -eu
+          for file in dist/*; do
+            name=${file#dist/}
+            digest=$(sha256sum "$file" | awk '{print $1}')
+            uploaded=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest' "$RUNNER_TEMP/release.json")
+            if [ "$uploaded" != "sha256:$digest" ]; then
+              echo "::error::downloaded $name does not match its asset digest"
+              exit 1
+            fi
+          done
+      - name: Check SHA256SUMS
+        run: cd dist && sha256sum -c SHA256SUMS
+      - name: Bind the receipt to the tag and source
+        run: |
+          jq -e --arg tag "$TAG" --arg source "$GITHUB_SHA" '
+            .release.tag == $tag and
+            .release.source_commit == $source and
+            .receipt_kind == "provider-release-asset"
+          ' dist/provider-ntsc-release.json >/dev/null
+      - name: Each archive and the receipt verifies
+        run: |
+          for file in dist/*.zip dist/provider-ntsc-release.json; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA"
+          done
+      # The only mutating step; it must remain the only --draft=false here.
+      - name: Publish the draft release
+        if: inputs.rehearse != true
+        run: gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"
+      - name: Verify the published release
+        if: inputs.rehearse != true
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -eu
+          version="${TAG#v}"
+          expected=$(
+            {
+              for component in library runner libretro; do
+                for os in linux macos windows; do
+                  for arch in x64 arm64; do
+                    echo "nesturbator-$version-$component-$os-$arch.zip"
+                  done
+                done
+              done
+              echo SHA256SUMS
+              echo provider-ntsc-release.json
+            } | LC_ALL=C sort
+          )
+          release=$(gh api "repos/$REPOSITORY/releases/tags/$TAG")
+          if ! printf '%s' "$release" | jq -e --arg tag "$TAG" '
+            .tag_name == $tag and .draft == false and .immutable == true and
+            all(.assets[]; .size > 0 and (.digest | type == "string")) and
+            ([.assets[].name] | unique | length == 20)
+          ' >/dev/null; then
+            echo "::error::published release $TAG is not the immutable 20-asset set"
+            exit 1
+          fi
+          actual=$(printf '%s' "$release" | jq -r '.assets[].name' | LC_ALL=C sort)
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::published release $TAG assets differ from the exact archives, checksum and receipt"
+            exit 1
+          fi
+      - name: Report the rehearsal
+        if: inputs.rehearse == true
+        run: |
+          {
+            echo "## Release recovery rehearsal"
+            echo
+            echo "Verified \`$TAG\` and published nothing."
+            echo
+            echo '```'
+            jq -r '.assets[] | "\(.name)  \(.digest)"' "$RUNNER_TEMP/release.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release-required:
+    name: Release required
+    if: always()
+    needs: [preflight, publish]
+    runs-on: ubuntu-24.04
+    # 5-minute floor for a network-bound job, ENGINEERING section 5; twice the
+    # slowest sampled rollup (3 s in run 38359109704) is 1 minute.
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: echo "$NEEDS" | jq -e 'to_entries | all(.value.result == "success")'
