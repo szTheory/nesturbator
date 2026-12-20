@@ -328,21 +328,21 @@ enum nesturbator_cartridge_check {
     NESTURBATOR_CART_CHECK_FOUR_SCREEN = 3,
     /* The default board accepts only mappers below 16. */
     NESTURBATOR_CART_CHECK_MAPPER_RANGE = 4,
-    /* A NES 2.0 reserved bit or byte is set. */
+    /* A NES 2 reserved bit or byte is set. */
     NESTURBATOR_CART_CHECK_NES2_RESERVED = 5,
-    /* The strict loader requires NES 2.0 timing byte 12 to be zero. */
+    /* The strict loader requires NES 2 timing byte 12 to be zero. */
     NESTURBATOR_CART_CHECK_NES2_TIMING_STRICT = 6,
-    /* NES 2.0 timing 3 (Dendy) is not supported. */
+    /* NES 2 timing 3 (Dendy) is not supported. */
     NESTURBATOR_CART_CHECK_DENDY = 7,
     /* The header's declared region disagrees with an explicit preference. */
     NESTURBATOR_CART_CHECK_REGION_CONFLICT = 8,
     /* A size field does not fit this build's size arithmetic. */
     NESTURBATOR_CART_CHECK_SIZE_FIELD = 9,
-    /* A NES 2.0 CHR RAM field is outside the accepted shape. */
+    /* A NES 2 CHR RAM field is outside the accepted shape. */
     NESTURBATOR_CART_CHECK_CHR_RAM_SHAPE = 10,
     /* An iNES 1 header sets a console type or reserved byte. */
     NESTURBATOR_CART_CHECK_INES1_DIRTY = 11,
-    /* The FC-GMK board requires a clean NES 2.0 header and NTSC timing. */
+    /* The FC-GMK board requires a clean NES 2 header and NTSC timing. */
     NESTURBATOR_CART_CHECK_FC_GMK_HEADER = 12,
     /* The FC-GMK board accepts only mapper 69 at NTSC. */
     NESTURBATOR_CART_CHECK_FC_GMK_MAPPER = 13,
@@ -388,7 +388,7 @@ typedef struct nesturbator_cartridge_check_info {
     uint32_t chr_is_ram;
     uint32_t four_screen;
     uint32_t nes2;
-    uint32_t timing; /* NES 2.0 byte 12 bits 0-1, or UINT32_MAX for iNES 1 */
+    uint32_t timing; /* NES 2 byte 12 bits 0-1, or UINT32_MAX for iNES 1 */
     uint32_t region; /* enum nesturbator_region the load would use, or UINT32_MAX */
 } nesturbator_cartridge_check_info;
 

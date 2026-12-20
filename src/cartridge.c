@@ -29,7 +29,7 @@ struct cartridge_layout {
     int nes2;
     uint32_t mapper;
     uint8_t submapper;
-    uint8_t timing;       /* NES 2.0 byte 12 bits 0-1, or 0xff for iNES 1 */
+    uint8_t timing;       /* NES 2 byte 12 bits 0-1, or 0xff for iNES 1 */
     uint8_t region_known; /* set once a check assigns region */
     enum nesturbator_region region;
 };
@@ -632,7 +632,7 @@ nesturbator_status nesturbator_load_cartridge_board(nesturbator *inst, const voi
     return load_cartridge(inst, data, size, preference, 1, board);
 }
 
-/* The info's size fields are 32-bit. A NES 2.0 exponent-form header can declare a size at or
+/* The info's size fields are 32-bit. A NES 2 exponent-form header can declare a size at or
    above 4 GiB, which the loader refuses; the field then reports UINT32_MAX rather than wrapping
    to 0, so the sentence never says "PRG size 0" about a huge image. */
 static uint32_t size_field(size_t value)
