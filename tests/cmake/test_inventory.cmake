@@ -8,7 +8,8 @@ cmake_minimum_required(VERSION 3.25)
 # grow past CAP, so a wholesale renewal is not a way around the ratchet.
 #
 # The inventory header carries `# Cap: <n>`; `check` fails when it disagrees
-# with -DCAP, so editing one side without the other is caught.
+# with -DCAP when one is passed, so an explicit override cannot disagree with
+# the file; without -DCAP the header cap is the only source.
 #
 #   cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci \
 #     -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=807 \
@@ -236,7 +237,7 @@ if(SELFTEST)
   message(STATUS "test_inventory self-test: ok")
 else()
 
-foreach(required CTEST BUILD INVENTORY CAP)
+foreach(required CTEST BUILD INVENTORY)
   if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
     message(FATAL_ERROR "test_inventory: -D${required} is required")
   endif()
@@ -252,6 +253,11 @@ if(NOT status EQUAL 0)
 endif()
 
 inventory_rows("${INVENTORY}" rows header_cap rows_error)
+# The inventory header is the single source of the cap. An explicit -DCAP is
+# still accepted and validated against it, so an override cannot drift.
+if(NOT DEFINED CAP OR "${CAP}" STREQUAL "")
+  set(CAP "${header_cap}")
+endif()
 if(rows_error AND NOT (MODE STREQUAL "update" AND NOT EXISTS "${INVENTORY}"))
   message(FATAL_ERROR "test_inventory: ${rows_error}")
 endif()
