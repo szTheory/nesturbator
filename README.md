@@ -1450,6 +1450,10 @@ The public functions are:
   preference and `nesturbator_get_region` reports the effective loaded region;
   `nesturbator_unload_cartridge` removes it and restores the state of a new
   instance. The libretro adapter calls the unload.
+- `nesturbator_check_cartridge_image` reports the loader's refusal check and
+  the image's declared mapper, submapper and sizes without an instance, so a
+  host can name a cause and a sweep can read a header; it allocates nothing and
+  changes nothing.
 - `nesturbator_set_input` sets the next frame's controller state and
   `nesturbator_run_frame` runs one frame.
 - `nesturbator_reset` is the soft reset below.

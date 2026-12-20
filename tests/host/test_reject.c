@@ -108,6 +108,248 @@ static size_t nrom(uint8_t nes2)
     return build(0u, 1u, 1u, nes2);
 }
 
+/* Distinct refusal causes seen by the cause table. MAPPER_UNSUPPORTED is
+   defensive: board_profile_ok admits only mappers 0, 1, 2, 3, 4, 5, 7, 9 and
+   69, and nesturbator__mapper_ops_for handles every one of those (mapper 69 on
+   the default board is refused earlier as MAPPER_RANGE, and the FC-GMK board
+   handles 69), so no image reaches the probe failure. */
+static int seen[NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED + 1];
+
+/* Asserts one image's exact diagnostic check and that the matching loader
+   refuses it. Records the cause for the distinct-coverage check in main. */
+static void cause_row(int line, size_t size, enum nesturbator_board board,
+                      enum nesturbator_region_preference preference,
+                      enum nesturbator_load_mode mode,
+                      enum nesturbator_cartridge_check expected_check)
+{
+    nesturbator_cartridge_check_info info;
+    nesturbator_status diag;
+    nesturbator_status load;
+
+    memset(&info, 0, sizeof info);
+    info.size = (uint32_t)sizeof info;
+    diag = nesturbator_check_cartridge_image(image, size, board, preference, mode, &info);
+    load = mode == NESTURBATOR_LOAD_MODE_STRICT
+               ? nesturbator_load_cartridge(inst, image, size)
+               : nesturbator_load_cartridge_board(inst, image, size, board, preference);
+    if (diag != NESTURBATOR_OK || info.check != (uint32_t)expected_check ||
+        load != NESTURBATOR_ERR_CARTRIDGE) {
+        fprintf(stderr, "%s:%d: diagnostic %d check %u (expected %u), loader %d\n", __FILE__, line,
+                (int)diag, (unsigned)info.check, (unsigned)expected_check, (int)load);
+        check_failures++;
+    }
+    if (info.check <= NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED)
+        seen[info.check] = 1;
+}
+
+#define CAUSE_ROW(size, board, preference, mode, expected)                                         \
+    cause_row(__LINE__, size, board, preference, mode, expected)
+
+/* One row per reachable refusal cause: the exact check the diagnostic reports,
+   with the loader's status agreeing. No sentence text is asserted here. */
+static void check_causes(void)
+{
+    static const uint8_t trainer[INES_TRAINER_SIZE] = {0};
+    struct ines_spec spec;
+    size_t size;
+
+    /* HEADER: a short file and a wrong magic. */
+    size = nrom(0u);
+    CAUSE_ROW(15u, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_HEADER);
+    image[0] = 'X';
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_HEADER);
+
+    /* FLAGS7. */
+    size = nrom(0u);
+    image[7] = 0x04u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_FLAGS7);
+
+    /* FOUR_SCREEN. */
+    size = nrom(0u);
+    image[6] |= 0x08u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_FOUR_SCREEN);
+
+    /* MAPPER_RANGE: mapper 69 and mapper 118 on the default board. */
+    size = build(69u, 16u, 16u, 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_MAPPER_RANGE);
+    size = build(118u, 1u, 1u, 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_MAPPER_RANGE);
+
+    /* NES2_RESERVED: byte 13 and, for the regional loader, byte 12 bits 2-7. */
+    size = nrom(1u);
+    image[13] = 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_NES2_RESERVED);
+    size = nrom(1u);
+    image[12] = 0x04u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_NES2_RESERVED);
+
+    /* NES2_TIMING_STRICT: the strict loader with a declared NTSC timing. */
+    size = nrom(1u);
+    image[12] = 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_STRICT,
+              NESTURBATOR_CART_CHECK_NES2_TIMING_STRICT);
+
+    /* DENDY. */
+    size = nrom(1u);
+    image[12] = 3u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_DENDY);
+
+    /* REGION_CONFLICT: both directions. */
+    size = nrom(1u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, PAL, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_REGION_CONFLICT);
+    size = nrom(1u);
+    image[12] = 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, NTSC, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_REGION_CONFLICT);
+
+    /* SIZE_FIELD: the NES 2.0 exponent form with a multiplier that overflows. */
+    size = nrom(1u);
+    image[4] = 0xfdu;
+    image[9] = 0x0fu;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_SIZE_FIELD);
+
+    /* CHR_RAM_SHAPE: a NES 2.0 CHR size and a CHR RAM field together. */
+    size = nrom(1u);
+    image[11] = 0x07u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_CHR_RAM_SHAPE);
+
+    /* INES1_DIRTY: byte 7 low bits and byte 15. */
+    size = nrom(0u);
+    image[7] |= 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_INES1_DIRTY);
+    size = nrom(0u);
+    image[15] = 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_INES1_DIRTY);
+
+    /* FC_GMK_HEADER: a mapper 69 NES 2.0 image with byte 15 set. */
+    size = build(69u, 16u, 16u, 1u);
+    image[15] = 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_FC_GMK, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_FC_GMK_HEADER);
+
+    /* FC_GMK_MAPPER: NROM on the FC-GMK board. */
+    size = nrom(0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_FC_GMK, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_FC_GMK_MAPPER);
+
+    /* TRAINER: mapper 5 and mapper 9. */
+    memset(&spec, 0, sizeof spec);
+    spec.mapper = 5u;
+    spec.prg_16k = 1u;
+    spec.chr_8k = 1u;
+    spec.trainer = trainer;
+    size = ines_build(image, sizeof image, &spec);
+    CHECK(size != 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_TRAINER);
+    memset(&spec, 0, sizeof spec);
+    spec.mapper = 9u;
+    spec.prg_16k = 8u;
+    spec.chr_8k = 16u;
+    spec.trainer = trainer;
+    size = ines_build(image, sizeof image, &spec);
+    CHECK(size != 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_TRAINER);
+
+    /* PROFILE_MAPPER: mapper 6 has no board row. */
+    size = build(6u, 1u, 1u, 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_MAPPER);
+
+    /* PROFILE_SUBMAPPER: mapper 5 submapper 1 and mapper 4 submapper 1. */
+    size = build(5u, 1u, 1u, 1u);
+    image[8] = 0x10u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER);
+    size = build(4u, 2u, 1u, 1u);
+    image[8] = 0x10u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER);
+
+    /* PROFILE_CHR_RAM: mapper 5 with CHR RAM, and mapper 7 with CHR ROM. */
+    size = build(5u, 1u, 0u, 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM);
+    size = build(7u, 1u, 1u, 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM);
+
+    /* PROFILE_CHR_SIZE: mapper 5 with a NES 2.0 exponent-form 512-byte CHR. */
+    size = build(5u, 8u, 16u, 1u);
+    image[5] = 0x24u;
+    image[9] = (uint8_t)((image[9] & 0x0fu) | 0xf0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE);
+
+    /* PROFILE_PRG_SIZE: mapper 5 with PRG 0 and PRG 2,113,536. */
+    size = build(5u, 1u, 1u, 0u);
+    image[4] = 0u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE);
+    size = build(5u, 1u, 1u, 0u);
+    image[4] = 129u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE);
+
+    /* PROFILE_RAM: mapper 2 with 8 KiB of declared PRG RAM. */
+    memset(&spec, 0, sizeof spec);
+    spec.mapper = 2u;
+    spec.prg_16k = 2u;
+    spec.chr_8k = 1u;
+    spec.nes2 = 1u;
+    spec.prg_ram_shift = 7u;
+    size = ines_build(image, sizeof image, &spec);
+    CHECK(size != 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_RAM);
+
+    /* PROFILE_BATTERY: NROM with the battery bit. */
+    memset(&spec, 0, sizeof spec);
+    spec.mapper = 0u;
+    spec.prg_16k = 1u;
+    spec.chr_8k = 1u;
+    spec.battery = 1u;
+    size = ines_build(image, sizeof image, &spec);
+    CHECK(size != 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_BATTERY);
+
+    /* PAL_BOARD: mapper 2 submapper 2 and mapper 4 submapper 4 at PAL. */
+    size = build(2u, 2u, 0u, 1u);
+    image[8] = 0x20u;
+    image[11] = 0x07u;
+    image[12] = 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PAL_BOARD);
+    size = build(4u, 2u, 1u, 1u);
+    image[8] = 0x40u;
+    image[12] = 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PAL_BOARD);
+
+    /* FILE_LENGTH: one byte short and one byte long. */
+    size = nrom(0u);
+    CAUSE_ROW(size - 1u, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_FILE_LENGTH);
+    CAUSE_ROW(size + 1u, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_FILE_LENGTH);
+}
+
 static void check_malformed(void)
 {
     size_t size = nrom(0u);
@@ -294,6 +536,18 @@ int main(void)
     check_boards();
     check_timing();
     check_length();
+    check_causes();
+    /* Every reachable cause has a row, and the defensive value never appears. */
+    for (int cause = 1; cause <= NESTURBATOR_CART_CHECK_FILE_LENGTH; ++cause) {
+        if (seen[cause] != 1) {
+            fprintf(stderr, "refusal cause %d has no row\n", cause);
+            check_failures++;
+        }
+    }
+    if (seen[NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED] != 0) {
+        fprintf(stderr, "MAPPER_UNSUPPORTED is defensive but was seen\n");
+        check_failures++;
+    }
     /* Positive control: the builder's plain NROM image loads, and the
        diagnostic agrees that the regional loader accepts it. */
     size = nrom(0u);
