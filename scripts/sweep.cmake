@@ -12,8 +12,8 @@
 #
 # The library is only read. The script writes OUT/report.txt, OUT/titles.tsv and the folder
 # OUT/sweep-work, which it makes itself and removes; it deletes nothing else but an earlier run's
-# two result files. Titles appear only
-# in titles.tsv, never on the console.
+# two result files. Titles appear only in titles.tsv, never on the console, except that a loaded
+# title whose header and runner disagree on the mapper is named in that failure.
 
 cmake_minimum_required(VERSION 3.25)
 
@@ -85,6 +85,32 @@ function(sweep_resolve path out_var)
   set(${out_var} "${real}${tail}" PARENT_SCOPE)
 endfunction()
 
+# sweep_declared_mapper: the mapper an image's own header declares, read here rather than taken
+# from the runner. Source: NESdev Wiki "INES" (flags 6 and 7) and "NES 2.0" (bits 2-3 of byte 7
+# equal 0b10 in a NES 2.0 header; byte 8's low nibble holds mapper bits 8-11). Bytes, not text: a
+# file shorter than 16 bytes, or one without the NES magic, reports none and the run continues.
+function(sweep_declared_mapper path out_var)
+  set(declared none)
+  if(NOT IS_DIRECTORY "${path}" AND EXISTS "${path}")
+    file(READ "${path}" header_hex HEX LIMIT 16)
+    string(LENGTH "${header_hex}" header_len)
+    if(header_len GREATER 31 AND header_hex MATCHES "^4e45531a")
+      string(SUBSTRING "${header_hex}" 12 2 b6_hex)
+      string(SUBSTRING "${header_hex}" 14 2 b7_hex)
+      string(SUBSTRING "${header_hex}" 16 2 b8_hex)
+      math(EXPR b6 "0x${b6_hex}")
+      math(EXPR b7 "0x${b7_hex}")
+      math(EXPR b8 "0x${b8_hex}")
+      math(EXPR declared "(${b6} >> 4) | (${b7} & 0xf0)")
+      math(EXPR nes2_flag "${b7} & 0x0c")
+      if(nes2_flag EQUAL 8)
+        math(EXPR declared "${declared} | ((${b8} & 0x0f) << 8)")
+      endif()
+    endif()
+  endif()
+  set(${out_var} "${declared}" PARENT_SCOPE)
+endfunction()
+
 # Whether path is base or lies inside it. Letter case is ignored, so that a file system that
 # ignores it cannot slip a path past the checks.
 function(sweep_within path base out_var)
@@ -154,12 +180,15 @@ else()
   set(probe_frames 1)
   set(probe_press "--press" "${probe_button}@1")
 endif()
+# One anchored pattern reads the --info line in the probe and in every title run. It begins at a
+# line start and ends at a line end, so mapper=5x or an extra trailing field is rejected rather
+# than read as a mapper. Group 2 is the region, 3 the source and 4 the mapper.
+set(info_line "(^|\n)info region=(pal|ntsc) fps=[0-9]+/[0-9]+ sample_rate=[0-9]+/[0-9]+ source=(option|header|name|default) mapper=(none|[0-9]+)(\n|$)")
 execute_process(COMMAND "${runner}" --frames ${probe_frames} ${probe_press} --info
   --audio-window 1:1
   TIMEOUT 60 OUTPUT_VARIABLE probe ERROR_VARIABLE probe_err RESULT_VARIABLE rc)
-if(NOT rc STREQUAL "0" OR NOT probe MATCHES "(^|\n)info region=(pal|ntsc) "
-    OR NOT probe MATCHES " mapper=(none|[0-9]+)"
-    OR NOT probe MATCHES "audio frames 1-1 silent")
+if(NOT rc STREQUAL "0" OR NOT probe MATCHES "${info_line}"
+    OR NOT probe MATCHES "(^|\n)audio frames 1-1 silent(\n|$)")
   message(FATAL_ERROR
     "sweep: RUNNER failed the --press/--audio-window probe (exit ${rc}): ${probe_err}")
 endif()
@@ -214,12 +243,14 @@ endforeach()
 foreach(source_name IN ITEMS option header name default)
   set("count_source_${source_name}" 0)
 endforeach()
-# A mapper is discovered in the loop; none is the value for a title that never loaded.
+# A mapper or a declared mapper is discovered in the loop; none is the value for a title that
+# never loaded.
 set(mapper_keys "")
+set(declared_keys "")
+set(cause_keys "")
 set(count_pal_by_name 0)
 set(count_ntsc_by_default 0)
 set(count_pal_name_fell_back 0)
-set(reasons "")
 
 set(press_arg "")
 if(NOT PRESS STREQUAL "")
@@ -229,11 +260,10 @@ endif()
 # The one sentence both hosts print when a name-picked PAL loads only at NTSC.
 set(fallback_notice "the file name selects PAL, but this cartridge loads only at NTSC; running it at NTSC")
 
-# The sentences of host/reject.c, anchored at the start of the runner's line so that a path in
-# another message cannot pass for one.
-set(refusal "(mapper [0-9]+ (submapper [0-9]+ |CHR RAM |trainer |PRG size [0-9]+ |CHR size [0-9]+ )?is not supported|four-screen |MMC6 |Dendy timing |FC-GMK profile ")
-string(APPEND refusal "refused|malformed or unsupported|unrecognised header format|")
-string(APPEND refusal "region conflict|iNES 1 header|file length does not match)")
+# The runner names a refusal with a stable cause token and then the sentence from host/reject.c,
+# anchored at the start of its output so that a path in another message cannot pass for one. The
+# cause token is the stable key; the sentence stays the readable detail in the report.
+set(refusal "(^|\n)nesturbator-run: cause=([a-z0-9-]+) ([^\n]*)")
 
 set(index 0)
 foreach(title IN LISTS titles)
@@ -243,6 +273,7 @@ foreach(title IN LISTS titles)
   math(EXPR index "${index} + 1")
   set(save "${work}/${index}")
   file(MAKE_DIRECTORY "${save}")
+  sweep_declared_mapper("${root}/${title}" declared)
   execute_process(
     COMMAND "${runner}" --rom "${root}/${title}" --frames ${FRAMES}
       --audio-window ${WINDOW} --save-dir "${save}" --info ${press_arg}
@@ -251,41 +282,53 @@ foreach(title IN LISTS titles)
   file(REMOVE_RECURSE "${save}")
   string(REPLACE "\r" "" stderr "${stderr}")
 
-  # The info line is anchored at a line start so that a path in another message cannot pass for
-  # one. A title that never loaded has no line, so its region stays unknown, its source "-" and
-  # its mapper "none".
+  # The info line is read with the same anchored pattern the probe uses, so the two can never
+  # disagree. A title that never loaded has no line, so its region stays unknown, its source "-"
+  # and its mapper "none".
+  set(info_matched 0)
   set(region unknown)
   set(source "-")
   set(mapper none)
-  if(stdout MATCHES "(^|\n)info region=(pal|ntsc) fps=[0-9]+/[0-9]+ sample_rate=[0-9]+/[0-9]+ source=(option|header|name|default) mapper=(none|[0-9]+)")
+  if(stdout MATCHES "${info_line}")
     set(region "${CMAKE_MATCH_2}")
     set(source "${CMAKE_MATCH_3}")
     set(mapper "${CMAKE_MATCH_4}")
+    set(info_matched 1)
+  endif()
+  # A completed run that printed no readable info line cannot be classified.
+  if(rc EQUAL 0 AND NOT info_matched)
+    message(FATAL_ERROR "sweep: ${title}: the --info line is missing or unreadable")
+  endif()
+
+  # A title that loaded must have the mapper its own header declares. A disagreement means the
+  # runner's mapper and the image do not describe the same cartridge, so the measurement is
+  # unsound; the failure names the title, the one console message that does.
+  if(rc EQUAL 0)
+    if(NOT declared MATCHES "^[0-9]+$" OR NOT declared EQUAL mapper)
+      message(FATAL_ERROR
+        "sweep: ${title} declares mapper ${declared} but the runner loaded mapper ${mapper}")
+    endif()
   endif()
 
   # A result that is not a number is CMake's description of a timeout or a fatal signal. The
   # runner's own statuses are in runner/exit_status.h; any other number is a crash.
   set(reason "")
+  set(cause "")
   if(rc MATCHES "timeout")
     set(outcome "timed out")
   elseif(NOT rc MATCHES "^[0-9]+$")
     set(outcome "crashed")
-  elseif(rc EQUAL 0 AND stdout MATCHES "audio frames [0-9]+-[0-9]+ silent")
+  elseif(rc EQUAL 0 AND stdout MATCHES "(^|\n)audio frames [0-9]+-[0-9]+ silent(\n|$)")
     set(outcome "ran silent")
-  elseif(rc EQUAL 0 AND stdout MATCHES "audio frames [0-9]+-[0-9]+ non-silent")
+  elseif(rc EQUAL 0 AND stdout MATCHES "(^|\n)audio frames [0-9]+-[0-9]+ non-silent(\n|$)")
     set(outcome "ran non-silent")
   elseif(rc EQUAL 1 AND stderr MATCHES "(^|\n)nesturbator-run: JAM stopped replay")
     set(outcome "jammed")
-  elseif(rc EQUAL 1 AND stderr MATCHES "(^|\n)nesturbator-run: ${refusal}[^\n]*")
+  elseif(rc EQUAL 1 AND stderr MATCHES "${refusal}")
     set(outcome "refused")
-    string(REGEX REPLACE "^\n?nesturbator-run: " "" reason "${CMAKE_MATCH_0}")
+    set(cause "${CMAKE_MATCH_2}")
+    set(reason "${CMAKE_MATCH_3}")
     string(REPLACE ";" "," reason "${reason}")
-    string(MD5 key "${reason}")
-    if(NOT DEFINED "reason_${key}")
-      set("reason_${key}" 0)
-      list(APPEND reasons "${reason}")
-    endif()
-    math(EXPR "reason_${key}" "${reason_${key}} + 1")
   elseif(rc EQUAL 0 OR rc EQUAL 1 OR rc EQUAL 2 OR rc EQUAL 4)
     set(outcome "failed")
     # The first error line names the cause; a run that printed nothing gets a fixed cause so a
@@ -333,6 +376,27 @@ foreach(title IN LISTS titles)
   string(REPLACE " " "_" outcome_key "${outcome}")
   math(EXPR "count_mapper_outcome_${mapper}_${outcome_key}"
     "${count_mapper_outcome_${mapper}_${outcome_key}} + 1")
+  # The declared mapper is another total partition, and its cross-tab mirrors the loader's.
+  if(NOT DEFINED "count_declared_${declared}")
+    set("count_declared_${declared}" 0)
+    list(APPEND declared_keys "${declared}")
+    foreach(outcome IN LISTS outcomes)
+      string(REPLACE " " "_" outcome_key "${outcome}")
+      set("count_declared_outcome_${declared}_${outcome_key}" 0)
+    endforeach()
+  endif()
+  math(EXPR "count_declared_${declared}" "${count_declared_${declared}} + 1")
+  string(REPLACE " " "_" outcome_key "${outcome}")
+  math(EXPR "count_declared_outcome_${declared}_${outcome_key}"
+    "${count_declared_outcome_${declared}_${outcome_key}} + 1")
+  # Refusals are counted by the stable cause token, never by the sentence.
+  if(NOT cause STREQUAL "")
+    if(NOT DEFINED "count_cause_${cause}")
+      set("count_cause_${cause}" 0)
+      list(APPEND cause_keys "${cause}")
+    endif()
+    math(EXPR "count_cause_${cause}" "${count_cause_${cause}} + 1")
+  endif()
   if(region STREQUAL "pal" AND source STREQUAL "name")
     math(EXPR count_pal_by_name "${count_pal_by_name} + 1")
   endif()
@@ -342,33 +406,124 @@ foreach(title IN LISTS titles)
   # A tab or a line break in a name would break the row.
   string(REGEX REPLACE "[\t\r\n]" " " row_title "${title}")
   file(APPEND "${out_dir}/titles.tsv"
-    "${outcome}\t${region}\t${source}\t${mapper}\t${reason}\t${row_title}\n")
+    "${outcome}\t${region}\t${source}\t${mapper}\t${declared}\t${cause}\t${reason}\t${row_title}\n")
 endforeach()
 file(REMOVE_RECURSE "${work}")
 
 # The rows written to titles.tsv are an independent oracle: every title enumerated from the
-# library must have exactly one row, and the per-outcome, per-region and per-source counters must
-# add up to those rows, so a title skipped or counted twice fails here. The rows say how many
-# titles the loop wrote, not whether each one was classified correctly.
+# library must have exactly one row, and the outcome, region, mapper, declared and cause counts are
+# rebuilt from the rows and compared with the loop counters. A row that loses or alters a field
+# therefore fails here instead of reporting a plausible total. Each row's six leading fields are
+# read with one anchored pattern rather than by splitting the line into a CMake list, because a
+# title may contain a semicolon.
 file(READ "${out_dir}/titles.tsv" tsv_text)
-string(REGEX MATCHALL "\n" tsv_rows "${tsv_text}")
-list(LENGTH tsv_rows row_count)
+string(REPLACE "\r" "" tsv_text "${tsv_text}")
+foreach(outcome IN LISTS outcomes)
+  set("row_count_${outcome}" 0)
+endforeach()
+foreach(region_name IN ITEMS pal ntsc unknown)
+  set("row_count_region_${region_name}" 0)
+endforeach()
+foreach(mapper IN LISTS mapper_keys)
+  set("row_count_mapper_${mapper}" 0)
+endforeach()
+foreach(declared IN LISTS declared_keys)
+  set("row_count_declared_${declared}" 0)
+endforeach()
+foreach(cause IN LISTS cause_keys)
+  set("row_count_cause_${cause}" 0)
+endforeach()
+set(row_count 0)
+set(row_refused 0)
+set(tsv_rest "${tsv_text}")
+while(NOT tsv_rest STREQUAL "")
+  string(FIND "${tsv_rest}" "\n" line_end)
+  if(line_end EQUAL -1)
+    set(line "${tsv_rest}")
+    set(tsv_rest "")
+  else()
+    string(SUBSTRING "${tsv_rest}" 0 ${line_end} line)
+    math(EXPR line_next "${line_end} + 1")
+    string(SUBSTRING "${tsv_rest}" ${line_next} -1 tsv_rest)
+  endif()
+  # The final newline leaves an empty remainder, not a row.
+  if(NOT line STREQUAL "")
+    if(NOT line MATCHES "^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)")
+      message(FATAL_ERROR "sweep: a titles.tsv row has fewer than six columns")
+    endif()
+    set(row_outcome "${CMAKE_MATCH_1}")
+    set(row_region "${CMAKE_MATCH_2}")
+    set(row_mapper "${CMAKE_MATCH_4}")
+    set(row_declared "${CMAKE_MATCH_5}")
+    set(row_cause "${CMAKE_MATCH_6}")
+    math(EXPR row_count "${row_count} + 1")
+    if(NOT DEFINED "row_count_${row_outcome}")
+      message(FATAL_ERROR "sweep: a titles.tsv row names the unknown outcome '${row_outcome}'")
+    endif()
+    math(EXPR "row_count_${row_outcome}" "${row_count_${row_outcome}} + 1")
+    if(NOT DEFINED "row_count_region_${row_region}")
+      message(FATAL_ERROR "sweep: a titles.tsv row names the unknown region '${row_region}'")
+    endif()
+    math(EXPR "row_count_region_${row_region}" "${row_count_region_${row_region}} + 1")
+    if(NOT DEFINED "row_count_mapper_${row_mapper}")
+      message(FATAL_ERROR "sweep: a titles.tsv row names the unknown mapper '${row_mapper}'")
+    endif()
+    math(EXPR "row_count_mapper_${row_mapper}" "${row_count_mapper_${row_mapper}} + 1")
+    if(NOT DEFINED "row_count_declared_${row_declared}")
+      message(FATAL_ERROR
+        "sweep: a titles.tsv row names the unknown declared mapper '${row_declared}'")
+    endif()
+    math(EXPR "row_count_declared_${row_declared}" "${row_count_declared_${row_declared}} + 1")
+    if(NOT row_cause STREQUAL "")
+      if(NOT DEFINED "row_count_cause_${row_cause}")
+        message(FATAL_ERROR "sweep: a titles.tsv row names the unknown cause '${row_cause}'")
+      endif()
+      math(EXPR "row_count_cause_${row_cause}" "${row_count_cause_${row_cause}} + 1")
+    endif()
+    if(row_outcome STREQUAL "refused")
+      math(EXPR row_refused "${row_refused} + 1")
+    endif()
+    # A loaded row must name the same numeric mapper twice: the runner's and its header's.
+    if(row_outcome STREQUAL "ran silent" OR row_outcome STREQUAL "ran non-silent")
+      if(row_mapper MATCHES "^[0-9]+$" AND row_declared MATCHES "^[0-9]+$")
+        if(NOT row_mapper EQUAL row_declared)
+          message(FATAL_ERROR
+            "sweep: a ${row_outcome} row has mapper ${row_mapper} and declared mapper ${row_declared}")
+        endif()
+      else()
+        message(FATAL_ERROR
+          "sweep: a ${row_outcome} row has mapper ${row_mapper} and declared mapper ${row_declared}")
+      endif()
+    endif()
+  endif()
+endwhile()
+
 if(NOT row_count EQUAL title_count)
   message(FATAL_ERROR "sweep: ${row_count} rows were written for ${title_count} titles")
 endif()
-set(outcome_sum 0)
+set(row_outcome_total 0)
 foreach(outcome IN LISTS outcomes)
-  math(EXPR outcome_sum "${outcome_sum} + ${count_${outcome}}")
+  if(NOT "${row_count_${outcome}}" EQUAL "${count_${outcome}}")
+    message(FATAL_ERROR
+      "sweep: the ${outcome} rows number ${row_count_${outcome}}, not the ${count_${outcome}} the loop counted")
+  endif()
+  math(EXPR row_outcome_total "${row_outcome_total} + ${row_count_${outcome}}")
 endforeach()
-if(NOT outcome_sum EQUAL row_count)
-  message(FATAL_ERROR "sweep: the outcome counts add up to ${outcome_sum}, not the ${row_count} rows")
+if(NOT row_outcome_total EQUAL row_count)
+  message(FATAL_ERROR
+    "sweep: the outcome column adds up to ${row_outcome_total}, not the ${row_count} rows")
 endif()
-set(region_sum 0)
+set(row_region_total 0)
 foreach(region_name IN ITEMS pal ntsc unknown)
-  math(EXPR region_sum "${region_sum} + ${count_region_${region_name}}")
+  if(NOT "${row_count_region_${region_name}}" EQUAL "${count_region_${region_name}}")
+    message(FATAL_ERROR
+      "sweep: the ${region_name} rows number ${row_count_region_${region_name}}, not the ${count_region_${region_name}} the loop counted")
+  endif()
+  math(EXPR row_region_total "${row_region_total} + ${row_count_region_${region_name}}")
 endforeach()
-if(NOT region_sum EQUAL row_count)
-  message(FATAL_ERROR "sweep: the region counts add up to ${region_sum}, not the ${row_count} rows")
+if(NOT row_region_total EQUAL row_count)
+  message(FATAL_ERROR
+    "sweep: the region column adds up to ${row_region_total}, not the ${row_count} rows")
 endif()
 # A loaded row names its region, so its region column is pal or ntsc.
 string(REGEX MATCHALL "\tpal\t|\tntsc\t" tsv_loaded "${tsv_text}")
@@ -381,14 +536,74 @@ if(NOT source_sum EQUAL loaded_row_count)
   message(FATAL_ERROR
     "sweep: the source counts add up to ${source_sum}, not the ${loaded_row_count} loaded rows")
 endif()
-# Every row names a mapper, "none" included, so the mapper counts are another total partition.
-set(mapper_sum 0)
+set(row_mapper_total 0)
 foreach(mapper IN LISTS mapper_keys)
-  math(EXPR mapper_sum "${mapper_sum} + ${count_mapper_${mapper}}")
+  if(NOT "${row_count_mapper_${mapper}}" EQUAL "${count_mapper_${mapper}}")
+    message(FATAL_ERROR
+      "sweep: the mapper ${mapper} rows number ${row_count_mapper_${mapper}}, not the ${count_mapper_${mapper}} the loop counted")
+  endif()
+  math(EXPR row_mapper_total "${row_mapper_total} + ${row_count_mapper_${mapper}}")
 endforeach()
-if(NOT mapper_sum EQUAL row_count)
-  message(FATAL_ERROR "sweep: the mapper counts add up to ${mapper_sum}, not the ${row_count} rows")
+if(NOT row_mapper_total EQUAL row_count)
+  message(FATAL_ERROR
+    "sweep: the mapper column adds up to ${row_mapper_total}, not the ${row_count} rows")
 endif()
+set(row_declared_total 0)
+foreach(declared IN LISTS declared_keys)
+  if(NOT "${row_count_declared_${declared}}" EQUAL "${count_declared_${declared}}")
+    message(FATAL_ERROR
+      "sweep: the declared mapper ${declared} rows number ${row_count_declared_${declared}}, not the ${count_declared_${declared}} the loop counted")
+  endif()
+  math(EXPR row_declared_total "${row_declared_total} + ${row_count_declared_${declared}}")
+endforeach()
+if(NOT row_declared_total EQUAL row_count)
+  message(FATAL_ERROR
+    "sweep: the declared mapper column adds up to ${row_declared_total}, not the ${row_count} rows")
+endif()
+# A cause exists only on a refused row.
+set(row_cause_total 0)
+foreach(cause IN LISTS cause_keys)
+  if(NOT "${row_count_cause_${cause}}" EQUAL "${count_cause_${cause}}")
+    message(FATAL_ERROR
+      "sweep: the cause ${cause} rows number ${row_count_cause_${cause}}, not the ${count_cause_${cause}} the loop counted")
+  endif()
+  math(EXPR row_cause_total "${row_cause_total} + ${row_count_cause_${cause}}")
+endforeach()
+if(NOT row_cause_total EQUAL row_refused)
+  message(FATAL_ERROR
+    "sweep: the cause counts add up to ${row_cause_total}, not the ${row_refused} refused rows")
+endif()
+
+# CMake's list sort is lexical, so pad a numeric mapper to ten digits and give "none" a key that
+# sorts before a digit. The ordered result is the mapper keys themselves: none first, then numeric
+# order. Both the loader mapper and the declared mapper blocks use it.
+function(sweep_mapper_order keys out_var)
+  set(mapper_sort "")
+  foreach(mapper IN LISTS ${keys})
+    if(mapper STREQUAL "none")
+      list(APPEND mapper_sort "-none")
+    else()
+      string(LENGTH "${mapper}" mapper_len)
+      math(EXPR mapper_pad "10 - ${mapper_len}")
+      string(REPEAT "0" ${mapper_pad} mapper_padding)
+      list(APPEND mapper_sort "${mapper_padding}${mapper}")
+    endif()
+  endforeach()
+  list(SORT mapper_sort)
+  set(ordered "")
+  foreach(key IN LISTS mapper_sort)
+    if(key STREQUAL "-none")
+      list(APPEND ordered "none")
+    else()
+      string(REGEX REPLACE "^0+" "" mapper "${key}")
+      if(mapper STREQUAL "")
+        set(mapper "0")
+      endif()
+      list(APPEND ordered "${mapper}")
+    endif()
+  endforeach()
+  set(${out_var} "${ordered}" PARENT_SCOPE)
+endfunction()
 
 set(press_line "${PRESS}")
 if(PRESS STREQUAL "")
@@ -398,37 +613,16 @@ set(counts "")
 foreach(outcome IN LISTS outcomes)
   string(APPEND counts "${outcome}: ${count_${outcome}}\n")
 endforeach()
-set(by_reason "")
-list(SORT reasons)
-foreach(reason IN LISTS reasons)
-  string(MD5 key "${reason}")
-  string(APPEND by_reason "  ${reason_${key}} ${reason}\n")
+set(by_cause "")
+list(SORT cause_keys)
+foreach(cause IN LISTS cause_keys)
+  string(APPEND by_cause "  ${count_cause_${cause}} ${cause}\n")
 endforeach()
-# CMake's list sort is lexical, so pad a numeric mapper to ten digits and give "none" a key
-# that sorts before a digit; the padding is stripped again when the line is printed.
-set(mapper_sort "")
-foreach(mapper IN LISTS mapper_keys)
-  if(mapper STREQUAL "none")
-    list(APPEND mapper_sort "-none")
-  else()
-    string(LENGTH "${mapper}" mapper_len)
-    math(EXPR mapper_pad "10 - ${mapper_len}")
-    string(REPEAT "0" ${mapper_pad} mapper_padding)
-    list(APPEND mapper_sort "${mapper_padding}${mapper}")
-  endif()
-endforeach()
-list(SORT mapper_sort)
+sweep_mapper_order(mapper_keys mapper_order)
+sweep_mapper_order(declared_keys declared_order)
 set(mapper_counts "")
 set(mapper_outcomes "")
-foreach(key IN LISTS mapper_sort)
-  if(key STREQUAL "-none")
-    set(mapper "none")
-  else()
-    string(REGEX REPLACE "^0+" "" mapper "${key}")
-    if(mapper STREQUAL "")
-      set(mapper "0")
-    endif()
-  endif()
+foreach(mapper IN LISTS mapper_order)
   string(APPEND mapper_counts "mapper ${mapper}: ${count_mapper_${mapper}}\n")
   set(outcome_counts "")
   foreach(outcome IN LISTS outcomes)
@@ -436,6 +630,17 @@ foreach(key IN LISTS mapper_sort)
     string(APPEND outcome_counts " ${outcome}=${count_mapper_outcome_${mapper}_${outcome_key}}")
   endforeach()
   string(APPEND mapper_outcomes "  ${mapper}${outcome_counts}\n")
+endforeach()
+set(declared_counts "")
+set(declared_outcomes "")
+foreach(declared IN LISTS declared_order)
+  string(APPEND declared_counts "declared mapper ${declared}: ${count_declared_${declared}}\n")
+  set(outcome_counts "")
+  foreach(outcome IN LISTS outcomes)
+    string(REPLACE " " "_" outcome_key "${outcome}")
+    string(APPEND outcome_counts " ${outcome}=${count_declared_outcome_${declared}_${outcome_key}}")
+  endforeach()
+  string(APPEND declared_outcomes "  ${declared}${outcome_counts}\n")
 endforeach()
 file(WRITE "${out_dir}/report.txt"
   "titles: ${title_count}\nframes: ${FRAMES}\nwindow: ${WINDOW}\ntimeout: ${TIMEOUT}\n"
@@ -446,8 +651,10 @@ file(WRITE "${out_dir}/report.txt"
   "source option: ${count_source_option}\nsource header: ${count_source_header}\n"
   "source name: ${count_source_name}\nsource default: ${count_source_default}\n"
   "${mapper_counts}"
+  "${declared_counts}"
   "outcomes by mapper:\n${mapper_outcomes}"
+  "outcomes by declared mapper:\n${declared_outcomes}"
   "pal by name: ${count_pal_by_name}\nntsc by default: ${count_ntsc_by_default}\n"
   "pal name fell back to ntsc: ${count_pal_name_fell_back}\n"
-  "refused by reason:\n${by_reason}")
+  "refused by cause:\n${by_cause}")
 message(STATUS "${title_count} titles\n${counts}results in ${out_dir}")

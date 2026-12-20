@@ -2,7 +2,7 @@
  *
  * Header layout: NESdev Wiki "INES" (flags 6 and 7) and "NES 2.0" (byte 8 carries the submapper in
  * its high nibble and mapper bits 8-11 in its low nibble). What the loader accepts today is
- * decided by validate_image's per-board profile in src/cartridge.c; this builder encodes any mapper
+ * decided by check_image's per-board profile in src/cartridge.c; this builder encodes any mapper
  * and NES 2.0 CHR-RAM, and tests choose what to feed the loader.
  *
  * `prg_code` is the shorthand for code at PRG offset 0; `segments` place bytes at any other PRG

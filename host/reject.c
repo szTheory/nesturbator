@@ -1,20 +1,22 @@
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "reject.h"
 
 #define MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9"
-/* The loader's size limit (nesturbator.h, nesturbator_load_cartridge). */
-#define IMAGE_MAX_SIZE (64u * 1024u * 1024u)
 
+/* The defensive default. No reachable refusal reaches it: every loader check has a named value
+ * and its own sentence below, and the only caller that gets this line is a diagnostic that
+ * reported OK or a value this build does not know. */
 static void generic(char *out, size_t cap)
 {
     snprintf(out, cap, "malformed or unsupported cartridge (status %d); " MAPPER_LIST,
              (int)NESTURBATOR_ERR_CARTRIDGE);
 }
 
-/* The explicit FC-GMK profile has a narrower admission contract than the regional loader. */
+/* The explicit FC-GMK profile has a narrower admission contract than the regional loader. Every
+ * refusal cause on that board keeps this one board-wide sentence, unchanged by which check
+ * refused the image. */
 static void fc_gmk(uint32_t mapper, enum nesturbator_host_front front, char *out, size_t cap)
 {
     if (front == NESTURBATOR_HOST_RUNNER)
@@ -34,193 +36,201 @@ static void fc_gmk(uint32_t mapper, enum nesturbator_host_front front, char *out
                  "(mapper 69); set it to Default for other games");
 }
 
-/* Whether the same image loads with the given preference. The loader keeps the list of boards
- * it runs at PAL timing; asking it avoids a second copy of that list and of the board profiles.
- * The NTSC probe rewrites a declared PAL timing to NTSC in a private copy; the PAL probe asks
- * the loader directly, so a declared PAL image is tried as PAL. The instance is thrown away.
- * False when it cannot be tried. */
-static int loads_with(const uint8_t *data, size_t size,
-                      enum nesturbator_region_preference preference)
+/* The stable lowercase key for one loader check. scripts/sweep.cmake and any other consumer read
+ * the runner's cause field by this value, so the strings are fixed; a value this build does not
+ * know is "unknown". */
+const char *nesturbator_host_cause_token(uint32_t check)
 {
-    const nesturbator_config config = NESTURBATOR_CONFIG_INIT;
-    nesturbator *probe = NULL;
-    uint8_t *copy = (uint8_t *)malloc(size);
-    int loads = 0;
-
-    if (copy != NULL && nesturbator_create(&config, &probe) == NESTURBATOR_OK) {
-        memcpy(copy, data, size);
-        if (preference == NESTURBATOR_REGION_PREFERENCE_NTSC && (copy[7] & 0x0cu) == 0x08u &&
-            (copy[12] & 3u) == 1u)
-            copy[12] = (uint8_t)(copy[12] & 0xfcu);
-        loads = nesturbator_load_cartridge_board(probe, copy, size, NESTURBATOR_BOARD_DEFAULT,
-                                                 preference) == NESTURBATOR_OK;
+    switch (check) {
+    case NESTURBATOR_CART_CHECK_OK:
+        return "ok";
+    case NESTURBATOR_CART_CHECK_HEADER:
+        return "header";
+    case NESTURBATOR_CART_CHECK_FLAGS7:
+        return "flags7";
+    case NESTURBATOR_CART_CHECK_FOUR_SCREEN:
+        return "four-screen";
+    case NESTURBATOR_CART_CHECK_MAPPER_RANGE:
+        return "mapper-range";
+    case NESTURBATOR_CART_CHECK_NES2_RESERVED:
+        return "nes2-reserved";
+    case NESTURBATOR_CART_CHECK_NES2_TIMING_STRICT:
+        return "nes2-timing-strict";
+    case NESTURBATOR_CART_CHECK_DENDY:
+        return "dendy";
+    case NESTURBATOR_CART_CHECK_REGION_CONFLICT:
+        return "region-conflict";
+    case NESTURBATOR_CART_CHECK_SIZE_FIELD:
+        return "size-field";
+    case NESTURBATOR_CART_CHECK_CHR_RAM_SHAPE:
+        return "chr-ram-shape";
+    case NESTURBATOR_CART_CHECK_INES1_DIRTY:
+        return "ines1-dirty";
+    case NESTURBATOR_CART_CHECK_FC_GMK_HEADER:
+        return "fc-gmk-header";
+    case NESTURBATOR_CART_CHECK_FC_GMK_MAPPER:
+        return "fc-gmk-mapper";
+    case NESTURBATOR_CART_CHECK_TRAINER:
+        return "trainer";
+    case NESTURBATOR_CART_CHECK_PROFILE_MAPPER:
+        return "profile-mapper";
+    case NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER:
+        return "profile-submapper";
+    case NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM:
+        return "profile-chr-ram";
+    case NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE:
+        return "profile-chr-size";
+    case NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE:
+        return "profile-prg-size";
+    case NESTURBATOR_CART_CHECK_PROFILE_RAM:
+        return "profile-ram";
+    case NESTURBATOR_CART_CHECK_PROFILE_BATTERY:
+        return "profile-battery";
+    case NESTURBATOR_CART_CHECK_PAL_BOARD:
+        return "pal-board";
+    case NESTURBATOR_CART_CHECK_FILE_LENGTH:
+        return "file-length";
+    case NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED:
+        return "mapper-unsupported";
+    default:
+        return "unknown";
     }
-    nesturbator_destroy(probe);
-    free(copy);
-    return loads;
 }
 
-static int loads_as_ntsc(const uint8_t *data, size_t size)
-{
-    return loads_with(data, size, NESTURBATOR_REGION_PREFERENCE_NTSC);
-}
-
-static int loads_as_pal(const uint8_t *data, size_t size)
-{
-    return loads_with(data, size, NESTURBATOR_REGION_PREFERENCE_PAL);
-}
-
-/* Whether the header's PRG, CHR and trainer sizes disagree with the file length. */
-static int length_differs(const uint8_t *b, size_t size)
-{
-    uint64_t prg = b[4];
-    uint64_t chr = b[5];
-
-    if ((b[7] & 0x0cu) == 0x08u) {
-        /* NES 2.0 exponent-form sizes (a high nibble of $F) are not recomputed here, so such a
-           file falls to the generic line. */
-        if ((b[9] & 0x0fu) == 0x0fu || (b[9] >> 4) == 0x0fu)
-            return 0;
-        prg |= (uint64_t)(b[9] & 0x0fu) << 8;
-        chr |= (uint64_t)(b[9] >> 4) << 8;
-    }
-    return 16u + ((b[6] & 0x04u) != 0u ? 512u : 0u) + prg * 16384u + chr * 8192u != size;
-}
-
-/* scripts/sweep.cmake recognises refusals by these sentences. The checks follow the loader's
- * order, and a specific sentence is used only for a condition that the header and file size (or,
- * for PAL timing, a trial load) establish; anything else gets the generic line.
- * Header fields are read with the loader's NES 2.0 rule ((b[7] & 0x0c) == 0x08).
+/* One sentence per loader check. The cause alone decides the refusal, so the sentence can never
+ * disagree with the loader's decision; the info supplies the numbers and the declared timing.
  * Source: https://www.nesdev.org/wiki/NES_2.0 and https://www.nesdev.org/wiki/INES */
+void nesturbator_host_reject_reason_info(const nesturbator_cartridge_check_info *info,
+                                         enum nesturbator_board board,
+                                         enum nesturbator_region_preference preference,
+                                         enum nesturbator_host_front front, char *out, size_t cap)
+{
+    const nesturbator_cartridge_check_info none = {0}; /* check 0 is OK: the generic line */
+
+    if (info == NULL)
+        info = &none;
+    /* Every refusal on the FC-GMK board keeps the board-wide sentence it prints today. */
+    if (board == NESTURBATOR_BOARD_FC_GMK && info->check != NESTURBATOR_CART_CHECK_OK &&
+        info->check <= NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED) {
+        fc_gmk(info->mapper, front, out, cap);
+        return;
+    }
+    switch (info->check) {
+    case NESTURBATOR_CART_CHECK_HEADER:
+        snprintf(out, cap,
+                 "not an iNES image: the file is shorter than 16 bytes, above 64 MiB, or "
+                 "lacks the NES magic");
+        return;
+    case NESTURBATOR_CART_CHECK_FLAGS7:
+        snprintf(out, cap, "unrecognised header format in flags 7");
+        return;
+    case NESTURBATOR_CART_CHECK_FOUR_SCREEN:
+        snprintf(out, cap, "four-screen cartridges are not supported");
+        return;
+    case NESTURBATOR_CART_CHECK_MAPPER_RANGE:
+        if (info->mapper == 69u) {
+            snprintf(out, cap, "%s",
+                     front == NESTURBATOR_HOST_RUNNER
+                         ? "mapper 69 is not supported by default; for the NTSC FC-GMK profile "
+                           "use --board fc-gmk"
+                         : "this is mapper 69; it may load with the core option Cartridge board "
+                           "set to FC-GMK; change it and reload");
+            return;
+        }
+        snprintf(out, cap, "mapper %u is not supported; " MAPPER_LIST, (unsigned)info->mapper);
+        return;
+    case NESTURBATOR_CART_CHECK_NES2_RESERVED:
+        snprintf(out, cap, "NES 2.0 header reserved bytes are not zero");
+        return;
+    case NESTURBATOR_CART_CHECK_NES2_TIMING_STRICT:
+        snprintf(out, cap, "the strict loader requires NES 2.0 timing byte 12 to be zero");
+        return;
+    case NESTURBATOR_CART_CHECK_DENDY:
+        snprintf(out, cap, "Dendy timing is not supported");
+        return;
+    case NESTURBATOR_CART_CHECK_REGION_CONFLICT:
+        snprintf(out, cap, "region conflict: the header declares %s, the region preference is %s",
+                 info->timing == 1u ? "PAL" : "NTSC",
+                 preference == NESTURBATOR_REGION_PREFERENCE_PAL ? "PAL" : "NTSC");
+        return;
+    case NESTURBATOR_CART_CHECK_SIZE_FIELD:
+        snprintf(out, cap, "the NES 2.0 size fields are out of range");
+        return;
+    case NESTURBATOR_CART_CHECK_CHR_RAM_SHAPE:
+        snprintf(out, cap, "the NES 2.0 CHR RAM field is not supported");
+        return;
+    case NESTURBATOR_CART_CHECK_INES1_DIRTY:
+        snprintf(out, cap, "iNES 1 header sets console type or reserved bytes");
+        return;
+    case NESTURBATOR_CART_CHECK_TRAINER:
+        snprintf(out, cap, "mapper %u trainer is not supported", (unsigned)info->mapper);
+        return;
+    case NESTURBATOR_CART_CHECK_PROFILE_MAPPER:
+    case NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED:
+        snprintf(out, cap, "mapper %u is not supported; " MAPPER_LIST, (unsigned)info->mapper);
+        return;
+    case NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER:
+        if (info->mapper == 4u && info->submapper == 1u)
+            snprintf(out, cap, "MMC6 (mapper 4, submapper 1) is not supported");
+        else
+            snprintf(out, cap, "mapper %u submapper %u is not supported", (unsigned)info->mapper,
+                     (unsigned)info->submapper);
+        return;
+    case NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM:
+        if (info->chr_is_ram != 0u)
+            snprintf(out, cap, "mapper %u CHR RAM is not supported", (unsigned)info->mapper);
+        else
+            snprintf(out, cap, "mapper %u needs CHR RAM", (unsigned)info->mapper);
+        return;
+    case NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE:
+        snprintf(out, cap, "mapper %u CHR size %u is not supported", (unsigned)info->mapper,
+                 (unsigned)info->chr_size);
+        return;
+    case NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE:
+        snprintf(out, cap, "mapper %u PRG size %u is not supported", (unsigned)info->mapper,
+                 (unsigned)info->prg_size);
+        return;
+    case NESTURBATOR_CART_CHECK_PROFILE_RAM:
+        snprintf(out, cap, "mapper %u cartridge RAM shape is not supported",
+                 (unsigned)info->mapper);
+        return;
+    case NESTURBATOR_CART_CHECK_PROFILE_BATTERY:
+        snprintf(out, cap, "mapper %u battery-backed RAM is not supported", (unsigned)info->mapper);
+        return;
+    case NESTURBATOR_CART_CHECK_PAL_BOARD:
+        if (info->submapper != 0u)
+            snprintf(out, cap, "mapper %u submapper %u is not supported with PAL timing",
+                     (unsigned)info->mapper, (unsigned)info->submapper);
+        else
+            snprintf(out, cap, "mapper %u is not supported with PAL timing",
+                     (unsigned)info->mapper);
+        return;
+    case NESTURBATOR_CART_CHECK_FILE_LENGTH:
+        snprintf(out, cap, "file length does not match the header sizes");
+        return;
+    case NESTURBATOR_CART_CHECK_OK:
+    default:
+        generic(out, cap);
+        return;
+    }
+}
+
+/* The regional convenience: report the regional loader's check and format it. The runner asks
+ * the diagnostic directly with the mode it actually used; this wrapper serves a host that only
+ * has the image, as the libretro adapter does. */
 void nesturbator_host_reject_reason(const uint8_t *data, size_t size, enum nesturbator_board board,
                                     enum nesturbator_region_preference preference,
                                     enum nesturbator_host_front front, char *out, size_t cap)
 {
-    const uint8_t *b = data;
-    const int want_pal = preference == NESTURBATOR_REGION_PREFERENCE_PAL;
-    uint32_t mapper;
-    uint32_t sub = 0u;
-    int nes2;
-    int pal = want_pal;
+    nesturbator_cartridge_check_info info;
 
-    if (size < 16u || size > IMAGE_MAX_SIZE || b[0] != 'N' || b[1] != 'E' || b[2] != 'S' ||
-        b[3] != 0x1au) {
-        generic(out, cap);
-        return;
+    memset(&info, 0, sizeof info);
+    info.size = (uint32_t)sizeof info;
+    if (nesturbator_check_cartridge_image(data, size, board, preference,
+                                          NESTURBATOR_LOAD_MODE_REGIONAL,
+                                          &info) != NESTURBATOR_OK) {
+        /* check 0 is OK, so the formatter writes the defensive generic line. */
+        info.check = NESTURBATOR_CART_CHECK_OK;
     }
-    nes2 = (b[7] & 0x0cu) == 0x08u;
-    if (!nes2 && (b[7] & 0x0cu) != 0u) {
-        if (board == NESTURBATOR_BOARD_FC_GMK)
-            generic(out, cap);
-        else
-            snprintf(out, cap, "unrecognised header format in flags 7");
-        return;
-    }
-    mapper = (uint32_t)(b[6] >> 4) | (uint32_t)(b[7] & 0xf0u);
-    if (nes2) {
-        mapper |= (uint32_t)(b[8] & 0x0fu) << 8;
-        sub = (uint32_t)(b[8] >> 4);
-    }
-    if (board == NESTURBATOR_BOARD_FC_GMK) {
-        fc_gmk(mapper, front, out, cap);
-        return;
-    }
-    if ((b[6] & 0x08u) != 0u) {
-        snprintf(out, cap, "four-screen cartridges are not supported");
-        return;
-    }
-    if (mapper == 4u && sub == 1u) {
-        snprintf(out, cap, "MMC6 (mapper 4, submapper 1) is not supported");
-        return;
-    }
-    if (mapper == 69u) {
-        snprintf(out, cap, "%s",
-                 front == NESTURBATOR_HOST_RUNNER
-                     ? "mapper 69 is not supported by default; for the NTSC FC-GMK profile "
-                       "use --board fc-gmk"
-                     : "this is mapper 69; it may load with the core option Cartridge board "
-                       "set to FC-GMK; change it and reload");
-        return;
-    }
-    if (mapper != 0u && mapper != 1u && mapper != 2u && mapper != 3u && mapper != 4u &&
-        mapper != 5u && mapper != 7u && mapper != 9u) {
-        snprintf(out, cap, "mapper %u is not supported; " MAPPER_LIST, (unsigned)mapper);
-        return;
-    }
-    if (nes2) {
-        /* NES 2.0 byte 12: 0 NTSC, 1 PAL, 2 either, 3 Dendy. */
-        const unsigned timing = b[12] & 3u;
-        if (timing == 3u) {
-            snprintf(out, cap, "Dendy timing is not supported");
-            return;
-        }
-        if (timing < 2u) {
-            pal = timing == 1u;
-            if (preference != NESTURBATOR_REGION_PREFERENCE_AUTO && want_pal != pal) {
-                snprintf(out, cap,
-                         "region conflict: the header declares %s, the region preference is %s",
-                         pal ? "PAL" : "NTSC", want_pal ? "PAL" : "NTSC");
-                return;
-            }
-        }
-    } else {
-        unsigned used = b[7] & 0x03u;
-        for (size_t i = 8u; i < 16u; ++i)
-            used |= b[i];
-        if (used != 0u) {
-            snprintf(out, cap, "iNES 1 header sets console type or reserved bytes");
-            return;
-        }
-    }
-    if (mapper == 5u) {
-        /* The bounded MMC5 profile. Every condition the header alone can
-           establish gets a named sentence; NES 2.0 exponent-form sizes and an
-           unsupported PRG RAM shape fall to the generic line. */
-        const int mmc5_chr_ram = nes2 ? (b[11] & 0x0fu) != 0u : b[5] == 0u;
-        if (sub != 0u) {
-            snprintf(out, cap, "mapper 5 submapper %u is not supported", (unsigned)sub);
-            return;
-        }
-        if (mmc5_chr_ram) {
-            snprintf(out, cap, "mapper 5 CHR RAM is not supported");
-            return;
-        }
-        if ((b[6] & 0x04u) != 0u) {
-            snprintf(out, cap, "mapper 5 trainer is not supported");
-            return;
-        }
-        if (!nes2 || (b[9] & 0x0fu) != 0x0fu) {
-            uint64_t prg =
-                nes2 ? ((uint64_t)b[4] | ((uint64_t)(b[9] & 0x0fu) << 8)) : (uint64_t)b[4];
-            prg *= 16384u;
-            if (prg == 0u || prg % 8192u != 0u || prg > 2097152u) {
-                snprintf(out, cap, "mapper 5 PRG size %llu is not supported",
-                         (unsigned long long)prg);
-                return;
-            }
-        }
-        if (!nes2 || (b[9] >> 4) != 0x0fu) {
-            uint64_t chr = nes2 ? ((uint64_t)b[5] | ((uint64_t)(b[9] >> 4) << 8)) : (uint64_t)b[5];
-            chr *= 8192u;
-            if (chr == 0u || chr % 1024u != 0u || chr > 1048576u) {
-                snprintf(out, cap, "mapper 5 CHR size %llu is not supported",
-                         (unsigned long long)chr);
-                return;
-            }
-        }
-    }
-    /* A mapper 5/submapper 0 image that passes the bounded profile loads as PAL, so it
-     * falls through to the generic line; only an image outside the profile names the
-     * PAL-timing sentence. */
-    if (pal && loads_as_ntsc(data, size) && !loads_as_pal(data, size)) {
-        /* A mapper the loader runs at PAL with submapper 0 can still refuse another one. */
-        if (sub != 0u)
-            snprintf(out, cap, "mapper %u submapper %u is not supported with PAL timing",
-                     (unsigned)mapper, (unsigned)sub);
-        else
-            snprintf(out, cap, "mapper %u is not supported with PAL timing", (unsigned)mapper);
-    } else if (length_differs(b, size))
-        snprintf(out, cap, "file length does not match the header sizes");
-    else
-        generic(out, cap);
+    nesturbator_host_reject_reason_info(&info, board, preference, front, out, cap);
 }

@@ -16,6 +16,14 @@
 #define CONFLICT_NTSC "region conflict: the header declares PAL, the region preference is NTSC"
 #define DIRTY "iNES 1 header sets console type or reserved bytes"
 #define LENGTH "file length does not match the header sizes"
+#define HEADER_SENT                                                                                \
+    "not an iNES image: the file is shorter than 16 bytes, above 64 MiB, or lacks the NES magic"
+#define RESERVED "NES 2.0 header reserved bytes are not zero"
+#define TIMING_STRICT "the strict loader requires NES 2.0 timing byte 12 to be zero"
+#define SIZE_FIELD "the NES 2.0 size fields are out of range"
+#define CHR_SHAPE "the NES 2.0 CHR RAM field is not supported"
+#define M69_RUNNER                                                                                 \
+    "mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk"
 #define GMK_RUNNER                                                                                 \
     "FC-GMK profile refused (status 7); expected NTSC mapper 69/submapper 0, 256 KiB PRG, "        \
     "128 KiB CHR, and no trainer, battery, four-screen or cartridge RAM"
@@ -38,14 +46,21 @@ static void row(int line, size_t size, enum nesturbator_board board,
                 const char *expected)
 {
     char reason[256];
+    nesturbator_cartridge_check_info info;
     int status = (int)nesturbator_load_cartridge_board(inst, image, size, board, preference);
+    int diag;
 
+    memset(&info, 0, sizeof info);
+    info.size = (uint32_t)sizeof info;
+    diag = (int)nesturbator_check_cartridge_image(image, size, board, preference,
+                                                  NESTURBATOR_LOAD_MODE_REGIONAL, &info);
     memset(reason, 'x', sizeof reason);
-    nesturbator_host_reject_reason(image, size, board, preference, front, reason, sizeof reason);
-    if (status != NESTURBATOR_ERR_CARTRIDGE || strcmp(reason, expected) != 0 ||
-        strlen(reason) >= 200u) {
-        fprintf(stderr, "%s:%d: status %d, reason \"%s\", expected \"%s\"\n", __FILE__, line,
-                status, reason, expected);
+    nesturbator_host_reject_reason_info(&info, board, preference, front, reason, sizeof reason);
+    if (status != NESTURBATOR_ERR_CARTRIDGE || diag != NESTURBATOR_OK ||
+        info.check == NESTURBATOR_CART_CHECK_OK || strcmp(reason, expected) != 0 ||
+        strlen(reason) >= 200u || strstr(reason, "malformed or unsupported") != NULL) {
+        fprintf(stderr, "%s:%d: status %d, check %u, reason \"%s\", expected \"%s\"\n", __FILE__,
+                line, status, (unsigned)info.check, reason, expected);
         check_failures++;
     }
 }
@@ -97,23 +112,318 @@ static size_t nrom(uint8_t nes2)
     return build(0u, 1u, 1u, nes2);
 }
 
+/* Distinct refusal causes seen by the cause table. MAPPER_UNSUPPORTED is
+   defensive: board_profile_ok admits only mappers 0, 1, 2, 3, 4, 5, 7, 9 and
+   69, and nesturbator__mapper_ops_for handles every one of those (mapper 69 on
+   the default board is refused earlier as MAPPER_RANGE, and the FC-GMK board
+   handles 69), so no image reaches the probe failure. */
+static int seen[NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED + 1];
+
+/* Asserts one image's exact diagnostic check, that the matching loader
+   refuses it, and the sentence that check produces. Records the cause for the
+   distinct-coverage check in main. */
+static void cause_row(int line, size_t size, enum nesturbator_board board,
+                      enum nesturbator_region_preference preference,
+                      enum nesturbator_load_mode mode,
+                      enum nesturbator_cartridge_check expected_check,
+                      const char *expected_sentence)
+{
+    char reason[256];
+    nesturbator_cartridge_check_info info;
+    nesturbator_status diag;
+    nesturbator_status load;
+
+    memset(&info, 0, sizeof info);
+    info.size = (uint32_t)sizeof info;
+    diag = nesturbator_check_cartridge_image(image, size, board, preference, mode, &info);
+    load = mode == NESTURBATOR_LOAD_MODE_STRICT
+               ? nesturbator_load_cartridge(inst, image, size)
+               : nesturbator_load_cartridge_board(inst, image, size, board, preference);
+    memset(reason, 'x', sizeof reason);
+    nesturbator_host_reject_reason_info(&info, board, preference, NESTURBATOR_HOST_RUNNER, reason,
+                                        sizeof reason);
+    if (diag != NESTURBATOR_OK || info.check != (uint32_t)expected_check ||
+        load != NESTURBATOR_ERR_CARTRIDGE || strcmp(reason, expected_sentence) != 0 ||
+        strstr(reason, "malformed or unsupported") != NULL) {
+        fprintf(stderr,
+                "%s:%d: diagnostic %d check %u (expected %u), loader %d, reason \"%s\", "
+                "expected \"%s\"\n",
+                __FILE__, line, (int)diag, (unsigned)info.check, (unsigned)expected_check,
+                (int)load, reason, expected_sentence);
+        check_failures++;
+    }
+    if (info.check <= NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED)
+        seen[info.check] = 1;
+}
+
+#define CAUSE_ROW(size, board, preference, mode, expected, sentence)                               \
+    cause_row(__LINE__, size, board, preference, mode, expected, sentence)
+
+/* One row per reachable refusal cause: the exact check the diagnostic reports,
+   with the loader's status agreeing and the sentence that check produces. */
+static void check_causes(void)
+{
+    static const uint8_t trainer[INES_TRAINER_SIZE] = {0};
+    struct ines_spec spec;
+    size_t size;
+
+    /* HEADER: a short file and a wrong magic. */
+    size = nrom(0u);
+    CAUSE_ROW(15u, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_HEADER, HEADER_SENT);
+    image[0] = 'X';
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_HEADER, HEADER_SENT);
+
+    /* FLAGS7. */
+    size = nrom(0u);
+    image[7] = 0x04u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_FLAGS7, FLAGS7);
+
+    /* FOUR_SCREEN. */
+    size = nrom(0u);
+    image[6] |= 0x08u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_FOUR_SCREEN, "four-screen cartridges are not supported");
+
+    /* MAPPER_RANGE: mapper 69 and mapper 118 on the default board. */
+    size = build(69u, 16u, 16u, 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_MAPPER_RANGE, M69_RUNNER);
+    size = build(118u, 1u, 1u, 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_MAPPER_RANGE, "mapper 118 is not supported; " LIST);
+
+    /* NES2_RESERVED: byte 13 and, for the regional loader, byte 12 bits 2-7. */
+    size = nrom(1u);
+    image[13] = 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_NES2_RESERVED, RESERVED);
+    size = nrom(1u);
+    image[12] = 0x04u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_NES2_RESERVED, RESERVED);
+
+    /* NES2_TIMING_STRICT: the strict loader with a declared NTSC timing. */
+    size = nrom(1u);
+    image[12] = 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_STRICT,
+              NESTURBATOR_CART_CHECK_NES2_TIMING_STRICT, TIMING_STRICT);
+
+    /* DENDY. */
+    size = nrom(1u);
+    image[12] = 3u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_DENDY, DENDY);
+
+    /* REGION_CONFLICT: both directions. */
+    size = nrom(1u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, PAL, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_REGION_CONFLICT, CONFLICT_PAL);
+    size = nrom(1u);
+    image[12] = 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, NTSC, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_REGION_CONFLICT, CONFLICT_NTSC);
+
+    /* SIZE_FIELD: the NES 2.0 exponent form with a multiplier that overflows. */
+    size = nrom(1u);
+    image[4] = 0xfdu;
+    image[9] = 0x0fu;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_SIZE_FIELD, SIZE_FIELD);
+
+    /* CHR_RAM_SHAPE: a NES 2.0 CHR size and a CHR RAM field together. */
+    size = nrom(1u);
+    image[11] = 0x07u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_CHR_RAM_SHAPE, CHR_SHAPE);
+
+    /* INES1_DIRTY: byte 7 low bits and byte 15. */
+    size = nrom(0u);
+    image[7] |= 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_INES1_DIRTY, DIRTY);
+    size = nrom(0u);
+    image[15] = 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_INES1_DIRTY, DIRTY);
+
+    /* FC_GMK_HEADER: a mapper 69 NES 2.0 image with byte 15 set. */
+    size = build(69u, 16u, 16u, 1u);
+    image[15] = 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_FC_GMK, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_FC_GMK_HEADER, GMK_RUNNER);
+
+    /* FC_GMK_MAPPER: NROM on the FC-GMK board. */
+    size = nrom(0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_FC_GMK, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_FC_GMK_MAPPER, GMK_RUNNER);
+
+    /* TRAINER: mapper 5 and mapper 9. */
+    memset(&spec, 0, sizeof spec);
+    spec.mapper = 5u;
+    spec.prg_16k = 1u;
+    spec.chr_8k = 1u;
+    spec.trainer = trainer;
+    size = ines_build(image, sizeof image, &spec);
+    CHECK(size != 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_TRAINER, "mapper 5 trainer is not supported");
+    memset(&spec, 0, sizeof spec);
+    spec.mapper = 9u;
+    spec.prg_16k = 8u;
+    spec.chr_8k = 16u;
+    spec.trainer = trainer;
+    size = ines_build(image, sizeof image, &spec);
+    CHECK(size != 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_TRAINER, "mapper 9 trainer is not supported");
+
+    /* PROFILE_MAPPER: mapper 6 has no board row. */
+    size = build(6u, 1u, 1u, 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_MAPPER, "mapper 6 is not supported; " LIST);
+
+    /* PROFILE_SUBMAPPER: mapper 5 submapper 1 and mapper 4 submapper 1. */
+    size = build(5u, 1u, 1u, 1u);
+    image[8] = 0x10u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER, "mapper 5 submapper 1 is not supported");
+    size = build(4u, 2u, 1u, 1u);
+    image[8] = 0x10u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER,
+              "MMC6 (mapper 4, submapper 1) is not supported");
+
+    /* PROFILE_CHR_RAM: mapper 5 with CHR RAM, and mapper 7 with CHR ROM. */
+    size = build(5u, 1u, 0u, 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM, "mapper 5 CHR RAM is not supported");
+    size = build(7u, 1u, 1u, 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM, "mapper 7 needs CHR RAM");
+
+    /* PROFILE_CHR_SIZE: mapper 5 with a NES 2.0 exponent-form 512-byte CHR. */
+    size = build(5u, 8u, 16u, 1u);
+    image[5] = 0x24u;
+    image[9] = (uint8_t)((image[9] & 0x0fu) | 0xf0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE, "mapper 5 CHR size 512 is not supported");
+
+    /* PROFILE_PRG_SIZE: mapper 5 with PRG 0 and PRG 2,113,536. */
+    size = build(5u, 1u, 1u, 0u);
+    image[4] = 0u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE, "mapper 5 PRG size 0 is not supported");
+    size = build(5u, 1u, 1u, 0u);
+    image[4] = 129u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE,
+              "mapper 5 PRG size 2113536 is not supported");
+
+    /* PROFILE_RAM: mapper 2 with 8 KiB of declared PRG RAM. */
+    memset(&spec, 0, sizeof spec);
+    spec.mapper = 2u;
+    spec.prg_16k = 2u;
+    spec.chr_8k = 1u;
+    spec.nes2 = 1u;
+    spec.prg_ram_shift = 7u;
+    size = ines_build(image, sizeof image, &spec);
+    CHECK(size != 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_RAM, "mapper 2 cartridge RAM shape is not supported");
+
+    /* PROFILE_BATTERY: NROM with the battery bit. */
+    memset(&spec, 0, sizeof spec);
+    spec.mapper = 0u;
+    spec.prg_16k = 1u;
+    spec.chr_8k = 1u;
+    spec.battery = 1u;
+    size = ines_build(image, sizeof image, &spec);
+    CHECK(size != 0u);
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_BATTERY,
+              "mapper 0 battery-backed RAM is not supported");
+
+    /* PAL_BOARD: mapper 2 submapper 2 and mapper 4 submapper 4 at PAL. */
+    size = build(2u, 2u, 0u, 1u);
+    image[8] = 0x20u;
+    image[11] = 0x07u;
+    image[12] = 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PAL_BOARD,
+              "mapper 2 submapper 2 is not supported with PAL timing");
+    size = build(4u, 2u, 1u, 1u);
+    image[8] = 0x40u;
+    image[12] = 1u;
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PAL_BOARD,
+              "mapper 4 submapper 4 is not supported with PAL timing");
+
+    /* FILE_LENGTH: one byte short and one byte long. */
+    size = nrom(0u);
+    CAUSE_ROW(size - 1u, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_FILE_LENGTH, LENGTH);
+    CAUSE_ROW(size + 1u, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_FILE_LENGTH, LENGTH);
+
+    /* The info's size fields saturate rather than wrap: a NES 2.0 exponent-form header that
+       declares 4 GiB is refused, and the sentence must not report "PRG size 0" about it. */
+    size = build(0u, 1u, 1u, 1u);
+    image[4] = 0x80u;                                 /* exponent 32, multiplier 1 => 4 GiB */
+    image[9] = (uint8_t)((image[9] & 0xf0u) | 0x0fu); /* exponent form for the PRG size */
+    CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
+              NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE,
+              "mapper 0 PRG size 4294967295 is not "
+              "supported");
+
+    /* The declared mapper is read before the flags-7 refusal, so that info carries it too. */
+    size = build(2u, 2u, 1u, 0u);
+    image[7] = (uint8_t)((image[7] & 0x0fu) | 0x04u);
+    {
+        nesturbator_cartridge_check_info info;
+
+        memset(&info, 0, sizeof info);
+        info.size = (uint32_t)sizeof info;
+        CHECK(nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_DEFAULT, AUTO,
+                                                NESTURBATOR_LOAD_MODE_REGIONAL,
+                                                &info) == NESTURBATOR_OK);
+        CHECK(info.check == NESTURBATOR_CART_CHECK_FLAGS7);
+        CHECK(info.mapper == 2u);
+    }
+}
+
 static void check_malformed(void)
 {
     size_t size = nrom(0u);
 
-    ROW(15u, AUTO, GENERIC);
-    GMK_ROW(15u, AUTO, GENERIC, GENERIC);
+    ROW(15u, AUTO, HEADER_SENT);
+    GMK_ROW(15u, AUTO, GMK_RUNNER, GMK_OTHER);
     image[0] = 'X';
-    ROW(size, AUTO, GENERIC);
-    GMK_ROW(size, AUTO, GENERIC, GENERIC);
+    ROW(size, AUTO, HEADER_SENT);
+    GMK_ROW(size, AUTO, GMK_RUNNER, GMK_OTHER);
     image[0] = 'N';
     image[7] = 0x04u;
     ROW(size, AUTO, FLAGS7);
-    GMK_ROW(size, AUTO, GENERIC, GENERIC);
+    GMK_ROW(size, AUTO, GMK_RUNNER, GMK_OTHER);
     /* An unrecognised format is reported before anything read from the other flags. */
     image[6] |= 0x08u;
     image[7] = 0x0cu;
     ROW(size, AUTO, FLAGS7);
+
+    /* The defensive default: a diagnostic that reports OK has no refusal to name. */
+    {
+        char reason[256];
+        nesturbator_cartridge_check_info info;
+
+        memset(&info, 0, sizeof info);
+        info.size = (uint32_t)sizeof info;
+        info.check = NESTURBATOR_CART_CHECK_OK;
+        nesturbator_host_reject_reason_info(&info, NESTURBATOR_BOARD_DEFAULT, AUTO,
+                                            NESTURBATOR_HOST_RUNNER, reason, sizeof reason);
+        CHECK(strcmp(reason, GENERIC) == 0);
+    }
 }
 
 static void check_boards(void)
@@ -123,6 +433,18 @@ static void check_boards(void)
 
     image[6] |= 0x08u;
     ROW(size, AUTO, "four-screen cartridges are not supported");
+    /* The diagnostic names the cause and still carries the declared mapper. */
+    {
+        nesturbator_cartridge_check_info info;
+
+        memset(&info, 0, sizeof info);
+        info.size = (uint32_t)sizeof info;
+        CHECK_EQ_U64(nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_DEFAULT, AUTO,
+                                                       NESTURBATOR_LOAD_MODE_REGIONAL, &info),
+                     NESTURBATOR_OK);
+        CHECK_EQ_U64(info.check, NESTURBATOR_CART_CHECK_FOUR_SCREEN);
+        CHECK_EQ_U64(info.mapper, 0u);
+    }
     size = build(4u, 2u, 1u, 1u);
     image[8] = 0x10u;
     ROW(size, AUTO, "MMC6 (mapper 4, submapper 1) is not supported");
@@ -164,7 +486,7 @@ static void check_boards(void)
     size = build(5u, 8u, 16u, 1u);
     image[5] = 0x24u; /* NES 2.0 exponent form: 2^9 = 512-byte CHR */
     image[9] = (uint8_t)((image[9] & 0x0fu) | 0xf0u);
-    ROW(size, AUTO, GENERIC); /* the header cannot name the computed size */
+    ROW(size, AUTO, "mapper 5 CHR size 512 is not supported");
     size = build(5u, 8u, 16u, 0u);
     image[6] |= 0x02u; /* battery-backed 8 KiB PRG RAM */
     expect_load(size, AUTO);
@@ -186,10 +508,10 @@ static void check_boards(void)
     image[12] = 2u;
     ROW(size, PAL, "mapper 5 submapper 1 is not supported");
 
-    /* A listed mapper with a layout its board refuses stays generic. */
+    /* A listed mapper with a layout its board refuses names the battery rule. */
     size = nrom(0u);
     image[6] |= 0x02u;
-    ROW(size, AUTO, GENERIC);
+    ROW(size, AUTO, "mapper 0 battery-backed RAM is not supported");
 
     spec.mapper = 69u;
     spec.prg_16k = 16u;
@@ -227,12 +549,12 @@ static void check_timing(void)
     ROW(size, AUTO, DIRTY);
 
     /* A valid-geometry mapper 9 image now loads under PAL, so only the wrong
-       geometry rows remain: the board profile refuses them generically. */
+       geometry rows remain: the board profile names the PRG size. */
     size = build(9u, 2u, 16u, 1u);
     image[12] = 1u;
-    ROW(size, AUTO, GENERIC);
+    ROW(size, AUTO, "mapper 9 PRG size 32768 is not supported");
     size = build(9u, 2u, 16u, 0u);
-    ROW(size, PAL, GENERIC);
+    ROW(size, PAL, "mapper 9 PRG size 32768 is not supported");
 
     /* PAL timing is the reason only when the same image loads with NTSC timing. */
     size = build(2u, 2u, 0u, 1u);
@@ -254,9 +576,9 @@ static void check_length(void)
     ROW(size + 1u, AUTO, LENGTH);
     size = nrom(1u);
     ROW(size - 1u, AUTO, LENGTH);
-    /* NES 2.0 exponent-form sizes are not recomputed, so these stay generic. */
+    /* The exponent-form PRG field is a 3-byte size, so the PRG size is refused. */
     image[9] = 0x0fu;
-    ROW(size, AUTO, GENERIC);
+    ROW(size, AUTO, "mapper 0 PRG size 3 is not supported");
 }
 
 int main(void)
@@ -271,11 +593,37 @@ int main(void)
     check_boards();
     check_timing();
     check_length();
-    /* Positive control: the builder's plain NROM image loads. */
+    check_causes();
+    /* Every reachable cause has a row, and the defensive value never appears. */
+    for (int cause = 1; cause <= NESTURBATOR_CART_CHECK_FILE_LENGTH; ++cause) {
+        if (seen[cause] != 1) {
+            fprintf(stderr, "refusal cause %d has no row\n", cause);
+            check_failures++;
+        }
+    }
+    if (seen[NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED] != 0) {
+        fprintf(stderr, "MAPPER_UNSUPPORTED is defensive but was seen\n");
+        check_failures++;
+    }
+    /* Positive control: the builder's plain NROM image loads, and the
+       diagnostic agrees that the regional loader accepts it. */
     size = nrom(0u);
     CHECK_EQ_U64(
         nesturbator_load_cartridge_board(inst, image, size, NESTURBATOR_BOARD_DEFAULT, AUTO),
         NESTURBATOR_OK);
+    {
+        nesturbator_cartridge_check_info info;
+
+        memset(&info, 0, sizeof info);
+        info.size = (uint32_t)sizeof info;
+        CHECK_EQ_U64(nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_DEFAULT, AUTO,
+                                                       NESTURBATOR_LOAD_MODE_REGIONAL, &info),
+                     NESTURBATOR_OK);
+        CHECK_EQ_U64(info.check, NESTURBATOR_CART_CHECK_OK);
+        CHECK_EQ_U64(info.mapper, 0u);
+        CHECK_EQ_U64(info.prg_size, 16384u);
+        CHECK_EQ_U64(info.chr_size, 8192u);
+    }
     nesturbator_destroy(inst);
     CHECK_DONE();
 }

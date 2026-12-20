@@ -17,6 +17,16 @@ _Static_assert(offsetof(nesturbator_info, mapper) == 28, "mapper follows sample_
 _Static_assert(offsetof(nesturbator_info, mapper) + sizeof(uint32_t) == sizeof(nesturbator_info),
                "mapper is the last member");
 
+/* The cartridge-check query: its struct layout and the last enum values. */
+_Static_assert(sizeof(nesturbator_cartridge_check_info) == 64, "check info is 16 x uint32_t");
+_Static_assert(offsetof(nesturbator_cartridge_check_info, check) == 4, "check follows size");
+_Static_assert(NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED == 24, "last check value");
+_Static_assert(NESTURBATOR_LOAD_MODE_REGIONAL == 1, "last load mode");
+static nesturbator_status (*const check_image_fn)(
+    const void *, size_t, enum nesturbator_board, enum nesturbator_region_preference,
+    enum nesturbator_load_mode,
+    nesturbator_cartridge_check_info *) = nesturbator_check_cartridge_image;
+
 /* The save API is declared: the kind constant, its typedef and both functions. */
 static nesturbator_status (*const get_memory_fn)(nesturbator *, nesturbator_memory, uint8_t **,
                                                  size_t *) = nesturbator_get_memory;
@@ -43,6 +53,7 @@ int main(void)
     (void)state_size_fn;
     (void)save_state_fn;
     (void)load_state_fn;
+    (void)check_image_fn;
     return c.abi == NESTURBATOR_ABI_VERSION && c.size == sizeof c &&
                    save_kind == NESTURBATOR_MEMORY_SAVE_RAM
                ? 0

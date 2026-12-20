@@ -310,6 +310,100 @@ enum nesturbator_region_preference {
 /* Per-load board selection. DEFAULT uses the regional loader's allowlist. */
 enum nesturbator_board { NESTURBATOR_BOARD_DEFAULT = 0, NESTURBATOR_BOARD_FC_GMK = 1 };
 
+/* Which loader a diagnostic call reports on. STRICT is
+   nesturbator_load_cartridge; REGIONAL is nesturbator_load_cartridge_region
+   and nesturbator_load_cartridge_board. */
+enum nesturbator_load_mode { NESTURBATOR_LOAD_MODE_STRICT = 0, NESTURBATOR_LOAD_MODE_REGIONAL = 1 };
+
+/* The check a load took, or would take. Values are fixed and only appended.
+   OK means the selected loader accepts the image; every other value names the
+   first check in that loader's order that refused it. */
+enum nesturbator_cartridge_check {
+    NESTURBATOR_CART_CHECK_OK = 0,
+    /* The size is outside 16 bytes to 64 MiB, or the "NES" magic is wrong. */
+    NESTURBATOR_CART_CHECK_HEADER = 1,
+    /* Flags 7 bits 2-3 hold an unsupported format value. */
+    NESTURBATOR_CART_CHECK_FLAGS7 = 2,
+    /* Flags 6 bit 3 asks for four-screen mirroring. */
+    NESTURBATOR_CART_CHECK_FOUR_SCREEN = 3,
+    /* The default board accepts only mappers below 16. */
+    NESTURBATOR_CART_CHECK_MAPPER_RANGE = 4,
+    /* A NES 2 reserved bit or byte is set. */
+    NESTURBATOR_CART_CHECK_NES2_RESERVED = 5,
+    /* The strict loader requires NES 2 timing byte 12 to be zero. */
+    NESTURBATOR_CART_CHECK_NES2_TIMING_STRICT = 6,
+    /* NES 2 timing 3 (Dendy) is not supported. */
+    NESTURBATOR_CART_CHECK_DENDY = 7,
+    /* The header's declared region disagrees with an explicit preference. */
+    NESTURBATOR_CART_CHECK_REGION_CONFLICT = 8,
+    /* A size field does not fit this build's size arithmetic. */
+    NESTURBATOR_CART_CHECK_SIZE_FIELD = 9,
+    /* A NES 2 CHR RAM field is outside the accepted shape. */
+    NESTURBATOR_CART_CHECK_CHR_RAM_SHAPE = 10,
+    /* An iNES 1 header sets a console type or reserved byte. */
+    NESTURBATOR_CART_CHECK_INES1_DIRTY = 11,
+    /* The FC-GMK board requires a clean NES 2 header and NTSC timing. */
+    NESTURBATOR_CART_CHECK_FC_GMK_HEADER = 12,
+    /* The FC-GMK board accepts only mapper 69 at NTSC. */
+    NESTURBATOR_CART_CHECK_FC_GMK_MAPPER = 13,
+    /* Mappers 5, 9 and 69 refuse a trainer. */
+    NESTURBATOR_CART_CHECK_TRAINER = 14,
+    /* The board profile has no row for this mapper. */
+    NESTURBATOR_CART_CHECK_PROFILE_MAPPER = 15,
+    /* The submapper is outside the board's range. */
+    NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER = 16,
+    /* The board refuses or requires this CHR kind. */
+    NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM = 17,
+    /* The CHR size is outside the board's range. */
+    NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE = 18,
+    /* The PRG size is outside the board's range. */
+    NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE = 19,
+    /* A PRG RAM or CHR RAM size or shape is outside the board's range. */
+    NESTURBATOR_CART_CHECK_PROFILE_RAM = 20,
+    /* The battery bit disagrees with the declared battery RAM. */
+    NESTURBATOR_CART_CHECK_PROFILE_BATTERY = 21,
+    /* The PAL board allowlist refuses this mapper and submapper. */
+    NESTURBATOR_CART_CHECK_PAL_BOARD = 22,
+    /* The file length disagrees with the header sizes. */
+    NESTURBATOR_CART_CHECK_FILE_LENGTH = 23,
+    /* Defensive: the board probe rejected a mapper that passed every header
+       check. No current image reaches this value; such an image is refused
+       with NESTURBATOR_ERR_CARTRIDGE like any other. */
+    NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED = 24
+};
+
+/* Output of the cartridge-check query below. Every size is in bytes. */
+typedef struct nesturbator_cartridge_check_info {
+    uint32_t size;      /* in: sizeof(nesturbator_cartridge_check_info) */
+    uint32_t check;     /* which check took or would take */
+    uint32_t mapper;    /* declared mapper, or UINT32_MAX when the header is unreadable */
+    uint32_t submapper; /* declared submapper, 0 before the header is parsed */
+    uint32_t prg_size;
+    uint32_t chr_size;
+    uint32_t ram_work; /* volatile PRG RAM */
+    uint32_t ram_nv;   /* battery PRG RAM */
+    uint32_t chr_nv;   /* battery CHR RAM */
+    uint32_t trainer_size;
+    uint32_t battery;
+    uint32_t chr_is_ram;
+    uint32_t four_screen;
+    uint32_t nes2;
+    uint32_t timing; /* NES 2 byte 12 bits 0-1, or UINT32_MAX for iNES 1 */
+    uint32_t region; /* enum nesturbator_region the load would use, or UINT32_MAX */
+} nesturbator_cartridge_check_info;
+
+/* Reports the check the loader selected by mode takes for one image, and the
+   header's declared geometry, without an instance. It allocates nothing and
+   reads only the header and the size. out->check is NESTURBATOR_CART_CHECK_OK
+   exactly when that loader would accept the image. NULL out, NULL data with a
+   nonzero size, or an unknown board, preference or mode gives
+   NESTURBATOR_ERR_ARGUMENT; a bad out->size gives NESTURBATOR_ERR_STRUCT_SIZE. */
+nesturbator_status nesturbator_check_cartridge_image(const void *data, size_t size,
+                                                     enum nesturbator_board board,
+                                                     enum nesturbator_region_preference preference,
+                                                     enum nesturbator_load_mode mode,
+                                                     nesturbator_cartridge_check_info *out);
+
 /* An emulator instance. All emulation state lives in it; instances are
    independent of each other. */
 typedef struct nesturbator nesturbator;
@@ -634,7 +728,10 @@ void nesturbator_destroy(nesturbator *inst);
    MiB return NESTURBATOR_ERR_CARTRIDGE before cartridge allocation and leave a previously loaded
    cartridge untouched. Allocation failure returns NESTURBATOR_ERR_NO_MEMORY. A loaded image starts
    the CPU at the reset vector read through the board's power-on banks. An image whose mapper has no
-   board is refused before any allocation. Every rejection returns
+   board is refused before any allocation. The diagnostic above reports which check refused an
+   image, without an instance. Every loader check has a named value in
+   enum nesturbator_cartridge_check, so a host can name the refusal; a host's generic fallback
+   sentence is a defensive default that no reachable refusal produces. Every rejection returns
    NESTURBATOR_ERR_CARTRIDGE with the instance unchanged. Unload releases
    cartridge state. */
 /* MMC5 limits: the board implements all four PRG modes, all four CHR modes with 1 KiB pages and the

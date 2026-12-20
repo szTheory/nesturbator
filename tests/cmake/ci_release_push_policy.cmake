@@ -188,9 +188,9 @@ function(check_policy ci_source release_source nightly_source out_errors)
     string(APPEND errors "${missing}")
   endforeach()
   foreach(fragment IN ITEMS
-      "  ci:\n    needs: release-please\n    if: needs.release-please.outputs.release_created == 'true'\n    uses: ./.github/workflows/ci.yml"
+      "  ci:\n    needs: [release-please, preflight]\n    if: needs.preflight.outputs.release_created == 'true'\n    uses: ./.github/workflows/ci.yml"
       "    with:\n      all_platforms: true\n"
-      "  publish:\n    needs: [release-please, ci]\n    if: needs.release-please.outputs.release_created == 'true'"
+      "  publish:\n    needs: [release-please, preflight, ci]\n    if: needs.preflight.outputs.release_created == 'true'"
       "ref: \${{ needs.release-please.outputs.tag_name }}"
       "pattern: archives-*"
       "name: Exactly the 18 archives"
@@ -655,7 +655,7 @@ function(run_selftest ci_source release_source nightly_source)
   expect_rejected_release("Release reusable CI removed" "${ci_source}" "${release_source}"
     "${mutated_release}" "${nightly_source}" "release-validation-and-publication")
   set(mutated_release "${release_source}")
-  string(REPLACE "needs: [release-please, ci]" "needs: release-please" mutated_release "${mutated_release}")
+  string(REPLACE "needs: [release-please, preflight, ci]" "needs: release-please" mutated_release "${mutated_release}")
   expect_rejected_release("publish CI dependency removed" "${ci_source}" "${release_source}"
     "${mutated_release}" "${nightly_source}" "release-validation-and-publication")
   set(mutated_release "${release_source}")

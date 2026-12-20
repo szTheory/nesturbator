@@ -46,6 +46,7 @@
 #define NESTURBATOR_FRAME_SIZE_V1 ((uint32_t)sizeof(nesturbator_frame))
 #define NESTURBATOR_INPUT_SIZE_V1 ((uint32_t)sizeof(nesturbator_input))
 #define NESTURBATOR_CHEAT_SIZE_V1 ((uint32_t)sizeof(nesturbator_cheat))
+#define NESTURBATOR_CART_CHECK_INFO_SIZE_V1 ((uint32_t)sizeof(nesturbator_cartridge_check_info))
 
 enum nesturbator_entry_origin {
     NESTURBATOR_ENTRY_NONE = 0,
@@ -611,6 +612,9 @@ void nesturbator__dmc_stop_window(struct nesturbator *nes);
    sizeof in this build. Returns NESTURBATOR_OK or
    NESTURBATOR_ERR_STRUCT_SIZE. */
 nesturbator_status nesturbator__check_size_in(const void *s, uint32_t first, uint32_t ours);
+/* Writes min(caller size, ours) bytes of a fully built output struct whose own
+   size field already holds the caller's value (src/instance.c). */
+void nesturbator__write_out(void *out, const void *full, uint32_t ours);
 void nesturbator__controller_begin_frame(struct nesturbator *nes);
 
 /* One field of the state whose value range is narrower than its type, or that takes part in a

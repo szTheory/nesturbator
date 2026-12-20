@@ -79,6 +79,20 @@ add_test(NAME hygiene.ci_release_push_policy.selftest
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -DSELFTEST=ON
     -P ${PROJECT_SOURCE_DIR}/tests/cmake/ci_release_push_policy.cmake)
 
+# The release preflight, fail-closed rollup and (from the next commit) the
+# secret-free recovery entry. The self-test mutates the workflow text and
+# requires rejection of every weakening.
+add_test(NAME hygiene.release_workflow_policy
+  COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
+    -DJQ=${NESTURBATOR_JQ}
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/release_workflow_policy
+    -P ${PROJECT_SOURCE_DIR}/tests/cmake/release_workflow_policy.cmake)
+add_test(NAME hygiene.release_workflow_policy.selftest
+  COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -DSELFTEST=ON
+    -DJQ=${NESTURBATOR_JQ}
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/release_workflow_policy
+    -P ${PROJECT_SOURCE_DIR}/tests/cmake/release_workflow_policy.cmake)
+
 # The docs-only classifier's script, taken from ci.yml, run on scratch changes:
 # a source file moved into a docs folder must still run the full CI.
 add_test(NAME hygiene.ci_docs_only
@@ -114,6 +128,7 @@ set_tests_properties(
   hygiene.timeout_comments hygiene.timeout_comments.bad hygiene.timeout_comments.good
   hygiene.nightly_workflow_policy hygiene.nightly_workflow_policy.selftest hygiene.format
   hygiene.ci_required_rollup hygiene.ci_release_push_policy hygiene.ci_release_push_policy.selftest
+  hygiene.release_workflow_policy hygiene.release_workflow_policy.selftest
   hygiene.release_version_format hygiene.ci_job_set hygiene.ci_job_set.selftest
   hygiene.truncating_constant_cast hygiene.truncating_constant_cast.bad
   hygiene.truncating_constant_cast.good
@@ -123,5 +138,6 @@ set_tests_properties(
 # 2 s alone but crossed the old 5 s cap under a loaded host (2026-12-19), so the
 # cap carries real headroom while still bounding a hang.
 set_tests_properties(hygiene.ci_release_push_policy hygiene.ci_release_push_policy.selftest
+  hygiene.release_workflow_policy hygiene.release_workflow_policy.selftest
   hygiene.ci_job_set hygiene.ci_job_set.selftest
   PROPERTIES TIMEOUT 20)

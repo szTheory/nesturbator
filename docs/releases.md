@@ -235,8 +235,40 @@ The release workflow runs on a push to protected `main`. A GitHub App token
 is minted only after that push and is limited to Release Please and release
 pull-request auto-merge. Manually selected refs and extra private-key token
 consumers fail `release.credentials_policy`. After the release pull request
-merges, the workflow runs the full CI workflow on the exact release commit.
-Publishing depends on that CI result.
+merges, the workflow runs a `preflight` that requires the tag format, the
+pushed commit, `main` ancestry, `version.txt` and exactly one draft release,
+then the full CI workflow on the exact release commit. Publishing depends on
+that CI result. A final `Release required` job fails the run unless every job
+succeeded, or the only skips are `ci` and `publish` on a push that created no
+release. An interrupted publication is finished by the separate `Release
+recovery` entry below.
+
+## Finishing an interrupted release
+
+Use `Release recovery` when the original `Release` run failed after its draft
+already held the exact 18 archives, `SHA256SUMS` and the attested
+`provider-ntsc-release.json`. The dispatch ref must be the release tag:
+
+```sh
+gh workflow run release-recovery.yml --ref vX.Y.Z -f tag=vX.Y.Z -f rehearse=true
+gh workflow run release-recovery.yml --ref vX.Y.Z -f tag=vX.Y.Z -f rehearse=false
+```
+
+The first command is a rehearsal: it verifies the release and publishes
+nothing. The second publishes only if every check passes. Recovery preflights
+the tag, the checked-out commit, `main` ancestry, `version.txt` and the single
+draft; verifies the exact 20-name inventory and the API digests; downloads the
+assets; checks `SHA256SUMS`; binds the receipt's `.release.tag` and
+`.release.source_commit`; verifies every archive's and the receipt's
+attestation against the release commit; then publishes and verifies the
+immutable 20-asset set. It uses only the repository token: it mints no App
+token and never attests or regenerates the receipt.
+
+Recovery cannot add a missing asset or receipt. A draft that lacks any of the
+20 assets must be finished by re-running the failed jobs of the original
+`Release` run, because the receipt is bound to that run's id, attempt, name,
+path and `push` event. A tag whose commit predates this workflow cannot
+dispatch it, so those drafts also use the original run.
 
 ## Release commit CI ownership
 
@@ -397,9 +429,11 @@ overlays are retained only for historical phase evidence and are not the
 delivery path for future releases.
 
 The offline `hygiene.ci_release_push_policy` and its `.selftest` verify this
-workflow routing, the Release publication gates, and the Nightly trigger. They
-establish the checked source configuration only; hosted execution and
-published assets require their own GitHub run evidence.
+workflow routing, the Release publication gates, and the Nightly trigger;
+`hygiene.release_workflow_policy` and its `.selftest` verify the preflight,
+the fail-closed rollup and the secret-free recovery entry. They establish the
+checked source configuration only; hosted execution and published assets
+require their own GitHub run evidence.
 
 The publish job downloads the six-platform build artifacts and requires the
 exact 18 archives: library, runner and libretro components for Linux, macOS

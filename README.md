@@ -1199,6 +1199,17 @@ commit and remains eligible for full validation. Main-push Nightly remains
 enabled. The offline `hygiene.ci_release_push_policy` check and its self-test
 verify the source-level routing and release gates; they do not exercise hosted
 GitHub execution.
+The `Release` workflow runs a `preflight` before the six-platform CI. It
+requires the release tag format, the pushed commit, `main` ancestry,
+`version.txt` and exactly one draft release, so a wrong identity fails before
+any runner starts, and the matrix does not run at all when no release was
+created. A final `Release required` job fails the run unless every job
+succeeded, or the only skips are `ci` and `publish` on a push that created no
+release. A separate `Release recovery` workflow, dispatched from the release
+tag, finishes publishing a draft whose complete, attested 20-asset set is
+already attached; `rehearse: true` verifies it and publishes nothing. See
+[`docs/releases.md`](docs/releases.md#finishing-an-interrupted-release) for the
+command.
 The AccuracyCoin build-input fingerprint treats only the three
 `NESTURBATOR_VERSION_*` numbers as release metadata; every other public-header
 byte and fingerprinted input stays exact. Nightly excludes the label from its
@@ -1439,6 +1450,10 @@ The public functions are:
   preference and `nesturbator_get_region` reports the effective loaded region;
   `nesturbator_unload_cartridge` removes it and restores the state of a new
   instance. The libretro adapter calls the unload.
+- `nesturbator_check_cartridge_image` reports the loader's refusal check and
+  the image's declared mapper, submapper and sizes without an instance, so a
+  host can name a cause and a sweep can read a header; it allocates nothing and
+  changes nothing.
 - `nesturbator_set_input` sets the next frame's controller state and
   `nesturbator_run_frame` runs one frame.
 - `nesturbator_reset` is the soft reset below.
@@ -1885,31 +1900,47 @@ submapper 0 only.
 The loader validates the entire image before allocating
 cartridge state. It rejects unsupported mapper, console, region, RAM and ROM
 geometries, truncation, trailing bytes, and images larger than 64 MiB; the
-runner prints a diagnostic on stderr and exits 1 for rejected content. It names the
-reason: `nesturbator-run: four-screen cartridges are not supported`,
-`nesturbator-run: MMC6 (mapper 4, submapper 1) is not supported`,
-`nesturbator-run: mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk`,
-`nesturbator-run: mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9`,
-`nesturbator-run: mapper 5 submapper S is not supported`,
-`nesturbator-run: mapper 5 CHR RAM is not supported`,
-`nesturbator-run: mapper 5 trainer is not supported`,
-`nesturbator-run: mapper 5 PRG size N is not supported`,
-`nesturbator-run: mapper 5 CHR size N is not supported`,
-`nesturbator-run: unrecognised header format in flags 7`,
-`nesturbator-run: Dendy timing is not supported`,
-`nesturbator-run: region conflict: the header declares NTSC, the region preference is PAL` (or the
-reverse),
-`nesturbator-run: iNES 1 header sets console type or reserved bytes`,
-`nesturbator-run: mapper N is not supported with PAL timing` (only when the same image loads with
-NTSC timing; an NES 2.0 image with a submapper other than 0 reads
-`mapper N submapper S is not supported with PAL timing`), or
-`nesturbator-run: file length does not match the header sizes`.
-Anything that the header and the file size cannot establish, such as a supported mapper with a
-refused layout or a file shorter than the 16-byte header, gets the generic
-`malformed or unsupported cartridge` line naming the same eight mappers. With `--board fc-gmk` a
-refused cartridge with a readable header gets the [FC-GMK profile](#sunsoft-5b-fc-gmk) line
-instead, and one without it gets the generic line. A load that fails for a reason other than the
-cartridge prints `nesturbator-run: cannot load cartridge (status N)`.
+runner prints a diagnostic on stderr and exits 1 for rejected content. Every
+refusal line begins `nesturbator-run: cause=<token> `, where the token is a
+stable, lowercase name for the loader check that refused the image, followed by
+the sentence a player should read:
+
+| Token | Sentence |
+|---|---|
+| `header` | not an iNES image: the file is shorter than 16 bytes, above 64 MiB, or lacks the NES magic |
+| `flags7` | unrecognised header format in flags 7 |
+| `four-screen` | four-screen cartridges are not supported |
+| `mapper-range` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9 |
+| `nes2-reserved` | NES 2.0 header reserved bytes are not zero |
+| `nes2-timing-strict` | the strict loader requires NES 2.0 timing byte 12 to be zero |
+| `dendy` | Dendy timing is not supported |
+| `region-conflict` | region conflict: the header declares NTSC, the region preference is PAL (or the reverse) |
+| `size-field` | the NES 2.0 size fields are out of range |
+| `chr-ram-shape` | the NES 2.0 CHR RAM field is not supported |
+| `ines1-dirty` | iNES 1 header sets console type or reserved bytes |
+| `fc-gmk-header`, `fc-gmk-mapper` | the FC-GMK board's own sentence, described below |
+| `trainer` | mapper N trainer is not supported |
+| `profile-mapper` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9 |
+| `profile-submapper` | mapper N submapper S is not supported, or MMC6 (mapper 4, submapper 1) is not supported |
+| `profile-chr-ram` | mapper N CHR RAM is not supported, or mapper N needs CHR RAM |
+| `profile-chr-size` | mapper N CHR size S is not supported |
+| `profile-prg-size` | mapper N PRG size S is not supported |
+| `profile-ram` | mapper N cartridge RAM shape is not supported |
+| `profile-battery` | mapper N battery-backed RAM is not supported |
+| `pal-board` | mapper N is not supported with PAL timing, or mapper N submapper S is not supported with PAL timing |
+| `file-length` | file length does not match the header sizes |
+| `mapper-unsupported` | defensive; no current image reaches it |
+
+A mapper 69 image is reported as needing the opt-in FC-GMK board:
+`mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk` on the
+runner, and the same advice about the Cartridge board option in the libretro adapter. The generic
+fallback sentence is a defensive default that no reachable refusal produces; every loader check
+has a named token and its own sentence. With `--board fc-gmk` a refused cartridge gets the
+[FC-GMK profile](#sunsoft-5b-fc-gmk) line, whichever check refused it. A load that fails for a
+reason other than the cartridge prints `nesturbator-run: cannot load cartridge (status N)`.
+
+The sweep recognises a refusal by this token, so a title refused by a new check cannot silently
+read as an old one, while its reason column and report keep the sentence.
 
 ```sh
 nesturbator-run --frames N [--rom FILE] [--board fc-gmk] [--region auto|ntsc|pal] [--info]
@@ -2352,7 +2383,8 @@ The `-D` variables come before `-P`.
 Each title has one of seven outcomes:
 
 - `ran non-silent` and `ran silent`: all frames ran, and the audio window was not or was silent.
-- `refused`: the cartridge was rejected. The report also counts these by reason.
+- `refused`: the cartridge was rejected. The report counts these by declared mapper and by a
+  stable cause token, and the row keeps the sentence as readable detail.
 - `jammed`: the CPU hit a JAM opcode.
 - `timed out`: the run was still going after `TIMEOUT` seconds.
 - `crashed`: the runner ended abnormally.
@@ -2370,17 +2402,30 @@ selected PAL but the cartridge loads only at NTSC, while a title that fell back 
 names its first error line instead.
 
 `OUT/report.txt` holds the settings, the seven outcome counts, the three region counts, the four
-source counts, one `mapper <m>: <n>` line per mapper in numeric order (`none` first), an
-`outcomes by mapper:` block that splits the seven outcomes by mapper, `pal by name` (a PAL chosen
-from the file name), `ntsc by default`, `pal name fell back to ntsc`, then the refusal reasons.
-`OUT/titles.tsv` holds six tab-separated columns for each title: the outcome, the region, the
-source, the mapper, a reason and the path relative to `LIBRARY` (a tab or line break inside a
-name is written as a space). A title that never loaded has mapper `none`; a loaded title carries
-the mapper the runner reported on its `--info` line. The reason is the refusal sentence, the
-fallback notice, or for a failed title the runner's first error line, and empty otherwise. Titles
-appear only in the output folder, never on the console, so keep that folder private if the list
-of games is. An interrupted run leaves `report.txt` empty and `titles.tsv` partial, and it
-leaves `OUT/sweep-work` behind: remove that folder by hand before the next run.
+source counts, one `mapper <m>: <n>` line per loader mapper in numeric order (`none` first), one
+`declared mapper <m>: <n>` line per mapper the images' own headers declare in the same order, an
+`outcomes by mapper:` block that splits the seven outcomes by loader mapper, an
+`outcomes by declared mapper:` block that does the same for the declared mapper, `pal by name` (a
+PAL chosen from the file name), `ntsc by default`, `pal name fell back to ntsc`, then the
+`refused by cause:` block: one `<count> <token>` line per cause, sorted by token. The token is the
+stable key; the sentence in each row is readable detail and is never counted.
+
+`OUT/titles.tsv` holds eight tab-separated columns for each title: the outcome, the region, the
+source, the loader mapper, the declared mapper, the cause token, a reason and the path relative to
+`LIBRARY` (a tab or line break inside a name is written as a space). A title that never loaded has
+loader mapper `none`; a loaded title carries the mapper the runner reported on its `--info` line.
+The declared mapper is read from the image's own 16-byte header, independently of the runner; a
+file shorter than 16 bytes or without the NES magic declares `none`. A refused row carries the
+cause token and, as its reason, the refusal sentence; the other rows leave the cause empty. The
+reason is the refusal sentence, the fallback notice, or for a failed title the runner's first
+error line, and empty otherwise.
+
+A title that ran to completion (the runner exited 0) must have the mapper its own header declares equal the mapper the runner reported. A disagreement means
+the runner and the image do not describe the same cartridge, so the sweep fails and names that
+title; this is the one exception to titles never reaching the console. Titles otherwise appear
+only in the output folder, so keep that folder private if the list of games is. An interrupted run
+leaves `report.txt` empty and `titles.tsv` partial, and it leaves `OUT/sweep-work` behind: remove
+that folder by hand before the next run.
 
 The library is only read. An `OUT/report.txt` or `OUT/titles.tsv` already there is removed and
 made again, so a link to a title is not written through. Battery saves go to a temporary folder

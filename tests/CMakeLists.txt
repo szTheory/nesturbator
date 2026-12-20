@@ -123,23 +123,23 @@ set(NESTURBATOR_MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9")
 nesturbator_runner_test(NAME runner.reject.four_screen
   ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/mmc3-four-screen --frames 1
   EXIT 1 IGNORE_STDOUT
-  EXPECT_ERR "nesturbator-run: four-screen cartridges are not supported")
+  EXPECT_ERR "nesturbator-run: cause=four-screen four-screen cartridges are not supported")
 nesturbator_runner_test(NAME runner.reject.mmc6
   ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/mmc3-submapper-1 --frames 1
   EXIT 1 IGNORE_STDOUT
-  EXPECT_ERR "nesturbator-run: MMC6 (mapper 4, submapper 1) is not supported")
+  EXPECT_ERR "nesturbator-run: cause=profile-submapper MMC6 (mapper 4, submapper 1) is not supported")
 nesturbator_runner_test(NAME runner.reject.mapper
   ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/mapper-118 --frames 1
   EXIT 1 IGNORE_STDOUT
-  EXPECT_ERR "nesturbator-run: mapper 118 is not supported; ${NESTURBATOR_MAPPER_LIST}")
+  EXPECT_ERR "nesturbator-run: cause=mapper-range mapper 118 is not supported; ${NESTURBATOR_MAPPER_LIST}")
 nesturbator_runner_test(NAME runner.reject.generic
   ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/mmc3-prg-8k --frames 1
   EXIT 1 IGNORE_STDOUT
-  EXPECT_ERR "${NESTURBATOR_MAPPER_LIST}")
+  EXPECT_ERR "nesturbator-run: cause=profile-prg-size mapper 4 PRG size 8192 is not supported")
 nesturbator_runner_test(NAME runner.reject.truncated
   ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/truncated-header --frames 1
   EXIT 1 IGNORE_STDOUT
-  EXPECT_ERR "${NESTURBATOR_MAPPER_LIST}")
+  EXPECT_ERR "nesturbator-run: cause=header not an iNES image: the file is shorter than 16 bytes, above 64 MiB, or lacks the NES magic")
 
 # FRAME-03 / D-16: --dump-frame writes the test card as a 256x240 P6 image
 # (15 header bytes + 256*240*3) while the hash line stays over the native
@@ -525,7 +525,7 @@ nesturbator_runner_test(NAME runner.region.fallback_submapper
 nesturbator_runner_test(NAME runner.region.fallback_refused
   ARGS --frames 1 --rom "${region_work}/Game (Europe) Four Screen.nes" --info
   EXIT 1
-  EXPECT_ERR "nesturbator-run: four-screen cartridges are not supported"
+  EXPECT_ERR "nesturbator-run: cause=four-screen four-screen cartridges are not supported"
   EXPECT_NO_ERR "the file name selects PAL, but this cartridge loads only at NTSC; running it at NTSC"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.explicit_pal_refused
