@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 
-# Phase 8 API baseline, refreshed for Phase 63's cartridge-check diagnostic.
+# Phase 8 API baseline, refreshed for Phase 64's state format and behavior revision.
 # This is a temporary guard, not a permanent repository freeze.
-set(PHASE8_DECLARATIONS_SHA256 "f50e70d5edde4ff026e8f3e367dd818893d5f223bd18578ab839ada493bc7dad")
+set(PHASE8_DECLARATIONS_SHA256 "56f1392a1ad6e29b6cead14fd7d92f009de2ce5da650032c8a7bc0e286905a80")
 
 function(normalize_api source out_hash)
   string(REGEX REPLACE "/\\*([^*]|\\*+[^*/])*\\*+/" "" text "${source}")

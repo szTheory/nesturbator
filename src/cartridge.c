@@ -48,6 +48,8 @@ static int pal_board_allowed(uint16_t mapper, uint8_t submapper)
     case 5u:
     case 7u:
     case 9u:
+    /* GxROM latch behavior is the same at either region's timing. */
+    case 66u:
         return submapper == 0u;
     case 2u:
     case 3u:
@@ -248,6 +250,18 @@ static enum nesturbator_cartridge_check board_profile_ok(uint16_t mapper, uint8_
             return NESTURBATOR_CART_CHECK_PROFILE_BATTERY;
         return NESTURBATOR_CART_CHECK_OK;
     }
+    case 66u:
+        /* GxROM admits the minimal image and the MHROM/GNROM sizes.
+           The oversize theoretical latch is outside this profile. */
+        if (chr_is_ram)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        if (submapper != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (prg_size != 32768u && prg_size != 65536u && prg_size != 131072u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        if (chr_size < 8192u || chr_size > 32768u || chr_size % 8192u != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        return NESTURBATOR_CART_CHECK_OK;
     default:
         return NESTURBATOR_CART_CHECK_PROFILE_MAPPER;
     }
@@ -287,7 +301,7 @@ static enum nesturbator_cartridge_check check_image(const uint8_t *image, size_t
     layout->four_screen = (image[6] & 0x08u) != 0u;
     if (layout->four_screen)
         return NESTURBATOR_CART_CHECK_FOUR_SCREEN;
-    if (!fc_gmk && (image[7] & 0xf0u) != 0u)
+    if (!fc_gmk && (image[7] & 0xf0u) != 0u && mapper != 66u)
         return NESTURBATOR_CART_CHECK_MAPPER_RANGE;
     layout->trainer_size = (image[6] & 4u) != 0u ? 512u : 0u;
     layout->chr_is_ram = 0;
@@ -447,6 +461,9 @@ int nesturbator__mapper_ops_for(uint16_t id, uint8_t board, struct nesturbator__
         return 1;
     case 9u:
         nesturbator__mapper_mmc2_ops(out);
+        return 1;
+    case 66u:
+        nesturbator__mapper_gxrom_ops(out);
         return 1;
     default:
         return 0;

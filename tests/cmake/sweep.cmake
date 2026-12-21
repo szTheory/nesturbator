@@ -315,7 +315,7 @@ endif()
 # A refused row carries the mapper its own header declares, beside the loader's none, and the
 # stable cause token beside the sentence.
 foreach(row IN ITEMS
-    "refused\tunknown\t-\tnone\t118\tmapper-range\tmapper 118 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9\tmapper-118.nes"
+    "refused\tunknown\t-\tnone\t118\tmapper-range\tmapper 118 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7, 9 and 66\tmapper-118.nes"
     "refused\tunknown\t-\tnone\t4\tfour-screen\tfour-screen cartridges are not supported\tfour-screen.nes"
     "refused\tunknown\t-\tnone\t4\tpal-board\tmapper 4 submapper 4 is not supported with PAL timing\tpal.nes"
     "refused\tunknown\t-\tnone\tnone\theader\tnot an iNES image: the file is shorter than 16 bytes, above 64 MiB, or lacks the NES magic\ttruncated.nes")
@@ -366,8 +366,8 @@ foreach(line IN ITEMS "mapper none: 2" "declared mapper 15: 1" "declared mapper 
 endforeach()
 read_text("${out}/titles.tsv" tsv)
 foreach(row IN ITEMS
-    "refused\tunknown\t-\tnone\t15\tprofile-mapper\tmapper 15 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9\tmapper15.nes"
-    "refused\tunknown\t-\tnone\t16\tmapper-range\tmapper 16 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9\tmapper16.nes")
+    "refused\tunknown\t-\tnone\t15\tprofile-mapper\tmapper 15 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7, 9 and 66\tmapper15.nes"
+    "refused\tunknown\t-\tnone\t16\tmapper-range\tmapper 16 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7, 9 and 66\tmapper16.nes")
   string(FIND "${tsv}" "${row}\n" position)
   if(position EQUAL -1)
     message(FATAL_ERROR "runner.sweep boundary: titles.tsv lacks '${row}':\n${tsv}")

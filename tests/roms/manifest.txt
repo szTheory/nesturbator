@@ -118,3 +118,4 @@ tests/fuzz/corpus_state/reject-short	https://github.com/szTheory/nesturbator	97c
 tests/fuzz/corpus_state/reject-long	https://github.com/szTheory/nesturbator	97c21231c7cd67d2ee1c3885e8b62fbe72f9eba0	MIT	c3641f8544d7c02f3580b07c0f9887f0c6a27ff5ab1d4a3e29caf197cfc299ae
 tests/fuzz/corpus_state/reject-header-only	https://github.com/szTheory/nesturbator	97c21231c7cd67d2ee1c3885e8b62fbe72f9eba0	MIT	8d33f520a3c4cef80d2453aef81b612bfe1cb44c8b2025630ad38662763f13d3
 tests/fuzz/corpus_execution/mmc5-deep	https://github.com/szTheory/nesturbator	40ba38da7c7c073e295f4f3a1e926a984b6c9236	MIT	0f4304a01f84263b9cac4aa9253ba83a9ed765e9e5e7d63dfd9b830287e3f8a2
+tests/roms/hm/M66_P64K_C16K_V.nes	https://github.com/pinobatch/holy-mapperel/releases/download/v0.02/holy-mapperel-bin-0.02.7z	c022622274ca8b83d214dea97e4388a6b0e92d8a	Zlib	e62c4e897063fbf71e5bd3901dfb39fe04082150d0fb9291cc6756e08a688496

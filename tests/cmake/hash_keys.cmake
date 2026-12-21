@@ -35,7 +35,7 @@ set(NESTURBATOR_HASH_GAMES
 # dabg, at frames 0 and 60. Their size and the format version are plain
 # "<key> <integer>" rows. NESTURBATOR_STATE_EXTRA_BOARDS holds the non-Holy-
 # Mapperel boards that are hashed the same way.
-set(NESTURBATOR_STATE_HM_BOARDS m1sxrom m2 m3 m4tkrom m7)
+set(NESTURBATOR_STATE_HM_BOARDS m1sxrom m2 m3 m4tkrom m66 m7)
 set(NESTURBATOR_STATE_EXTRA_BOARDS mmc5)
 set(NESTURBATOR_ROM_HASH_EXEMPT
   "accuracycoin.nes"

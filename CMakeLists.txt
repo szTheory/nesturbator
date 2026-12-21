@@ -73,6 +73,7 @@ add_library(nesturbator STATIC
   src/mapper_mmc2.c
   src/mapper_mmc5.c
   src/mapper_fc_gmk.c
+  src/mapper_gxrom.c
   src/frame.c
   src/bus.c
   src/apu.c

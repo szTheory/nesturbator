@@ -119,7 +119,7 @@ set_tests_properties(runner.exit.done runner.exit.failure runner.exit.usage
 
 # MAP-03 / D-15: a refused cartridge gets one named reason on stderr and exit 1.
 set(NESTURBATOR_REJECT_SEEDS ${PROJECT_SOURCE_DIR}/tests/fuzz/corpus)
-set(NESTURBATOR_MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9")
+set(NESTURBATOR_MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9 and 66")
 nesturbator_runner_test(NAME runner.reject.four_screen
   ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/mmc3-four-screen --frames 1
   EXIT 1 IGNORE_STDOUT
@@ -506,6 +506,16 @@ nesturbator_runner_test(NAME runner.region.mmc5_ntsc_default
   ARGS --frames 1 --rom "${region_work}/Game MMC5.nes" --info
   EXIT 0
   EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=5"
+  FIXTURES_REQUIRED runner_region)
+nesturbator_runner_test(NAME runner.region.m66_pal
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) GxROM.nes" --region pal --info
+  EXIT 0
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option mapper=66"
+  FIXTURES_REQUIRED runner_region)
+nesturbator_runner_test(NAME runner.region.name_pal_m66
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) GxROM Name.nes" --info
+  EXIT 0
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=66"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.name_pal_mmc2
   ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC2.nes" --info
@@ -1201,6 +1211,9 @@ nesturbator_core_test(core.mapper core/test_mapper.c)
 target_include_directories(core.mapper PRIVATE ${PROJECT_SOURCE_DIR}/src)
 nesturbator_core_test(core.mapper_discrete core/test_mapper_discrete.c)
 target_include_directories(core.mapper_discrete PRIVATE ${PROJECT_SOURCE_DIR}/src)
+nesturbator_core_test(core.mapper_latch core/test_mapper_latch.c)
+target_include_directories(core.mapper_latch PRIVATE ${PROJECT_SOURCE_DIR}/src)
+set_tests_properties(core.mapper_latch PROPERTIES TIMEOUT 30)
 # BOARD-02 (D-10, D-14 to D-17): the MMC1 board on synthetic images.
 nesturbator_core_test(core.mapper_mmc1 core/test_mapper_mmc1.c)
 target_include_directories(core.mapper_mmc1 PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -2395,6 +2408,7 @@ add_executable(bus.unit cpu/test_bus.c
   ${PROJECT_SOURCE_DIR}/src/mapper_mmc2.c
   ${PROJECT_SOURCE_DIR}/src/mapper_mmc5.c
   ${PROJECT_SOURCE_DIR}/src/mapper_fc_gmk.c
+  ${PROJECT_SOURCE_DIR}/src/mapper_gxrom.c
   ${PROJECT_SOURCE_DIR}/src/ppu.c)
 target_include_directories(bus.unit PRIVATE
   ${PROJECT_SOURCE_DIR}/src

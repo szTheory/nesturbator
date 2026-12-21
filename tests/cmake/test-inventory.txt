@@ -1,8 +1,8 @@
 # Registered CTest inventory, generated from ctest --show-only=json-v1.
 # Do not edit by hand. Regenerate with:
-#   cmake --preset ci && cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=807 -DMODE=update -P tests/cmake/test_inventory.cmake
-# Cap: 807
-# Live count at generation: 802
+#   cmake --preset ci && cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=830 -DMODE=update -P tests/cmake/test_inventory.cmake
+# Cap: 830
+# Live count at generation: 809
 # Shrink trigger: at milestone close, lower CAP to the live count plus 5 and regenerate this file.
 accuracy.scoreboard
 accuracy.scoreboard.ci_empty_baseline_rejected
@@ -47,6 +47,7 @@ core.interrupt_state
 core.irq_poll
 core.mapper
 core.mapper_discrete
+core.mapper_latch
 core.mapper_mmc1
 core.mapper_mmc2
 core.mapper_mmc3
@@ -404,6 +405,9 @@ holymapperel.m4txrom.prgram
 holymapperel.m4w8k.decode
 holymapperel.m4w8k.dump
 holymapperel.m4w8k.prgram
+holymapperel.m66.decode
+holymapperel.m66.dump
+holymapperel.m66.prgram
 holymapperel.m7.decode
 holymapperel.m7.dump
 holymapperel.m7.prgram
@@ -441,6 +445,7 @@ libretro.parity.m4tkrom.run2
 libretro.parity.m4tnrom
 libretro.parity.m4txrom
 libretro.parity.m4w8k
+libretro.parity.m66
 libretro.parity.m7
 libretro.parity.mmc5
 libretro.parity.mmc5.pal
@@ -625,11 +630,13 @@ runner.region.fallback_refused
 runner.region.fallback_submapper
 runner.region.fc_gmk_default
 runner.region.header_ntsc
+runner.region.m66_pal
 runner.region.mixed_ntsc
 runner.region.mmc5_ntsc_default
 runner.region.mmc5_pal_option
 runner.region.name_ntsc
 runner.region.name_pal
+runner.region.name_pal_m66
 runner.region.name_pal_mmc2
 runner.region.name_pal_mmc5
 runner.region.option_ntsc

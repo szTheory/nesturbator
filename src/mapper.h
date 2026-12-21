@@ -116,6 +116,9 @@ struct nesturbator__mapper {
             uint8_t bank; /* 8 KiB CHR bank: the raw written byte */
         } cnrom;
         struct {
+            uint8_t bank; /* xxPP xxCC (PRG and CHR bank selects). */
+        } gxrom;
+        struct {
             uint8_t bank; /* xxxM xPPP: the raw written byte */
         } axrom;
         /* Zero is the power-on state, so the loader's memset needs no init write
@@ -227,6 +230,7 @@ void nesturbator__mapper_mmc2_ops(struct nesturbator__mapper_ops *out);
 /* Fills out with the bounded NTSC MMC5 board (src/mapper_mmc5.c). */
 void nesturbator__mapper_mmc5_ops(struct nesturbator__mapper_ops *out);
 
+void nesturbator__mapper_gxrom_ops(struct nesturbator__mapper_ops *out);
 void nesturbator__mapper_fc_gmk_ops(struct nesturbator__mapper_ops *out);
 uint32_t nesturbator__mapper_fc_gmk_audio_level(const struct nesturbator *nes);
 

@@ -187,6 +187,27 @@ static int mmc5(const char *dir, const char *name)
     return write_image(dir, name, image, size);
 }
 
+static int gxrom(const char *dir, const char *name, uint8_t timing)
+{
+    static const uint8_t jump[] = {0x4cu, 0x00u, 0x80u}; /* JMP $8000 */
+    static uint8_t image[16u + 4u * INES_PRG_BANK + 2u * INES_CHR_BANK];
+    const struct ines_spec spec = {
+        .mapper = 66u,
+        .nes2 = 1u,
+        .prg_16k = 4u,
+        .chr_8k = 2u,
+        .prg_code = jump,
+        .prg_code_len = sizeof jump,
+    };
+    const size_t size = ines_build(image, sizeof image, &spec);
+    if (size == 0u)
+        return 0;
+    image[16u + 2u * INES_PRG_BANK - 4u] = 0x00u;
+    image[16u + 2u * INES_PRG_BANK - 3u] = 0x80u;
+    image[12] = timing;
+    return write_image(dir, name, image, size);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 3 || strcmp(argv[1], "setup") != 0) {
@@ -201,6 +222,8 @@ int main(int argc, char **argv)
         !mmc2(argv[2], "Game (Europe) MMC2.nes") || !mmc2(argv[2], "Game MMC2.nes") ||
         !mmc3_sub4(argv[2], "Game (Europe) MMC3 Sub4.nes") ||
         !mmc5(argv[2], "Game (Europe) MMC5.nes") || !mmc5(argv[2], "Game MMC5.nes") ||
+        !gxrom(argv[2], "Game (Europe) GxROM.nes", 1u) ||
+        !gxrom(argv[2], "Game (Europe) GxROM Name.nes", 2u) ||
         !fc_gmk(argv[2], "Game (Europe) FC-GMK.nes")) {
         fprintf(stderr, "runner.region_fixture: cannot write the images\n");
         return 1;
