@@ -68,10 +68,10 @@ foreach(row IN LISTS fingerprint_rows)
     set(expected_count "${CMAKE_MATCH_1}")
   endif()
 endforeach()
-# The live file-set pin counts 64 inputs; the PAL lookup header, the FC-GMK mapper module, the
+# The live file-set pin counts 67 inputs; the PAL lookup header, the FC-GMK mapper module, the
 # MMC5 board module and the runner's scripted press module are among them.
 if(NOT expected_hash STREQUAL "78822adfa35ac2b0e2f562cfb0067ae08db7e76c3e6e4027fa63d7bcca400de2" OR
-   NOT expected_count STREQUAL "56" OR NOT current_count EQUAL 64)
+   NOT expected_count STREQUAL "56" OR NOT current_count EQUAL 67)
   message(FATAL_ERROR
     "historical baseline identity is not pinned: ${expected_hash}/${expected_count}, current path count ${current_count}")
 endif()

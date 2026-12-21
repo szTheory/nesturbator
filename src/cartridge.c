@@ -48,9 +48,13 @@ static int pal_board_allowed(uint16_t mapper, uint8_t submapper)
     case 5u:
     case 7u:
     case 9u:
-    /* GxROM latch behavior is the same at either region's timing. */
+    /* The latch boards use the same register behavior in both regions. */
     case 66u:
+    case 79u:
+    case 87u:
         return submapper == 0u;
+    case 11u: /* Color Dreams admits the three specified conflict profiles. */
+        return submapper <= 2u;
     case 2u:
     case 3u:
         return submapper <= 1u;
@@ -262,6 +266,36 @@ static enum nesturbator_cartridge_check board_profile_ok(uint16_t mapper, uint8_
         if (chr_size < 8192u || chr_size > 32768u || chr_size % 8192u != 0u)
             return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
         return NESTURBATOR_CART_CHECK_OK;
+    case 11u:
+        if (submapper > 2u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (chr_is_ram)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        if (prg_size < 32768u || prg_size > 131072u || prg_size % 32768u != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        if (chr_size < 8192u || chr_size > 131072u || chr_size % 8192u != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        return NESTURBATOR_CART_CHECK_OK;
+    case 79u:
+        if (submapper != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (chr_is_ram)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        if (prg_size != 32768u && prg_size != 65536u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        if (chr_size < 8192u || chr_size > 65536u || chr_size % 8192u != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        return NESTURBATOR_CART_CHECK_OK;
+    case 87u:
+        if (submapper != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (chr_is_ram)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        if (prg_size != 16384u && prg_size != 32768u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        if (chr_size != 16384u && chr_size != 32768u)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        return NESTURBATOR_CART_CHECK_OK;
     default:
         return NESTURBATOR_CART_CHECK_PROFILE_MAPPER;
     }
@@ -301,7 +335,7 @@ static enum nesturbator_cartridge_check check_image(const uint8_t *image, size_t
     layout->four_screen = (image[6] & 0x08u) != 0u;
     if (layout->four_screen)
         return NESTURBATOR_CART_CHECK_FOUR_SCREEN;
-    if (!fc_gmk && (image[7] & 0xf0u) != 0u && mapper != 66u)
+    if (!fc_gmk && (image[7] & 0xf0u) != 0u && mapper != 66u && mapper != 79u && mapper != 87u)
         return NESTURBATOR_CART_CHECK_MAPPER_RANGE;
     layout->trainer_size = (image[6] & 4u) != 0u ? 512u : 0u;
     layout->chr_is_ram = 0;
@@ -391,7 +425,8 @@ static enum nesturbator_cartridge_check check_image(const uint8_t *image, size_t
     layout->battery = (image[6] & 2u) != 0u;
     if (fc_gmk && (mapper != 69u || layout->region != NESTURBATOR_REGION_NTSC))
         return NESTURBATOR_CART_CHECK_FC_GMK_MAPPER;
-    if ((mapper == 5u || mapper == 9u || mapper == 69u) && layout->trainer_size != 0u)
+    if ((mapper == 5u || mapper == 9u || mapper == 69u || mapper == 87u) &&
+        layout->trainer_size != 0u)
         return NESTURBATOR_CART_CHECK_TRAINER;
     {
         const enum nesturbator_cartridge_check profile = board_profile_ok(
@@ -464,6 +499,15 @@ int nesturbator__mapper_ops_for(uint16_t id, uint8_t board, struct nesturbator__
         return 1;
     case 66u:
         nesturbator__mapper_gxrom_ops(out);
+        return 1;
+    case 87u:
+        nesturbator__mapper_j87_ops(out);
+        return 1;
+    case 79u:
+        nesturbator__mapper_nina_ops(out);
+        return 1;
+    case 11u:
+        nesturbator__mapper_colordreams_ops(out);
         return 1;
     default:
         return 0;

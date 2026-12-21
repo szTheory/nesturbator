@@ -390,7 +390,7 @@ function(nesturbator_info__support_text_mmc5 text source out_error)
 endfunction()
 
 set(NESTURBATOR_LATCH_SUPPORT_CLAUSE
-  "Supported latch boards: mapper 66, with fixed header mirroring, no cartridge RAM, and PAL timing.")
+  "Supported latch boards: mappers 11, 66, 79 and 87, with fixed header mirroring, no cartridge RAM, and PAL timing.")
 function(nesturbator_info__support_text_latch text source out_error)
   string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${text}")
   string(FIND "${normalized}" "${NESTURBATOR_LATCH_SUPPORT_CLAUSE}" clause)
@@ -479,8 +479,8 @@ function(nesturbator_info__pal_pairs source_root out_pairs out_error)
     string(SUBSTRING "${tail}" ${semi} -1 rest)
     if(ret_stmt MATCHES "submapper == 0u")
       set(submax 0)
-    elseif(ret_stmt MATCHES "submapper <= 1u")
-      set(submax 1)
+    elseif(ret_stmt MATCHES "^return submapper <= ([0-9]+)u$")
+      set(submax "${CMAKE_MATCH_1}")
     else()
       set(${out_error}
         "${cartridge_path}: unrecognized pal_board_allowed return [${ret_stmt}]"

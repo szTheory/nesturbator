@@ -17,8 +17,8 @@
 # Also hashed: the three DABG two-port movies (15 frame keys), nes-runner play
 # frames 1, 30, 60, 120, 180, 300, 450 and 600 plus two audio keys, and each
 # Holy Mapperel ROM: one frame key and two audio keys, again for each :save
-# entry's .saved run. State pins add state_format, and for dabg, mmc5,
-# m1sxrom, m2, m3, m4tkrom and m7 two state hash keys and one state size key
+# entry's .saved run. State pins add state_format and two state hashes
+# and one state size key for each named board
 # (D-15).
 
 cmake_minimum_required(VERSION 3.25)
@@ -30,13 +30,20 @@ set(NESTURBATOR_HASH_GAMES
   "dabg:dabg.nes"
   "rhde:rhde.nes"
   "nesrunner:runner.nes"
-  "mmc5:mmc5.nes")
+  "mmc5:mmc5.nes"
+  "nina:nina.nes"
+  "j87:j87.nes")
 # State pins (D-15): the Holy Mapperel boards whose states are hashed beside
 # dabg, at frames 0 and 60. Their size and the format version are plain
 # "<key> <integer>" rows. NESTURBATOR_STATE_EXTRA_BOARDS holds the non-Holy-
 # Mapperel boards that are hashed the same way.
-set(NESTURBATOR_STATE_HM_BOARDS m1sxrom m2 m3 m4tkrom m66 m7)
-set(NESTURBATOR_STATE_EXTRA_BOARDS mmc5)
+set(NESTURBATOR_STATE_HM_BOARDS m1sxrom m2 m3 m4tkrom m11 m66 m7)
+set(NESTURBATOR_STATE_EXTRA_ROMS "mmc5:mmc5.nes" "nina:nina.nes" "j87:j87.nes")
+set(NESTURBATOR_STATE_EXTRA_BOARDS)
+foreach(entry IN LISTS NESTURBATOR_STATE_EXTRA_ROMS)
+  string(REGEX REPLACE ":.*$" "" board "${entry}")
+  list(APPEND NESTURBATOR_STATE_EXTRA_BOARDS "${board}")
+endforeach()
 set(NESTURBATOR_ROM_HASH_EXEMPT
   "accuracycoin.nes"
   "accuracycoin-673ef.nes")

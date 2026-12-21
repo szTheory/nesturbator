@@ -218,7 +218,7 @@ extern "C" {
    whose own cycle is the halt clock suppresses it. Revision 6 is the PPUCTRL NMI edge: a $2000
    write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
    that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
-   pipeline. Revision 30 adds the latch-board profiles, including mapper 66. */
+   pipeline. Revision 30 adds the latch-board profiles, for mappers 11, 66, 79 and 87. */
 #define NESTURBATOR_BEHAVIOUR_REVISION 30
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
@@ -248,7 +248,7 @@ extern "C" {
    off. Version 12 adds PAL region identity and the unread PCM queue. Version 13 adds the
    explicit board identity and the FC-GMK bank, IRQ and PSG state. Version 14 adds the
    bounded MMC5 register block, its scanline-detector transient state and the 1 KiB
-   ExRAM. Version 15 adds the GxROM latch byte. Formats 1 through 14
+   ExRAM. Version 15 adds the latch byte for mappers 11, 66, 79 and 87. Formats 1 through 14
    are refused with
    NESTURBATOR_ERR_STATE_FORMAT. Completed interrupt-entry actions form internal load cutpoints;
    ordinary instruction and frame execution drains a restored entry before returning to the next
@@ -346,7 +346,7 @@ enum nesturbator_cartridge_check {
     NESTURBATOR_CART_CHECK_FC_GMK_HEADER = 12,
     /* The FC-GMK board accepts only mapper 69 at NTSC. */
     NESTURBATOR_CART_CHECK_FC_GMK_MAPPER = 13,
-    /* Mappers 5, 9 and 69 refuse a trainer. */
+    /* Mappers 5, 9, 69 and 87 refuse a trainer. */
     NESTURBATOR_CART_CHECK_TRAINER = 14,
     /* The board profile has no row for this mapper. */
     NESTURBATOR_CART_CHECK_PROFILE_MAPPER = 15,
@@ -695,16 +695,14 @@ void nesturbator_destroy(nesturbator *inst);
    Supported NTSC MMC3: mapper 4, submappers 0/4; MMC6=no; four-screen=no.
    Supported NTSC MMC5: mapper 5, submapper 0, iNES 1 or NES 2 format; CHR ROM only;
    PRG RAM none or 8 KiB; no trainer or four-screen.
-   Supported latch boards: mapper 66, with fixed header mirroring, no cartridge RAM, and PAL timing.
-   Metadata checks require exactly one canonical MMC3 support clause in this
-   header, the README and each checked information file, rejecting duplicate
-   clauses. Package checks reject semicolons, ASCII control characters and
-   duplicate ZIP members, allow only component directories, and require each
-   file pattern to match once. Listed names must agree with raw ZIP names;
-   Unicode path aliases cannot substitute allowed names.
-   The supported mappers are 0, 1, 2, 3, 4, 5, 7, 9 and 66. Mapper 4 is the MMC3 in its
-   Sharp (submapper 0, and every iNES 1 image) or NEC (submapper 4) revision:
-   PRG a power of two from 16 to 512 KiB; 8 to 256 KiB CHR ROM or 8 KiB CHR
+   Supported latch boards: mappers 11, 66, 79 and 87, with fixed header mirroring, no cartridge RAM,
+   and PAL timing. Metadata checks require exactly one canonical MMC3 support clause in this header,
+   the README and each checked information file, rejecting duplicate clauses. Package checks reject
+   semicolons, ASCII control characters and duplicate ZIP members, allow only component directories,
+   and require each file pattern to match once. Listed names must agree with raw ZIP names; Unicode
+   path aliases cannot substitute allowed names. The supported mappers are 0, 1, 2, 3, 4, 5, 7, 9,
+   11, 66, 79 and 87. Mapper 4 is the MMC3 in its Sharp (submapper 0, and every iNES 1 image) or NEC
+   (submapper 4) revision: PRG a power of two from 16 to 512 KiB; 8 to 256 KiB CHR ROM or 8 KiB CHR
    RAM; PRG RAM none, 8 KiB work or 8 KiB battery, the battery bit equal to
    "battery RAM present"; an iNES 1 image gets 8 KiB (battery when flag 6
    bit 1 is set). $A001 enables (bit 7) and write-protects (bit 6) the RAM,
@@ -724,7 +722,7 @@ void nesturbator_destroy(nesturbator *inst);
    A trainer initializes the writable 8 KiB PRG RAM at CPU $7000-$71FF
    (on a mapper 1 image with no declared RAM the trainer's 8 KiB is work RAM
    with no save span); other addresses in $6000-$7FFF start at zero. Mappers
-   0, 2, 3, 7, 9 and 66 refuse the battery bit and every RAM size. Other mappers,
+   0, 2, 3, 7, 9, 11, 66, 79 and 87 refuse the battery bit and every RAM size. Other mappers,
    unsupported console/region/RAM profiles, malformed headers, truncation, extra payload, and images
    above 64 MiB return NESTURBATOR_ERR_CARTRIDGE before cartridge allocation and leave a previously
    loaded cartridge untouched. Allocation failure returns NESTURBATOR_ERR_NO_MEMORY. A loaded image

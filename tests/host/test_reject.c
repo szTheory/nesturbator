@@ -8,7 +8,7 @@
 #include "nesturbator.h"
 #include "reject.h"
 
-#define LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9 and 66"
+#define LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 66, 79 and 87"
 #define GENERIC "malformed or unsupported cartridge (status 7); " LIST
 #define FLAGS7 "unrecognised header format in flags 7"
 #define DENDY "Dendy timing is not supported"

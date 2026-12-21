@@ -2,7 +2,7 @@
 # Do not edit by hand. Regenerate with:
 #   cmake --preset ci && cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=830 -DMODE=update -P tests/cmake/test_inventory.cmake
 # Cap: 830
-# Live count at generation: 809
+# Live count at generation: 819
 # Shrink trigger: at milestone close, lower CAP to the live count plus 5 and regenerate this file.
 accuracy.scoreboard
 accuracy.scoreboard.ci_empty_baseline_rejected
@@ -361,6 +361,9 @@ holymapperel.decode.unit
 holymapperel.derive.refuse
 holymapperel.early.dump
 holymapperel.glyphs
+holymapperel.m11.decode
+holymapperel.m11.dump
+holymapperel.m11.prgram
 holymapperel.m1sgrom.decode
 holymapperel.m1sgrom.dump
 holymapperel.m1sgrom.prgram
@@ -419,6 +422,8 @@ hygiene.push_scan.selftest
 install.consumer
 install.gameplay
 install.stage
+latch.fixture_identity
+latch.fixture_identity.j87
 libretro.cheats
 libretro.fc_gmk_fixture
 libretro.fixture_identity
@@ -432,6 +437,8 @@ libretro.info_support
 libretro.mmc2.parity
 libretro.no_quirks
 libretro.parity.dabg
+libretro.parity.j87
+libretro.parity.m11
 libretro.parity.m1sgrom
 libretro.parity.m1sjrom
 libretro.parity.m1skrom
@@ -452,6 +459,7 @@ libretro.parity.mmc5.pal
 libretro.parity.nesrunner.boot
 libretro.parity.nesrunner.play
 libretro.parity.nesteroids
+libretro.parity.nina
 libretro.parity.rhde
 libretro.refusal
 libretro.runahead
@@ -597,11 +605,13 @@ runner.bench.percentile
 runner.boot_to_play
 runner.dump
 runner.dump.dabg
+runner.dump.j87
 runner.dump.mmc5
 runner.dump.mmc5.pal
 runner.dump.nesrunner.boot
 runner.dump.nesrunner.play
 runner.dump.nesteroids
+runner.dump.nina
 runner.dump.rhde
 runner.dump.unwritable
 runner.exit.done

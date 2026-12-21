@@ -119,7 +119,7 @@ set_tests_properties(runner.exit.done runner.exit.failure runner.exit.usage
 
 # MAP-03 / D-15: a refused cartridge gets one named reason on stderr and exit 1.
 set(NESTURBATOR_REJECT_SEEDS ${PROJECT_SOURCE_DIR}/tests/fuzz/corpus)
-set(NESTURBATOR_MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9 and 66")
+set(NESTURBATOR_MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 66, 79 and 87")
 nesturbator_runner_test(NAME runner.reject.four_screen
   ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/mmc3-four-screen --frames 1
   EXIT 1 IGNORE_STDOUT
@@ -2409,6 +2409,9 @@ add_executable(bus.unit cpu/test_bus.c
   ${PROJECT_SOURCE_DIR}/src/mapper_mmc5.c
   ${PROJECT_SOURCE_DIR}/src/mapper_fc_gmk.c
   ${PROJECT_SOURCE_DIR}/src/mapper_gxrom.c
+  ${PROJECT_SOURCE_DIR}/src/mapper_j87.c
+  ${PROJECT_SOURCE_DIR}/src/mapper_nina.c
+  ${PROJECT_SOURCE_DIR}/src/mapper_colordreams.c
   ${PROJECT_SOURCE_DIR}/src/ppu.c)
 target_include_directories(bus.unit PRIVATE
   ${PROJECT_SOURCE_DIR}/src
@@ -2913,6 +2916,26 @@ add_test(NAME mmc5.fixture_identity
     "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/mmc5-fixture"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/mmc5_fixture_identity.cmake)
 set_tests_properties(mmc5.fixture_identity PROPERTIES TIMEOUT 30)
+
+add_executable(latch_fixture_gen tools/latch_fixture_gen.c)
+target_include_directories(latch_fixture_gen PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(latch_fixture_gen PRIVATE
+  $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+nesturbator_warnings(latch_fixture_gen)
+foreach(board nina j87)
+  set(identity latch.fixture_identity)
+  if(board STREQUAL "j87")
+    set(identity latch.fixture_identity.j87)
+  endif()
+  add_test(NAME ${identity}
+    COMMAND ${CMAKE_COMMAND}
+      "-DGENERATOR=$<TARGET_FILE:latch_fixture_gen>"
+      "-DFIXTURE=${PROJECT_SOURCE_DIR}/tests/roms/${board}.nes"
+      "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/latch-fixture-${board}"
+      "-DBOARD=${board}"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/latch_fixture_identity.cmake)
+  set_tests_properties(${identity} PROPERTIES TIMEOUT 30)
+endforeach()
 
 add_test(NAME libretro.info_archives.self_test
   COMMAND ${CMAKE_COMMAND}

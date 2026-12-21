@@ -4,7 +4,7 @@
 
 #include "internal.h"
 #include "../check.h"
-#include "../ines.h"
+#include "../latch_fixture.h"
 
 #define GXROM_CAP (16u + INES_TRAINER_SIZE + 8u * INES_PRG_BANK + 8u * INES_CHR_BANK)
 
@@ -186,9 +186,260 @@ static void test_gxrom_admission(void)
     nesturbator_destroy(nes);
 }
 
+static void check_state_latch(struct nesturbator *nes, const uint8_t *latch, uint16_t address,
+                              uint8_t expected, uint8_t prg, uint8_t chr)
+{
+    const size_t size = nesturbator_state_size(nes);
+    uint8_t *state = malloc(size);
+    CHECK(state != NULL);
+    if (state != NULL) {
+        CHECK_EQ_U64(nesturbator_save_state(nes, state, size), NESTURBATOR_OK);
+        nesturbator__bus_write(nes, address, 0u);
+        CHECK_EQ_HEX(*latch, 0u);
+        CHECK_EQ_U64(nesturbator_load_state(nes, state, size), NESTURBATOR_OK);
+        CHECK_EQ_HEX(*latch, expected);
+        CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0x8100u), prg);
+        CHECK_EQ_HEX(nes->map.chr_r[0][0], chr);
+        free(state);
+    }
+}
+
+static void check_pal(struct nesturbator *nes, uint8_t *image, size_t size)
+{
+    if ((image[7] & 0x0cu) == 8u)
+        image[12] = 1u;
+    CHECK_EQ_U64(
+        nesturbator_load_cartridge_region(nes, image, size, NESTURBATOR_REGION_PREFERENCE_PAL),
+        NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_get_region(nes), NESTURBATOR_REGION_PAL);
+    image[7] |= 8u;
+    image[12] = 1u;
+    CHECK_EQ_U64(
+        nesturbator_load_cartridge_region(nes, image, size, NESTURBATOR_REGION_PREFERENCE_AUTO),
+        NESTURBATOR_OK);
+    CHECK_EQ_U64(nesturbator_get_region(nes), NESTURBATOR_REGION_PAL);
+}
+
+static void test_colordreams_latch(void)
+{
+    static uint8_t image[LATCH_FIXTURE_CAP];
+    const uint8_t horizontal[] = {0u, 0u, 1u, 1u};
+    const uint8_t vertical[] = {0u, 1u, 0u, 1u};
+    static const struct {
+        uint8_t value, prg, chr;
+    } banks[] = {
+        {0x01u, 0x21u, 0x20u}, {0x02u, 0x00u, 0x20u}, {0x03u, 0x21u, 0x20u}, {0x10u, 0x00u, 0x21u},
+        {0x20u, 0x00u, 0x22u}, {0xf0u, 0x00u, 0x27u}, {0xffu, 0x21u, 0x27u}, {0x0cu, 0x00u, 0x20u},
+    };
+    const size_t size = latch_nina_build(image, sizeof image, 1u);
+    struct nesturbator *nes = create();
+    image[6] = 0xb0u;
+    image[7] = 8u;
+    image[16u] = 0x03u;
+    image[16u + 2u * INES_PRG_BANK] = 0x03u;
+    CHECK_EQ_U64(nesturbator_load_cartridge(nes, image, size), NESTURBATOR_OK);
+    CHECK_EQ_HEX(nes->mapper.reg.colordreams.bank, 0u);
+    CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0x8100u), 0u);
+    CHECK_EQ_HEX(nes->map.chr_r[0][0], 0x20u);
+    CHECK(memcmp(nes->map.nt, horizontal, sizeof horizontal) == 0);
+    for (size_t i = 0; i < sizeof banks / sizeof banks[0]; ++i) {
+        nesturbator__bus_write(nes, 0xffffu, banks[i].value);
+        CHECK_EQ_HEX(nes->mapper.reg.colordreams.bank, banks[i].value);
+        CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0x8100u), banks[i].prg);
+        CHECK_EQ_HEX(nes->map.chr_r[0][0], banks[i].chr);
+    }
+    nesturbator__bus_write(nes, 0x7fffu, 0x07u);
+    CHECK_EQ_HEX(nes->mapper.reg.colordreams.bank, 0x0cu);
+    nesturbator__bus_write(nes, 0x8000u, 0x07u);
+    CHECK_EQ_HEX(nes->mapper.reg.colordreams.bank, 0x07u);
+    nesturbator__bus_write(nes, 0xffffu, 0x71u);
+    check_state_latch(nes, &nes->mapper.reg.colordreams.bank, 0xffffu, 0x71u, 0x21u, 0x27u);
+
+    image[6] |= 1u;
+    for (uint8_t submapper = 1u; submapper <= 2u; ++submapper) {
+        image[8] = (uint8_t)(submapper << 4);
+        CHECK_EQ_U64(nesturbator_load_cartridge(nes, image, size), NESTURBATOR_OK);
+        CHECK(memcmp(nes->map.nt, vertical, sizeof vertical) == 0);
+        nesturbator__bus_write(nes, 0x8000u, 0x07u);
+        CHECK_EQ_HEX(nes->mapper.reg.colordreams.bank, submapper == 2u ? 0x03u : 0x07u);
+        check_pal(nes, image, size);
+        image[12] = 0u;
+    }
+    image[7] = 0u;
+    image[8] = 0u;
+    check_pal(nes, image, size);
+    nesturbator_destroy(nes);
+}
+
+static void test_nina_latch(void)
+{
+    static uint8_t image[LATCH_FIXTURE_CAP];
+    static uint16_t pixels[256u * 240u];
+    static int16_t audio[1024u];
+    const uint8_t vertical[] = {0u, 1u, 0u, 1u};
+    const uint16_t excluded[] = {0x4000u, 0x40ffu, 0x4200u, 0x42ffu, 0x4400u,
+                                 0x44ffu, 0x5000u, 0x5e00u, 0x6000u, 0x8000u};
+    const uint8_t chr_markers[] = {0x20u, 0x21u, 0x22u, 0x23u, 0x24u, 0x25u, 0x26u, 0x27u};
+    const size_t size = latch_nina_build(image, sizeof image, 0u);
+    struct nesturbator *nes = create();
+    CHECK_EQ_U64(nesturbator_load_cartridge(nes, image, size), NESTURBATOR_OK);
+    CHECK_EQ_HEX(nes->mapper.reg.nina.bank, 0u);
+    CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0x8100u), 0u);
+    CHECK_EQ_HEX(nes->map.chr_r[0][0], 0x20u);
+    CHECK(memcmp(nes->map.nt, vertical, sizeof vertical) == 0);
+
+    for (uint16_t address = 0x4100u; address <= 0x5f00u; address += 0x0200u) {
+        const uint8_t chr = (uint8_t)((address >> 9) & 7u);
+        const uint8_t high = (uint8_t)(0xa8u | chr);
+        nesturbator__bus_write(nes, address, high);
+        CHECK_EQ_HEX(nes->mapper.reg.nina.bank, high);
+        CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0x8100u), 0x21u);
+        CHECK_EQ_HEX(nes->map.chr_r[0][0], chr_markers[chr]);
+        nesturbator__bus_write(nes, (uint16_t)(address + 0xffu), chr);
+        CHECK_EQ_HEX(nes->mapper.reg.nina.bank, chr);
+        CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0x8100u), 0u);
+        CHECK_EQ_HEX(nes->map.chr_r[0][0], chr_markers[chr]);
+    }
+    nesturbator__bus_write(nes, 0x4100u, 0xfdu);
+    for (size_t i = 0; i < sizeof excluded / sizeof excluded[0]; ++i) {
+        nesturbator__bus_write(nes, excluded[i], 0u);
+        CHECK_EQ_HEX(nes->mapper.reg.nina.bank, 0xfdu);
+    }
+    check_state_latch(nes, &nes->mapper.reg.nina.bank, 0x4100u, 0xfdu, 0x21u, 0x25u);
+    CHECK_EQ_U64(nesturbator_load_cartridge(nes, image, size), NESTURBATOR_OK);
+    for (unsigned i = 0; i < 4u; ++i)
+        run_video_frame(nes, pixels, audio);
+    CHECK_EQ_HEX(nes->bus.ram[0], 0x21u);
+    check_pal(nes, image, size);
+
+    const struct ines_spec minimal = {.mapper = 79u, .prg_16k = 2u, .chr_8k = 1u};
+    uint8_t *prg = image + 16u;
+    const size_t minimal_size = ines_build(image, sizeof image, &minimal);
+    prg[0x100u] = 0x11u;
+    prg[2u * INES_PRG_BANK] = 0x33u;
+    CHECK_EQ_U64(nesturbator_load_cartridge(nes, image, minimal_size), NESTURBATOR_OK);
+    nesturbator__bus_write(nes, 0x5fffu, 0x0fu);
+    CHECK_EQ_HEX(nes->mapper.reg.nina.bank, 0x0fu);
+    CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0x8100u), 0x11u);
+    CHECK_EQ_HEX(nes->map.chr_r[0][0], 0x33u);
+    nesturbator_destroy(nes);
+}
+
+static void test_j87_latch(void)
+{
+    static uint8_t image[LATCH_FIXTURE_CAP];
+    static uint16_t pixels[256u * 240u];
+    static int16_t audio[1024u];
+    const uint8_t vertical[] = {0u, 1u, 0u, 1u};
+    const uint8_t reversed_chr_markers[] = {0x20u, 0x22u, 0x21u, 0x23u};
+    const size_t size = latch_j87_build(image, sizeof image, 0u);
+    struct nesturbator *nes = create();
+    CHECK_EQ_U64(nesturbator_load_cartridge(nes, image, size), NESTURBATOR_OK);
+    CHECK_EQ_HEX(nes->mapper.reg.j87.bank, 0u);
+    CHECK_EQ_HEX(nes->map.chr_r[0][0], 0x20u);
+    CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0x8100u), 0x00u);
+    CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0xc100u), 0x10u);
+    CHECK(memcmp(nes->map.nt, vertical, sizeof vertical) == 0);
+    for (uint8_t value = 0; value < 4u; ++value) {
+        nesturbator__bus_write(nes, 0x6000u, value);
+        CHECK_EQ_HEX(nes->mapper.reg.j87.bank, value);
+        CHECK_EQ_HEX(nes->map.chr_r[0][0], reversed_chr_markers[value]);
+    }
+    nesturbator__bus_write(nes, 0x7fffu, 0xfcu);
+    CHECK_EQ_HEX(nes->mapper.reg.j87.bank, 0xfcu);
+    CHECK_EQ_HEX(nes->map.chr_r[0][0], 0x20u);
+    nesturbator__bus_write(nes, 0x5fffu, 1u);
+    nesturbator__bus_write(nes, 0x8000u, 1u);
+    CHECK_EQ_HEX(nes->mapper.reg.j87.bank, 0xfcu);
+    /* The latch does not drive reads; the window returns open bus. */
+    nes->bus.open_bus = 0x5au;
+    CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x6000u), 0x5au);
+    CHECK_EQ_HEX(nesturbator__bus_read(nes, 0x7fffu), 0x5au);
+    nesturbator__bus_write(nes, 0x6000u, 0x81u);
+    check_state_latch(nes, &nes->mapper.reg.j87.bank, 0x6000u, 0x81u, 0x00u, 0x22u);
+
+    CHECK_EQ_U64(nesturbator_load_cartridge(nes, image, size), NESTURBATOR_OK);
+    for (unsigned i = 0; i < 4u; ++i)
+        run_video_frame(nes, pixels, audio);
+    CHECK_EQ_HEX(nes->bus.ram[0], 0x23u);
+    check_pal(nes, image, size);
+
+    const struct ines_spec minimal = {.mapper = 87u, .prg_16k = 1u, .chr_8k = 2u};
+    const size_t minimal_size = ines_build(image, sizeof image, &minimal);
+    image[16u] = 0x6bu;
+    CHECK_EQ_U64(nesturbator_load_cartridge(nes, image, minimal_size), NESTURBATOR_OK);
+    CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0x8000u), 0x6bu);
+    CHECK_EQ_HEX(nesturbator__map_cpu_read(nes, 0xc000u), 0x6bu);
+    nesturbator_destroy(nes);
+}
+
+static void test_new_latch_admission(void)
+{
+    static uint8_t image[16u + INES_TRAINER_SIZE + 8u * INES_PRG_BANK + 32u * INES_CHR_BANK];
+    static const uint8_t trainer[INES_TRAINER_SIZE] = {0x6du};
+    static const struct {
+        uint16_t mapper;
+        uint8_t prg, chr, submapper, battery, ram;
+        enum nesturbator_cartridge_check check;
+    } rows[] = {
+        {11u, 2u, 1u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK},
+        {11u, 4u, 8u, 1u, 0u, 0u, NESTURBATOR_CART_CHECK_OK},
+        {11u, 8u, 16u, 2u, 0u, 0u, NESTURBATOR_CART_CHECK_OK},
+        {11u, 1u, 1u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE},
+        {11u, 4u, 32u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE},
+        {11u, 4u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM},
+        {11u, 4u, 8u, 3u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER},
+        {11u, 4u, 8u, 0u, 1u, 0u, NESTURBATOR_CART_CHECK_PROFILE_BATTERY},
+        {11u, 4u, 8u, 0u, 0u, 7u, NESTURBATOR_CART_CHECK_PROFILE_RAM},
+        {79u, 2u, 1u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK},
+        {79u, 4u, 8u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK},
+        {79u, 1u, 1u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE},
+        {79u, 4u, 16u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE},
+        {79u, 4u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM},
+        {79u, 4u, 8u, 1u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER},
+        {79u, 4u, 8u, 0u, 1u, 0u, NESTURBATOR_CART_CHECK_PROFILE_BATTERY},
+        {79u, 4u, 8u, 0u, 0u, 7u, NESTURBATOR_CART_CHECK_PROFILE_RAM},
+        {87u, 1u, 2u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK},
+        {87u, 2u, 2u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK},
+        {87u, 2u, 4u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK},
+        {87u, 1u, 1u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE},
+        {87u, 2u, 8u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE},
+        {87u, 3u, 4u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE},
+        {87u, 2u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM},
+        {87u, 2u, 4u, 1u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER},
+        {87u, 2u, 4u, 0u, 1u, 0u, NESTURBATOR_CART_CHECK_PROFILE_BATTERY},
+        {87u, 2u, 4u, 0u, 0u, 7u, NESTURBATOR_CART_CHECK_PROFILE_RAM},
+        {87u, 2u, 4u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_TRAINER},
+    };
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; ++i) {
+        const struct ines_spec spec = {
+            .mapper = rows[i].mapper,
+            .nes2 = 1u,
+            .submapper = rows[i].submapper,
+            .prg_16k = rows[i].prg,
+            .chr_8k = rows[i].chr,
+            .battery = rows[i].battery,
+            .prg_ram_shift = rows[i].ram,
+            .trainer = rows[i].check == NESTURBATOR_CART_CHECK_TRAINER ? trainer : NULL,
+        };
+        const size_t size = ines_build(image, sizeof image, &spec);
+        nesturbator_cartridge_check_info info = {.size = (uint32_t)sizeof info};
+        CHECK(size != 0u);
+        CHECK_EQ_U64(nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_DEFAULT,
+                                                       NESTURBATOR_REGION_PREFERENCE_AUTO,
+                                                       NESTURBATOR_LOAD_MODE_STRICT, &info),
+                     NESTURBATOR_OK);
+        CHECK_EQ_U64(info.check, rows[i].check);
+    }
+}
+
 int main(void)
 {
     test_gxrom_latch();
     test_gxrom_admission();
+    test_colordreams_latch();
+    test_nina_latch();
+    test_j87_latch();
+    test_new_latch_admission();
     return check_failures != 0;
 }

@@ -16,7 +16,7 @@
  * prints the same text to stderr and exits 2. --version prints "nesturbator-run X.Y.Z" from
  * nesturbator_get_version and exits 0.
  *
- * Runs N frames with bounded profiles for mappers 0, 1, 2, 3, 4, 5, 7, 9 and 66,
+ * Runs N frames with bounded profiles for mappers 0, 1, 2, 3, 4, 5, 7, 9, 11, 66, 79 and 87,
  * and, only with --board fc-gmk, the bounded NTSC mapper 69
  * FC-GMK profile. A movie supplies
  * the two port masks for every frame and prints the native hash of every replayed frame. For each

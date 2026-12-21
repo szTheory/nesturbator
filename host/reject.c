@@ -3,7 +3,7 @@
 
 #include "reject.h"
 
-#define MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9 and 66"
+#define MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 66, 79 and 87"
 
 /* The defensive default. No reachable refusal reaches it: every loader check has a named value
  * and its own sentence below, and the only caller that gets this line is a diagnostic that
