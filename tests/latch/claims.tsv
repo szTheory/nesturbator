@@ -1,0 +1,4 @@
+# One row per claim: ID, claim, proving test, negative control, source tier, limits.
+# The guard requires registered and enabled tests. Full CI checks their results.
+# Data rows are single CMake list elements and must contain neither semicolons nor vertical bars.
+BOARD-02-01	Mapper 66 admits submapper 0 with 32, 64 or 128 KiB PRG and 8-32 KiB CHR ROM, applies AND bus conflicts, and runs at PAL.	core.mapper_latch	latch.negative.m66	NESdev GxROM and 64-CONTEXT	The owned image proves the admitted sizes, timing and conflict rule.

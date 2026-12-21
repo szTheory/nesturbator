@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -433,8 +434,55 @@ static void test_new_latch_admission(void)
     }
 }
 
-int main(void)
+static int expect_mismatch(uint64_t actual, uint64_t wrong)
 {
+    return actual != wrong;
+}
+
+static struct nesturbator *load_negative_image(const uint8_t *image, size_t size)
+{
+    const nesturbator_config config = {.size = (uint32_t)sizeof config,
+                                       .abi = NESTURBATOR_ABI_VERSION};
+    nesturbator *nes = NULL;
+    if (size == 0u || nesturbator_create(&config, &nes) != NESTURBATOR_OK)
+        return NULL;
+    if (nesturbator_load_cartridge(nes, image, size) != NESTURBATOR_OK) {
+        nesturbator_destroy(nes);
+        return NULL;
+    }
+    return nes;
+}
+
+static int negative_m66(void)
+{
+    static uint8_t image[GXROM_CAP];
+    const size_t size = gxrom_image(image, 1u, NULL);
+    struct nesturbator *nes = load_negative_image(image, size);
+    if (nes == NULL)
+        return 0;
+    const uint8_t wrong = nes->mapper.reg.gxrom.bank;
+    nesturbator__bus_write(nes, 0x8100u, 0x11u);
+    const uint8_t actual = nes->mapper.reg.gxrom.bank;
+    nesturbator_destroy(nes);
+    return actual == 0x11u && expect_mismatch(actual, wrong);
+}
+
+static int run_negative(const char *group)
+{
+    if (strcmp(group, "m66") != 0) {
+        fprintf(stderr, "usage: core.mapper_latch --negative m66\n");
+        return 2;
+    }
+    if (negative_m66())
+        return 0;
+    fprintf(stderr, "latch negative control %s did not reject the wrong expectation\n", group);
+    return 1;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc >= 2 && strcmp(argv[1], "--negative") == 0)
+        return run_negative(argc == 3 ? argv[2] : "");
     test_gxrom_latch();
     test_gxrom_admission();
     test_colordreams_latch();

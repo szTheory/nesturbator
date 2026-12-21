@@ -2857,6 +2857,25 @@ add_test(NAME mmc5.claims.self_test
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/mmc5_claims.cmake)
 set_tests_properties(mmc5.claims mmc5.claims.self_test PROPERTIES TIMEOUT 30)
 
+# Phase 64 latch-board claim ladder. The deferred guard sees all test names.
+set(LATCH_CLAIMS ${CMAKE_CURRENT_SOURCE_DIR}/latch/claims.tsv)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/latch_claims.cmake)
+cmake_language(DEFER CALL nesturbator_latch_claim_guard "${LATCH_CLAIMS}")
+add_test(NAME latch.claims
+  COMMAND ${CMAKE_COMMAND} "-DCLAIMS=${LATCH_CLAIMS}"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/latch_claims.cmake)
+add_test(NAME latch.claims.self_test
+  COMMAND ${CMAKE_COMMAND} -DSELFTEST=ON
+    "-DCLAIMS=${LATCH_CLAIMS}"
+    "-DCLAIMS_CMAKE=${CMAKE_CURRENT_SOURCE_DIR}/cmake/latch_claims.cmake"
+    "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/latch-claims"
+    "-DGENERATOR=${CMAKE_GENERATOR}"
+    "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/latch_claims.cmake)
+set_tests_properties(latch.claims latch.claims.self_test PROPERTIES TIMEOUT 30)
+add_test(NAME latch.negative.m66 COMMAND $<TARGET_FILE:core.mapper_latch> --negative m66)
+set_tests_properties(latch.negative.m66 PROPERTIES TIMEOUT 30)
+
 # 60-06: the committed owner trace must name every known register exactly once
 # per run, sorted by register and run, with a valid access kind and status. The
 # surface comes from the tool, so the file cannot drift from the tool's list.
