@@ -510,7 +510,12 @@ CONTROL=${STATE_SESSION_CONTROL:-all}
 # shard that runs it alone. Execution (case_selected) and STATE_SESSION_LIST both
 # read this table, so a case cannot leave the matrix without leaving the table;
 # tests/cmake/session_shards.cmake proves the four shard lists union to the
-# CONTROL=all list, are pairwise disjoint and keep the same count.
+# CONTROL=all list, are pairwise disjoint and keep the same count, and binds every
+# case_selected() name here to a row so a rename cannot silently stop a control.
+#
+# The readiness operation bands are owned by the dedicated RUN_SERIAL
+# retroarch.session.readiness test and must not be a sharded case: running them
+# beside three shards measures contention rather than readiness.
 CASE_TABLE='
 interruption-capture-selftest interruption
 lock-pid-preflight interruption
@@ -532,7 +537,6 @@ dropped-pause faults-2
 state-anchor faults-2
 host-died faults-2
 wrong-load-origin faults-1
-readiness-controls interruption
 hosted-wrapper interruption
 isolation interruption
 interruption interruption
@@ -565,9 +569,15 @@ EOF
 # The shard check comes first: CONTROL defaults to all, and a shard registration
 # sets only STATE_SESSION_SHARD, so without this order every shard would run
 # every block. With no shard, CONTROL=all keeps the oracle that runs them all.
+# A name that is not in CASE_TABLE is a loud failure, not a silent skip, so a
+# renamed call cannot stop a control while the shard proof stays green.
 case_selected() {
+    case_owner=$(case_shard "$1") || {
+        echo "state session controls: case_selected $1 is not in CASE_TABLE" >&2
+        exit 2
+    }
     if [ -n "${STATE_SESSION_SHARD:-}" ]; then
-        [ "$(case_shard "$1")" = "$STATE_SESSION_SHARD" ]
+        [ "$case_owner" = "$STATE_SESSION_SHARD" ]
         return
     fi
     [ "$CONTROL" = all ]
@@ -5367,7 +5377,8 @@ fi
 # the exact negative and operation deadline, with a finite test-only 240/250 s
 # attempt/outer envelope and the same 1 s cleanup reserve.
 
-if case_selected readiness-controls; then run_readiness_controls; fi
+# The readiness operation bands are not a sharded case; retroarch.session.readiness
+# runs them alone under RUN_SERIAL so the measurement is readiness, not contention.
 
 # Exercise the exact CMake-generated hosted action wrapper with an independent recording
 # transport. A normal mutation forwards once, drop forwards zero times, and double forwards

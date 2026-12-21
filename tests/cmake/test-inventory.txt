@@ -1,8 +1,9 @@
 # Registered CTest inventory, generated from ctest --show-only=json-v1.
 # Do not edit by hand. Regenerate with:
-#   cmake --preset ci && cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=830 -DMODE=update -P tests/cmake/test_inventory.cmake
-# Cap: 830
-# Live count at generation: 827
+#   cmake --preset ci && cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=833 -DOPTIONAL_NAMES=phase2.outcomes.self_test -DMODE=update -P tests/cmake/test_inventory.cmake
+# Cap: 833
+# Live count at generation: 828
+# Headroom: 5
 # Shrink trigger: at milestone close, lower CAP to the live count plus 5 and regenerate this file.
 accuracy.scoreboard
 accuracy.scoreboard.ci_empty_baseline_rejected
@@ -31,6 +32,7 @@ accuracycoin.tracer
 accuracycoin.v5_targets
 bus.unit
 ci.session_inventory
+ci.session_shards.self_test
 ci.test_inventory
 ci.test_inventory.self_test
 ci.test_timings.self_test
