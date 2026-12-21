@@ -2,7 +2,7 @@
 # Do not edit by hand. Regenerate with:
 #   cmake --preset ci && cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=830 -DMODE=update -P tests/cmake/test_inventory.cmake
 # Cap: 830
-# Live count at generation: 822
+# Live count at generation: 827
 # Shrink trigger: at milestone close, lower CAP to the live count plus 5 and regenerate this file.
 accuracy.scoreboard
 accuracy.scoreboard.ci_empty_baseline_rejected
@@ -426,7 +426,12 @@ latch.claims
 latch.claims.self_test
 latch.fixture_identity
 latch.fixture_identity.j87
+latch.negative.admission
+latch.negative.m11
 latch.negative.m66
+latch.negative.m79
+latch.negative.m87
+latch.negative.state
 libretro.cheats
 libretro.fc_gmk_fixture
 libretro.fixture_identity

@@ -467,16 +467,120 @@ static int negative_m66(void)
     return actual == 0x11u && expect_mismatch(actual, wrong);
 }
 
+static int negative_m11(void)
+{
+    static uint8_t image[LATCH_FIXTURE_CAP];
+    const size_t size = latch_nina_build(image, sizeof image, 1u);
+    image[6] = 0xb1u;
+    image[7] = 8u;
+    struct nesturbator *nes = load_negative_image(image, size);
+    if (nes == NULL)
+        return 0;
+    const uint8_t wrong = nes->mapper.reg.colordreams.bank;
+    nesturbator__bus_write(nes, 0x8000u, 0x71u);
+    const uint8_t actual = nes->mapper.reg.colordreams.bank;
+    const int mapped =
+        nesturbator__map_cpu_read(nes, 0x8100u) == 0x21u && nes->map.chr_r[0][0] == 0x27u;
+    nesturbator_destroy(nes);
+    return mapped && actual == 0x71u && expect_mismatch(actual, wrong);
+}
+
+static int negative_m79(void)
+{
+    static uint8_t image[LATCH_FIXTURE_CAP];
+    const size_t size = latch_nina_build(image, sizeof image, 0u);
+    struct nesturbator *nes = load_negative_image(image, size);
+    if (nes == NULL)
+        return 0;
+    const uint8_t wrong = nes->mapper.reg.nina.bank;
+    nesturbator__bus_write(nes, 0x4100u, 0x0fu);
+    const uint8_t actual = nes->mapper.reg.nina.bank;
+    const int mapped =
+        nesturbator__map_cpu_read(nes, 0x8100u) == 0x21u && nes->map.chr_r[0][0] == 0x27u;
+    nesturbator_destroy(nes);
+    return mapped && actual == 0x0fu && expect_mismatch(actual, wrong);
+}
+
+static int negative_m87(void)
+{
+    static uint8_t image[LATCH_FIXTURE_CAP];
+    const size_t size = latch_j87_build(image, sizeof image, 0u);
+    struct nesturbator *nes = load_negative_image(image, size);
+    if (nes == NULL)
+        return 0;
+    const uint8_t wrong = nes->mapper.reg.j87.bank;
+    nesturbator__bus_write(nes, 0x6000u, 0x01u);
+    const uint8_t actual = nes->mapper.reg.j87.bank;
+    const int mapped = nes->map.chr_r[0][0] == 0x22u;
+    nesturbator_destroy(nes);
+    return mapped && actual == 0x01u && expect_mismatch(actual, wrong);
+}
+
+static int negative_admission(void)
+{
+    static uint8_t image[GXROM_CAP];
+    const struct ines_spec spec = {.mapper = 66u, .nes2 = 1u, .prg_16k = 2u};
+    const size_t size = ines_build(image, sizeof image, &spec);
+    nesturbator_cartridge_check_info info = {.size = (uint32_t)sizeof info};
+    if (size == 0u ||
+        nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_DEFAULT,
+                                          NESTURBATOR_REGION_PREFERENCE_AUTO,
+                                          NESTURBATOR_LOAD_MODE_STRICT, &info) != NESTURBATOR_OK)
+        return 0;
+    return info.check == NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM &&
+           expect_mismatch(info.check, NESTURBATOR_CART_CHECK_OK);
+}
+
+static int negative_state(void)
+{
+    static uint8_t image[GXROM_CAP];
+    const size_t size = gxrom_image(image, 1u, NULL);
+    struct nesturbator *nes = load_negative_image(image, size);
+    if (nes == NULL)
+        return 0;
+    const size_t state_size = nesturbator_state_size(nes);
+    uint8_t *state = malloc(state_size);
+    int rejected = 0;
+    if (state != NULL) {
+        nesturbator__bus_write(nes, 0x8100u, 0x11u);
+        if (nesturbator_save_state(nes, state, state_size) == NESTURBATOR_OK) {
+            nesturbator__bus_write(nes, 0x8100u, 0u);
+            const uint8_t wrong = nes->mapper.reg.gxrom.bank;
+            if (nesturbator_load_state(nes, state, state_size) == NESTURBATOR_OK) {
+                const uint8_t actual = nes->mapper.reg.gxrom.bank;
+                rejected = wrong == 0u && actual == 0x11u && expect_mismatch(actual, wrong);
+            }
+        }
+        free(state);
+    }
+    nesturbator_destroy(nes);
+    return rejected;
+}
+
 static int run_negative(const char *group)
 {
-    if (strcmp(group, "m66") != 0) {
-        fprintf(stderr, "usage: core.mapper_latch --negative m66\n");
-        return 2;
+    const struct {
+        const char *name;
+        int (*test)(void);
+    } controls[] = {
+        {"m11", negative_m11},
+        {"m66", negative_m66},
+        {"m79", negative_m79},
+        {"m87", negative_m87},
+        {"admission", negative_admission},
+        {"state", negative_state},
+    };
+    for (size_t i = 0; i < sizeof controls / sizeof controls[0]; ++i) {
+        if (strcmp(group, controls[i].name) == 0) {
+            if (controls[i].test())
+                return 0;
+            fprintf(stderr, "latch negative control %s did not reject the wrong expectation\n",
+                    group);
+            return 1;
+        }
     }
-    if (negative_m66())
-        return 0;
-    fprintf(stderr, "latch negative control %s did not reject the wrong expectation\n", group);
-    return 1;
+    fprintf(stderr, "usage: core.mapper_latch --negative m11|m66|m79|m87|admission|state\n");
+    return 2;
 }
 
 int main(int argc, char **argv)

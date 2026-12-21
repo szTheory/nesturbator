@@ -850,6 +850,9 @@ period, the test card's edge pixels, and that two instances run apart.
 table's invariants: `$20` and `$30` are white, `$xE` and `$xF` are black under
 every emphasis, an emphasis bit raises no colour channel but its own, and
 brightness never falls down a column.
+`tests/latch/claims.tsv` records one row per latch-board claim, with a
+configure-time guard that rejects unregistered or disabled tests and a
+self-test that exercises dropped, renamed and disabled controls.
 `runner.write_hashes` runs each pinned game (Nesteroids, DABG, RHDE and
 nes-runner) and the owned MMC5, NINA and J87 hash fixtures, the three scripted DABG two-port
 movies, the scripted nes-runner play movie and every Holy Mapperel ROM. It

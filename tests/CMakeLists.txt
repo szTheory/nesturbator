@@ -2873,8 +2873,15 @@ add_test(NAME latch.claims.self_test
     "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/latch_claims.cmake)
 set_tests_properties(latch.claims latch.claims.self_test PROPERTIES TIMEOUT 30)
+add_test(NAME latch.negative.m11 COMMAND $<TARGET_FILE:core.mapper_latch> --negative m11)
 add_test(NAME latch.negative.m66 COMMAND $<TARGET_FILE:core.mapper_latch> --negative m66)
-set_tests_properties(latch.negative.m66 PROPERTIES TIMEOUT 30)
+add_test(NAME latch.negative.m79 COMMAND $<TARGET_FILE:core.mapper_latch> --negative m79)
+add_test(NAME latch.negative.m87 COMMAND $<TARGET_FILE:core.mapper_latch> --negative m87)
+add_test(NAME latch.negative.admission COMMAND $<TARGET_FILE:core.mapper_latch> --negative admission)
+add_test(NAME latch.negative.state COMMAND $<TARGET_FILE:core.mapper_latch> --negative state)
+set_tests_properties(
+  latch.negative.m11 latch.negative.m66 latch.negative.m79 latch.negative.m87
+  latch.negative.admission latch.negative.state PROPERTIES TIMEOUT 30)
 
 # 60-06: the committed owner trace must name every known register exactly once
 # per run, sorted by register and run, with a valid access kind and status. The
