@@ -817,6 +817,9 @@ static void test_board_switch_matches_profiles(void)
             boarded++;
             CHECK(ops.init != NULL);
             CHECK(ops.rebuild != NULL);
+            /* mapper_io calls state unconditionally, so a missing hook would
+               fault on the first save rather than refuse. */
+            CHECK(ops.state != NULL);
         }
     }
     CHECK_EQ_U64(boarded, 12u);

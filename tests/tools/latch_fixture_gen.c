@@ -1,6 +1,7 @@
 /* Writes a fresh owned fixture for the committed-byte identity check. */
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "latch_fixture.h"
 

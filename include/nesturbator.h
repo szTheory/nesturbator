@@ -276,8 +276,8 @@ enum nesturbator_status {
     /* The loaded cartridge executed a JAM opcode; the instance is latched. */
     NESTURBATOR_STOP_JAM = 6,
     /* Cartridge bytes are malformed or outside a supported board profile (mappers 0 NROM, 1 MMC1,
-       2 UxROM, 3 CNROM, 4 MMC3, 5 MMC5, 7 AxROM, 9 MMC2 and 66 GxROM). A rejected image leaves the
-       instance unchanged. */
+       2 UxROM, 3 CNROM, 4 MMC3, 5 MMC5, 7 AxROM, 9 MMC2, 11 Color Dreams, 66 GxROM,
+       79 NINA-003-006 and 87 J87). A rejected image leaves the instance unchanged. */
     NESTURBATOR_ERR_CARTRIDGE = 7,
     /* Not a state this library reads: the magic is wrong or the format version is not
        NESTURBATOR_STATE_FORMAT_VERSION. */

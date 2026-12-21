@@ -1,7 +1,10 @@
 /* Mapper 11, Color Dreams: CCCC LLPP selects a 32 KiB PRG bank and
    an 8 KiB CHR bank. Bits 3-2 control the lockout and have no mapper effect.
    NESdev Wiki "Color Dreams", "INES Mapper 011" and "Bus conflict".
-   Power-on bank zero is a model choice. */
+   Submappers 0 and 1 have no bus conflict; submapper 2 ANDs each write with
+   the ROM byte at the same address, which is the only submapper NESdev lists
+   as conflicting. Power-on bank zero is a model choice. A bank value beyond
+   the validated size wraps modulo it, as every board's PRG page does (D-03). */
 #include "internal.h"
 #include "state.h"
 

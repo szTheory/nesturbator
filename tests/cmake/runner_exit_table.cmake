@@ -26,7 +26,10 @@ endfunction()
 
 if(MODE STREQUAL "help")
   run_help(text)
-  foreach(needle "usage: nesturbator-run" "Exit status:")
+  # The supported-mapper sentence drifts when a board is added, so --help is
+  # held to the canonical list here rather than left to review.
+  foreach(needle "usage: nesturbator-run" "Exit status:"
+      "load mapper 0, 1, 2, 3, 4, 5, 7, 11, 66, 79 or 87")
     string(FIND "${text}" "${needle}" at)
     if(at EQUAL -1)
       message(FATAL_ERROR "--help output lacks '${needle}'")

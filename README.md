@@ -1901,8 +1901,8 @@ at `build/ci/runner/nesturbator-run`. The public header is
 
 ## The runner
 
-`nesturbator-run` runs the core without a window and accepts mapper 0, 1, 2, 3, 4, 5 or 7 images,
-or the bounded mapper 9/submapper 0 profile, with `--rom FILE`; mapper 5 admits
+`nesturbator-run` runs the core without a window and accepts mapper 0, 1, 2, 3, 4, 5, 7, 11, 66, 79
+or 87 images, or the bounded mapper 9/submapper 0 profile, with `--rom FILE`; mapper 5 admits
 submapper 0 only.
 The loader validates the entire image before allocating
 cartridge state. It rejects unsupported mapper, console, region, RAM and ROM
