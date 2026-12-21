@@ -389,7 +389,24 @@ function(nesturbator_info__support_text_mmc5 text source out_error)
   endif()
 endfunction()
 
+set(NESTURBATOR_LATCH_SUPPORT_CLAUSE
+  "Supported latch boards: mappers 11, 66, 79 and 87, with fixed header mirroring, no cartridge RAM, and PAL timing.")
+function(nesturbator_info__support_text_latch text source out_error)
+  string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${text}")
+  string(FIND "${normalized}" "${NESTURBATOR_LATCH_SUPPORT_CLAUSE}" clause)
+  if(clause EQUAL -1)
+    set(${out_error} "${source}: missing or incorrect latch-board support clause" PARENT_SCOPE)
+  else()
+    set(${out_error} "" PARENT_SCOPE)
+  endif()
+endfunction()
+
 function(nesturbator_info__support_text text source out_error)
+  nesturbator_info__support_text_latch("${text}" "${source}" error)
+  if(error)
+    set(${out_error} "${error}" PARENT_SCOPE)
+    return()
+  endif()
   nesturbator_info__support_text_mmc3("${text}" "${source}" error)
   if(error)
     set(${out_error} "${error}" PARENT_SCOPE)
@@ -462,8 +479,8 @@ function(nesturbator_info__pal_pairs source_root out_pairs out_error)
     string(SUBSTRING "${tail}" ${semi} -1 rest)
     if(ret_stmt MATCHES "submapper == 0u")
       set(submax 0)
-    elseif(ret_stmt MATCHES "submapper <= 1u")
-      set(submax 1)
+    elseif(ret_stmt MATCHES "^return submapper <= ([0-9]+)u$")
+      set(submax "${CMAKE_MATCH_1}")
     else()
       set(${out_error}
         "${cartridge_path}: unrecognized pal_board_allowed return [${ret_stmt}]"
@@ -940,8 +957,11 @@ string(REPLACE "FC-GMK requires explicit selection" "FC-GMK is detected automati
   fc_gmk_mutation "${valid_info}")
 expect_support_error(fc_gmk_auto "${fc_gmk_mutation}" "${valid_readme}" "${valid_header}"
   "missing or incorrect FC-GMK support clause")
+string(REPLACE "${NESTURBATOR_LATCH_SUPPORT_CLAUSE}" "" missing_latch_info "${valid_info}")
+expect_support_error(missing_latch_info "${missing_latch_info}" "${valid_readme}"
+  "${valid_header}" "missing or incorrect latch-board support clause")
 # WR-01: every pair pal_board_allowed admits must be named in the .info description.
-string(REPLACE ", 7/0 and 9/0" " and 7/0" missing_pal_pair_info "${valid_info}")
+string(REPLACE ", 9/0" "" missing_pal_pair_info "${valid_info}")
 expect_support_error(missing_pal_pair "${missing_pal_pair_info}" "${valid_readme}"
   "${valid_header}" "omits PAL pair 9/0")
 string(REPLACE ", 5/0" "" missing_pal_mmc5_info "${valid_info}")

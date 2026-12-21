@@ -28,10 +28,10 @@ See [archive contents and installation](#downloads-and-archives) and
 
 - **NTSC** supports bounded iNES 1.0 and NES 2.0 profiles for mappers
   0 (NROM), 1 (MMC1), 2 (UxROM), 3 (CNROM), 4 (MMC3), 5 (MMC5), 7 (AxROM),
-  and 9 (MMC2). In C, use `nesturbator_load_cartridge` for the ordinary NTSC
-  path. Check the [board and layout limits](#the-runner) for your image.
+  9 (MMC2), 11 (Color Dreams), 66 (GxROM), 79 (NINA-003-006) and 87 (J87). In C, use `nesturbator_load_cartridge` for the
+  ordinary NTSC path. Check the [board and layout limits](#the-runner) for your image.
 - **PAL** supports mapper/submapper pairs 0/0, 1/0, 2/0, 2/1, 3/0, 3/1,
-  4/0, 5/0, 7/0, and 9/0, subject to the same board and layout checks. In C, call
+  4/0, 5/0, 7/0, 9/0, 11/0, 11/1, 11/2, 66/0, 79/0 and 87/0, subject to the same board and layout checks. In C, call
   `nesturbator_load_cartridge_region` with a PAL preference or Auto for an
   explicitly PAL image. See [regional cartridge admission](#regional-cartridge-admission)
   for metadata rules, preference conflicts, and Dendy refusal.
@@ -98,14 +98,12 @@ on standard error; in RetroArch it is one warning-level on-screen message.
 
 ## Save compatibility
 
-The current implementation uses ABI 1, behavior revision 29, and native snapshot format 14.
+The current implementation uses ABI 1, behavior revision 30, and native snapshot format 15.
 A snapshot must match the loaded ROM, mapper/submapper, selected board and resolved region.
-The core refuses formats 1 through 13 and provides no converter. A snapshot records the
-behavior revision that wrote it, and a load does not compare that byte, so states saved by
-the revision-28 releases (v0.1.44, v0.1.45 and v0.1.46) still load. The revision is a record
-of what changed, not a gate, so a state from a different revision is accepted at your own
-risk: resume it with the version that wrote it and save in-game before upgrading, where the
-game supports battery saves.
+The core refuses formats 1 through 14 and provides no converter. A snapshot records the
+behavior revision that wrote it. A load requires the same state format but does not compare
+the behavior revision. Resume older formats with the version that wrote them and save in-game
+before upgrading, where the game supports battery saves.
 
 [Battery saves](#battery-saves) are cartridge RAM files managed by the host.
 Back them up separately. Restoring a [native snapshot](#save-states) can
@@ -852,8 +850,11 @@ period, the test card's edge pixels, and that two instances run apart.
 table's invariants: `$20` and `$30` are white, `$xE` and `$xF` are black under
 every emphasis, an emphasis bit raises no colour channel but its own, and
 brightness never falls down a column.
+`tests/latch/claims.tsv` records one row per latch-board claim, with a
+configure-time guard that rejects unregistered or disabled tests and a
+self-test that exercises dropped, renamed and disabled controls.
 `runner.write_hashes` runs each pinned game (Nesteroids, DABG, RHDE and
-nes-runner) and the owned MMC5 hash fixture, the three scripted DABG two-port
+nes-runner) and the owned MMC5, NINA and J87 hash fixtures, the three scripted DABG two-port
 movies, the scripted nes-runner play movie and every Holy Mapperel ROM. It
 writes ordered native hashes at frames 1, 30, 60, 120 and 180 plus transition
 and PCM hashes for each game's boot run, nes-runner play frames 1, 30, 60, 120,
@@ -862,15 +863,15 @@ the result-screen frame and both audio hashes from the same run. It fails if
 any requested frame or audio hash is missing or duplicated, and unless the keys
 it generated equal the expected list exactly, naming the missing and the extra
 keys.
-`runner.write_hashes.content` requires all 124 sorted keys to equal
+`runner.write_hashes.content` requires all 156 sorted keys to equal
 `tests/runner/hashes.txt` byte for byte, with LF line endings only.
-The 124 keys are 35 game boot keys (five games, five frames and two audio keys
+The 156 keys are 49 boot keys (seven fixtures and games, with five frames and two audio keys
 each), 15 DABG movie keys, 10 nes-runner play keys, and for Holy Mapperel one
 `holymapperel/<key>/frame N` key plus two `holymapperel/<key>/audio/...` keys
-per ROM (twelve) and per second run (`<key>.saved` for `m1sxrom`, `m4tkrom`),
-which is 14 frame keys and 28 audio keys, plus 22 state keys: the
-`state_format` row, and for `dabg`, `mmc5`, `m1sxrom`, `m2`, `m3`, `m4tkrom`
-and `m7` the state hash at frames 0 and 60 (`state/<board> N ticks T sha256
+per ROM (fourteen) and per second run (`<key>.saved` for `m1sxrom`, `m4tkrom`),
+which is 16 frame keys and 32 audio keys, plus 34 state keys: the
+`state_format` row, and for `dabg`, `j87`, `m11`, `mmc5`, `m1sxrom`, `m2`,
+`m3`, `m4tkrom`, `m66`, `m7` and `nina` the state hash at frames 0 and 60 (`state/<board> N ticks T sha256
 H`, from `--hash-state`) and the state size (`state/<board>/size S`). The state
 pins make a change to the saved state's bytes, size or format version show as a
 changed row. `state.format_pin` fails unless the `state_format` row equals
@@ -879,7 +880,7 @@ changed row. `state.format_pin` fails unless the `state_format` row equals
 `dabg` and requires frames 1, 30, 60, 120 and 180 to keep their pinned hashes.
 The list is written once, in
 `tests/cmake/hash_keys.cmake`, which the writer, the CI hash-equality
-validator and its self-test all read, so no row count is spelled out anywhere.
+validator and its self-test all read, so the generators and checks share one inventory.
 The generated `runner.state.nmi_*` cases write an owned NROM image only under
 their per-case scratch directory. They verify the power-on marker, the first
 NMI entry and the ordered guest event count after frame 4, then load frame 1 in
@@ -1499,8 +1500,13 @@ header and payload-size checks; the regional route does not relax them.
 | 5/0 | MMC5: existing nonzero 8 KiB-multiple PRG up to 2 MiB and 1 KiB-multiple CHR ROM up to 1 MiB; CHR ROM only; no trainer or four-screen |
 | 7/0 | AxROM: 32-256 KiB PRG in 32 KiB banks and declared 8 KiB CHR RAM |
 | 9/0 | MMC2: 128 KiB PRG and 128 KiB CHR ROM in 8 and 16 KiB banks; no trainer or RAM |
+| 11/0, 11/1, 11/2 | Color Dreams: 32-128 KiB PRG in 32 KiB banks, 8-128 KiB CHR ROM, no RAM or battery |
+| 66/0 | GxROM: exactly 32, 64 or 128 KiB PRG in 32 KiB banks, 8-32 KiB CHR ROM, no RAM or battery, submapper 0 |
+| 79/0 | NINA-003-006: 32-64 KiB PRG in 32 KiB banks, 8-64 KiB CHR ROM, no RAM or battery |
+| 87/0 | J87: 16 or 32 KiB PRG, 16 or 32 KiB CHR ROM, no RAM or battery, no trainer |
 
 Applicable legacy iNES forms use submapper zero and the same board geometry.
+Legacy latch-board images can use a PAL preference under the same geometry.
 Mapper 2/2, mapper 3/2, MMC3/4, MMC1/5 and AxROM/2 remain available through
 their current NTSC admission where already supported, but are not in the PAL
 allowlist. Mapper 9/0 is admitted only with the exact 128 KiB PRG and 128 KiB
@@ -1617,12 +1623,13 @@ every platform. The bytes do not depend on pointer width, so 32-bit and 64-bit
 builds read each other's states. The library does no file I/O and never
 allocates for a state; the host owns the buffer and decides where states live.
 
-The current state format is 14 and the behavior revision is 29. Format 14 adds the
+The current state format is 15 and the behavior revision is 30. Format 15 adds the
+latch register for mappers 11, 66, 79 and 87. Format 14 adds the
 bounded MMC5 register block, its scanline-detector transient state and the 1 KiB
 ExRAM. Format 13
 binds explicit board identity and stores the FC-GMK mapper registers, pending
 IRQ and full PSG state. Format 12 added PAL region identity and queued PCM in
-playback order. The library refuses formats 1 through 13. Format 11 added the pending
+playback order. The library refuses formats 1 through 14. Format 11 added the pending
 `$2007` countdown and last fetch byte. Format 10 replaced
 the per-slot sprite arrays with eight packed sprite output units and adds the two
 fields `spr_skip` (the dot-340 skip pixel pending on line 0) and `corrupt` (the pending
@@ -1894,8 +1901,8 @@ at `build/ci/runner/nesturbator-run`. The public header is
 
 ## The runner
 
-`nesturbator-run` runs the core without a window and accepts mapper 0, 1, 2, 3, 4, 5 or 7 images,
-or the bounded mapper 9/submapper 0 profile, with `--rom FILE`; mapper 5 admits
+`nesturbator-run` runs the core without a window and accepts mapper 0, 1, 2, 3, 4, 5, 7, 11, 66, 79
+or 87 images, or the bounded mapper 9/submapper 0 profile, with `--rom FILE`; mapper 5 admits
 submapper 0 only.
 The loader validates the entire image before allocating
 cartridge state. It rejects unsupported mapper, console, region, RAM and ROM
@@ -1910,7 +1917,7 @@ the sentence a player should read:
 | `header` | not an iNES image: the file is shorter than 16 bytes, above 64 MiB, or lacks the NES magic |
 | `flags7` | unrecognised header format in flags 7 |
 | `four-screen` | four-screen cartridges are not supported |
-| `mapper-range` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9 |
+| `mapper-range` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 66, 79 and 87 |
 | `nes2-reserved` | NES 2.0 header reserved bytes are not zero |
 | `nes2-timing-strict` | the strict loader requires NES 2.0 timing byte 12 to be zero |
 | `dendy` | Dendy timing is not supported |
@@ -1920,7 +1927,7 @@ the sentence a player should read:
 | `ines1-dirty` | iNES 1 header sets console type or reserved bytes |
 | `fc-gmk-header`, `fc-gmk-mapper` | the FC-GMK board's own sentence, described below |
 | `trainer` | mapper N trainer is not supported |
-| `profile-mapper` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9 |
+| `profile-mapper` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 66, 79 and 87 |
 | `profile-submapper` | mapper N submapper S is not supported, or MMC6 (mapper 4, submapper 1) is not supported |
 | `profile-chr-ram` | mapper N CHR RAM is not supported, or mapper N needs CHR RAM |
 | `profile-chr-size` | mapper N CHR size S is not supported |
@@ -2086,7 +2093,7 @@ nesturbator-run --version
   KiB in total (work plus battery), and more than 8 KiB only with 8 KiB CHR.
   The battery bit must be set exactly when battery RAM is declared. CHR NVRAM,
   other submappers, mapper 155 and a 24 KiB or 64 KiB total are refused.
-  Mappers 0, 2, 3, 7 and 9 refuse the battery bit and every RAM size.
+  Mappers 0, 2, 3, 7, 9, 11, 66, 79 and 87 refuse the battery bit and every RAM size.
   The board is the MMC1B chip: five writes to `$8000-$FFFF` fill the serial
   port, and a write on the CPU cycle right after another write is ignored
   unless its bit 7 is set, which always resets the port (this is what makes
@@ -2095,6 +2102,34 @@ nesturbator-run --version
   follow from the header sizes (hardware: NESdev Wiki "MMC1" and "SxROM").
   `nesturbator_reset` keeps the MMC1 registers and the battery RAM, because
   the cartridge sees no reset line.
+Supported latch boards: mappers 11, 66, 79 and 87, with fixed header mirroring, no cartridge RAM, and PAL timing.
+
+For mapper 11 (Color Dreams), writes to `$8000-$FFFF` select 32 KiB PRG
+from bits 1-0 and 8 KiB CHR from bits 7-4. Bits 3-2 are ignored. The
+bus ANDs the write with ROM for submapper 2. Submappers 0 and 1 accept
+the write unchanged. The profile supports 32 to 128 KiB PRG and 8 to
+128 KiB CHR ROM. Source: [NESdev Color Dreams](https://www.nesdev.org/wiki/Color_Dreams).
+
+For mapper 66 (GxROM), writes to `$8000-$FFFF` select the 32 KiB PRG bank
+from bits 5-4 and the 8 KiB CHR bank from bits 1-0. Bits 7-6 and 3-2 are
+ignored. The bus ANDs the value with the ROM byte at the write address.
+This profile accepts exactly 32, 64 or 128 KiB of PRG and 8 to 32 KiB of
+CHR ROM in 8 KiB banks, submapper zero and no RAM or battery. Both NTSC
+and PAL timing are admitted. Source: [NESdev GxROM](https://www.nesdev.org/wiki/GxROM).
+
+For mapper 79 (NINA-003-006), writes latch only in the sixteen odd pages
+`$4100-$41FF` through `$5F00-$5FFF` (A15-A13 = 010 and A8 = 1). Bit 3
+selects 32 KiB PRG and bits 2-0 select 8 KiB CHR. The profile supports
+32 or 64 KiB PRG and 8 to 64 KiB CHR ROM, submapper 0, without bus
+conflicts. Source: [NESdev NINA-003-006](https://www.nesdev.org/wiki/NINA-003-006).
+
+For mapper 87 (J87), writes to `$6000-$7FFF` select 8 KiB CHR with
+the low two bits reversed. Reads in this window return open bus. A
+16 KiB PRG ROM mirrors in both CPU halves, and a 32 KiB PRG ROM maps
+one half each. This profile supports 16 or 32 KiB CHR ROM, submapper 0,
+without bus conflicts. It refuses a trainer because the trainer address
+is in the latch window. Source: [NESdev J87](https://www.nesdev.org/wiki/INES_Mapper_087).
+
 Supported NTSC MMC2: mapper 9, iNES 1 or NES 2.0 submapper 0; exactly 128 KiB PRG and CHR ROM; no trainer, RAM or four-screen.
 
 - Mapper 9 (MMC2) uses one switchable 8 KiB PRG bank and three fixed final banks, four 4 KiB CHR selectors, and switchable horizontal/vertical mirroring. PPU reads in the selected FD/FE trigger rows return the old-bank byte before updating that half's latch. The initial FE latch and header-derived mirroring are deterministic project policy. The adopted full-row latch behavior is supported by a secondary reference; it is not silicon validation or a broad mapper/title claim.

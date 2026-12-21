@@ -119,7 +119,7 @@ set_tests_properties(runner.exit.done runner.exit.failure runner.exit.usage
 
 # MAP-03 / D-15: a refused cartridge gets one named reason on stderr and exit 1.
 set(NESTURBATOR_REJECT_SEEDS ${PROJECT_SOURCE_DIR}/tests/fuzz/corpus)
-set(NESTURBATOR_MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7 and 9")
+set(NESTURBATOR_MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 66, 79 and 87")
 nesturbator_runner_test(NAME runner.reject.four_screen
   ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/mmc3-four-screen --frames 1
   EXIT 1 IGNORE_STDOUT
@@ -506,6 +506,16 @@ nesturbator_runner_test(NAME runner.region.mmc5_ntsc_default
   ARGS --frames 1 --rom "${region_work}/Game MMC5.nes" --info
   EXIT 0
   EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=5"
+  FIXTURES_REQUIRED runner_region)
+nesturbator_runner_test(NAME runner.region.m66_pal
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) GxROM.nes" --region pal --info
+  EXIT 0
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option mapper=66"
+  FIXTURES_REQUIRED runner_region)
+nesturbator_runner_test(NAME runner.region.name_pal_m66
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) GxROM Name.nes" --info
+  EXIT 0
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=66"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.name_pal_mmc2
   ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC2.nes" --info
@@ -1201,6 +1211,9 @@ nesturbator_core_test(core.mapper core/test_mapper.c)
 target_include_directories(core.mapper PRIVATE ${PROJECT_SOURCE_DIR}/src)
 nesturbator_core_test(core.mapper_discrete core/test_mapper_discrete.c)
 target_include_directories(core.mapper_discrete PRIVATE ${PROJECT_SOURCE_DIR}/src)
+nesturbator_core_test(core.mapper_latch core/test_mapper_latch.c)
+target_include_directories(core.mapper_latch PRIVATE ${PROJECT_SOURCE_DIR}/src)
+set_tests_properties(core.mapper_latch PROPERTIES TIMEOUT 30)
 # BOARD-02 (D-10, D-14 to D-17): the MMC1 board on synthetic images.
 nesturbator_core_test(core.mapper_mmc1 core/test_mapper_mmc1.c)
 target_include_directories(core.mapper_mmc1 PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -2395,6 +2408,10 @@ add_executable(bus.unit cpu/test_bus.c
   ${PROJECT_SOURCE_DIR}/src/mapper_mmc2.c
   ${PROJECT_SOURCE_DIR}/src/mapper_mmc5.c
   ${PROJECT_SOURCE_DIR}/src/mapper_fc_gmk.c
+  ${PROJECT_SOURCE_DIR}/src/mapper_gxrom.c
+  ${PROJECT_SOURCE_DIR}/src/mapper_j87.c
+  ${PROJECT_SOURCE_DIR}/src/mapper_nina.c
+  ${PROJECT_SOURCE_DIR}/src/mapper_colordreams.c
   ${PROJECT_SOURCE_DIR}/src/ppu.c)
 target_include_directories(bus.unit PRIVATE
   ${PROJECT_SOURCE_DIR}/src
@@ -2840,6 +2857,32 @@ add_test(NAME mmc5.claims.self_test
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/mmc5_claims.cmake)
 set_tests_properties(mmc5.claims mmc5.claims.self_test PROPERTIES TIMEOUT 30)
 
+# Phase 64 latch-board claim ladder. The deferred guard sees all test names.
+set(LATCH_CLAIMS ${CMAKE_CURRENT_SOURCE_DIR}/latch/claims.tsv)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/latch_claims.cmake)
+cmake_language(DEFER CALL nesturbator_latch_claim_guard "${LATCH_CLAIMS}")
+add_test(NAME latch.claims
+  COMMAND ${CMAKE_COMMAND} "-DCLAIMS=${LATCH_CLAIMS}"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/latch_claims.cmake)
+add_test(NAME latch.claims.self_test
+  COMMAND ${CMAKE_COMMAND} -DSELFTEST=ON
+    "-DCLAIMS=${LATCH_CLAIMS}"
+    "-DCLAIMS_CMAKE=${CMAKE_CURRENT_SOURCE_DIR}/cmake/latch_claims.cmake"
+    "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/latch-claims"
+    "-DGENERATOR=${CMAKE_GENERATOR}"
+    "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/latch_claims.cmake)
+set_tests_properties(latch.claims latch.claims.self_test PROPERTIES TIMEOUT 30)
+add_test(NAME latch.negative.m11 COMMAND $<TARGET_FILE:core.mapper_latch> --negative m11)
+add_test(NAME latch.negative.m66 COMMAND $<TARGET_FILE:core.mapper_latch> --negative m66)
+add_test(NAME latch.negative.m79 COMMAND $<TARGET_FILE:core.mapper_latch> --negative m79)
+add_test(NAME latch.negative.m87 COMMAND $<TARGET_FILE:core.mapper_latch> --negative m87)
+add_test(NAME latch.negative.admission COMMAND $<TARGET_FILE:core.mapper_latch> --negative admission)
+add_test(NAME latch.negative.state COMMAND $<TARGET_FILE:core.mapper_latch> --negative state)
+set_tests_properties(
+  latch.negative.m11 latch.negative.m66 latch.negative.m79 latch.negative.m87
+  latch.negative.admission latch.negative.state PROPERTIES TIMEOUT 30)
+
 # 60-06: the committed owner trace must name every known register exactly once
 # per run, sorted by register and run, with a valid access kind and status. The
 # surface comes from the tool, so the file cannot drift from the tool's list.
@@ -2899,6 +2942,26 @@ add_test(NAME mmc5.fixture_identity
     "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/mmc5-fixture"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/mmc5_fixture_identity.cmake)
 set_tests_properties(mmc5.fixture_identity PROPERTIES TIMEOUT 30)
+
+add_executable(latch_fixture_gen tools/latch_fixture_gen.c)
+target_include_directories(latch_fixture_gen PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(latch_fixture_gen PRIVATE
+  $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+nesturbator_warnings(latch_fixture_gen)
+foreach(board nina j87)
+  set(identity latch.fixture_identity)
+  if(board STREQUAL "j87")
+    set(identity latch.fixture_identity.j87)
+  endif()
+  add_test(NAME ${identity}
+    COMMAND ${CMAKE_COMMAND}
+      "-DGENERATOR=$<TARGET_FILE:latch_fixture_gen>"
+      "-DFIXTURE=${PROJECT_SOURCE_DIR}/tests/roms/${board}.nes"
+      "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/latch-fixture-${board}"
+      "-DBOARD=${board}"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/latch_fixture_identity.cmake)
+  set_tests_properties(${identity} PROPERTIES TIMEOUT 30)
+endforeach()
 
 add_test(NAME libretro.info_archives.self_test
   COMMAND ${CMAKE_COMMAND}

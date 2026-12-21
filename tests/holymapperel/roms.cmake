@@ -14,6 +14,8 @@
 # Phases 8 and 9 add one entry here and one line to the manifest list below
 # per committed ROM; derived copies get no manifest line.
 set(NESTURBATOR_HOLYMAPPEREL_ROMS
+  "m11:M11_P64K_C64K_V.nes:100:PRG RAM MISSING"
+  "m66:M66_P64K_C16K_V.nes:100:PRG RAM MISSING"
   "m2:M2_P128K_CR8K_V.nes:100:PRG RAM MISSING"
   "m3:M3_P32K_C32K_H.nes:100:PRG RAM MISSING"
   "m7:M7_P128K_CR8K.nes:100:PRG RAM MISSING"
@@ -37,6 +39,8 @@ set(NESTURBATOR_HOLYMAPPEREL_DERIVED
 
 # The manifest.txt line of each ROM, so write_hashes.cmake can check provenance.
 set(NESTURBATOR_HOLYMAPPEREL_MANIFEST
+  "tests/roms/hm/M11_P64K_C64K_V.nes\thttps://github.com/pinobatch/holy-mapperel/releases/download/v0.02/holy-mapperel-bin-0.02.7z\tc022622274ca8b83d214dea97e4388a6b0e92d8a\tZlib\tce96c35263788dec062aed329d951b351415a48bd1681cd7c6eb7328a342c321"
+  "tests/roms/hm/M66_P64K_C16K_V.nes\thttps://github.com/pinobatch/holy-mapperel/releases/download/v0.02/holy-mapperel-bin-0.02.7z\tc022622274ca8b83d214dea97e4388a6b0e92d8a\tZlib\te62c4e897063fbf71e5bd3901dfb39fe04082150d0fb9291cc6756e08a688496"
   "tests/roms/hm/M1_P128K_CR8K.nes\thttps://github.com/pinobatch/holy-mapperel/releases/download/v0.02/holy-mapperel-bin-0.02.7z\tc022622274ca8b83d214dea97e4388a6b0e92d8a\tZlib\t0595f0896d71d6e54ad19b00a2cdfb6d1665e3166167a06935c5971105ed5793"
   "tests/roms/hm/M1_P128K_C32K_W8K.nes\thttps://github.com/pinobatch/holy-mapperel/releases/download/v0.02/holy-mapperel-bin-0.02.7z\tc022622274ca8b83d214dea97e4388a6b0e92d8a\tZlib\t3d330d32bb45d41ce6c9666b80f580ff2912444b44f833ee89d062794abdfe32"
   "tests/roms/hm/M1_P128K_C128K_S8K.nes\thttps://github.com/pinobatch/holy-mapperel/releases/download/v0.02/holy-mapperel-bin-0.02.7z\tc022622274ca8b83d214dea97e4388a6b0e92d8a\tZlib\t2263d212fe9c8e857f89c846962e7e78f3ba885e1413644b94e50cfff65ecd08"

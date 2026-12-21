@@ -294,9 +294,13 @@ endif()
 string(REGEX REPLACE "^.* ([0-9]+)$" "\\1" state_format "${state_format_lines}")
 list(APPEND output_lines "state_format ${state_format}")
 
-set(state_boards
-  "dabg:${source_dir}/tests/roms/dabg.nes"
-  "mmc5:${source_dir}/tests/roms/mmc5.nes")
+set(state_boards "dabg:${source_dir}/tests/roms/dabg.nes")
+foreach(entry IN LISTS NESTURBATOR_STATE_EXTRA_ROMS)
+  string(REPLACE ":" ";" parts "${entry}")
+  list(GET parts 0 board)
+  list(GET parts 1 rom)
+  list(APPEND state_boards "${board}:${source_dir}/tests/roms/${rom}")
+endforeach()
 foreach(entry IN LISTS NESTURBATOR_HOLYMAPPEREL_ROMS)
   string(REPLACE ":" ";" parts "${entry}")
   list(GET parts 0 hm_key)

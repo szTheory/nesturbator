@@ -354,6 +354,27 @@ static const struct board_row board_rows[] = {
     {"mmc2-ines1-128k", 9, 0, 0, 8, 16, 0, 0, 0, 0, OK_},
     {"mmc5-16k-8kchr", 5, 0, 0, 1, 1, 0, 0, 0, 0, OK_},
     {"mmc5-nes2-256k", 5, 1, 0, 16, 16, 0, 0, 0, 0, OK_},
+    {"colordreams-32k-8k", 11, 0, 0, 2, 1, 0, 0, 0, 0, OK_},
+    {"colordreams-64k-64k", 11, 1, 1, 4, 8, 0, 0, 0, 0, OK_},
+    {"colordreams-128k-128k", 11, 1, 2, 8, 16, 0, 0, 0, 0, OK_},
+    {"colordreams-sub3", 11, 1, 3, 4, 8, 0, 0, 0, 0, BAD_},
+    {"nina-32k-8k", 79, 0, 0, 2, 1, 0, 0, 0, 0, OK_},
+    {"nina-64k-64k", 79, 1, 0, 4, 8, 0, 0, 0, 0, OK_},
+    {"nina-64k-128k", 79, 1, 0, 4, 16, 0, 0, 0, 0, BAD_},
+    {"j87-16k-16k", 87, 0, 0, 1, 2, 0, 0, 0, 0, OK_},
+    {"j87-32k-16k", 87, 1, 0, 2, 2, 0, 0, 0, 0, OK_},
+    {"j87-32k-32k", 87, 1, 0, 2, 4, 0, 0, 0, 0, OK_},
+    {"j87-32k-32k-trainer", 87, 1, 0, 2, 4, 6, 4, 0, 0, BAD_},
+    {"gxrom-32k-8k", 66, 0, 0, 2, 1, 0, 0, 0, 0, OK_},
+    {"gxrom-64k-16k", 66, 1, 0, 4, 2, 0, 0, 0, 0, OK_},
+    {"gxrom-128k-32k", 66, 1, 0, 8, 4, 0, 0, 0, 0, OK_},
+    {"gxrom-16k-prg", 66, 1, 0, 1, 1, 0, 0, 0, 0, BAD_},
+    {"gxrom-96k-prg", 66, 1, 0, 6, 1, 0, 0, 0, 0, BAD_},
+    {"gxrom-64k-chr", 66, 1, 0, 4, 8, 0, 0, 0, 0, BAD_},
+    {"gxrom-chr-ram", 66, 1, 0, 4, 0, 0, 0, 0, 0, BAD_},
+    {"gxrom-sub1", 66, 1, 1, 4, 2, 0, 0, 0, 0, BAD_},
+    {"gxrom-battery", 66, 1, 0, 4, 2, 6, 2, 0, 0, BAD_},
+    {"gxrom-prg-ram", 66, 1, 0, 4, 2, 10, 7, 0, 0, BAD_},
     /* refuse: mappers without a board */
     {"mapper-6", 6, 0, 0, 1, 1, 0, 0, 0, 0, BAD_},
     {"mapper-8", 8, 0, 0, 1, 1, 0, 0, 0, 0, BAD_},
@@ -753,6 +774,10 @@ static void test_board_profiles(void)
             spec.chr_8k = r->chr_8k;
             spec.nes2 = r->nes2;
             spec.mapper = r->mapper;
+            if (r->mapper == 87u && r->or_idx == 6u && (r->or_val & 4u) != 0u) {
+                static const uint8_t trainer[INES_TRAINER_SIZE] = {0x6du};
+                spec.trainer = trainer;
+            }
             spec.submapper = r->submapper;
             spec.reset_vector = 0x8000u;
             size = ines_build(img, cap, &spec);
@@ -786,15 +811,18 @@ static void test_board_switch_matches_profiles(void)
         struct nesturbator__mapper_ops ops;
         int has = nesturbator__mapper_ops_for((uint16_t)id, NESTURBATOR_BOARD_DEFAULT, &ops);
         int want = id == 0u || id == 1u || id == 2u || id == 3u || id == 4u || id == 5u ||
-                   id == 7u || id == 9u;
+                   id == 7u || id == 9u || id == 11u || id == 66u || id == 79u || id == 87u;
         CHECK_EQ_U64(has, want);
         if (has) {
             boarded++;
             CHECK(ops.init != NULL);
             CHECK(ops.rebuild != NULL);
+            /* mapper_io calls state unconditionally, so a missing hook would
+               fault on the first save rather than refuse. */
+            CHECK(ops.state != NULL);
         }
     }
-    CHECK_EQ_U64(boarded, 8u);
+    CHECK_EQ_U64(boarded, 12u);
     struct nesturbator__mapper_ops ops;
     memset(&ops, 0, sizeof ops);
     CHECK(nesturbator__mapper_ops_for(69u, NESTURBATOR_BOARD_FC_GMK, &ops) == 1);
