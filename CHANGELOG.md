@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.54](https://github.com/szTheory/nesturbator/compare/v0.1.53...v0.1.54) (2026-12-21)
+
+
+### Features
+
+* **64:** add the four latch-board mappers ([#197](https://github.com/szTheory/nesturbator/issues/197)) ([c51bd6a](https://github.com/szTheory/nesturbator/commit/c51bd6a4d77052a9d61e08933f525521a421d6b3))
+
 ## [0.1.53](https://github.com/szTheory/nesturbator/compare/v0.1.52...v0.1.53) (2026-12-20)
 
 
