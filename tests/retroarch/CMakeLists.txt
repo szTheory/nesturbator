@@ -143,6 +143,15 @@ if(UNIX AND NOT NESTURBATOR_SHORT_RUNS)
       "-DSHARDS=interruption;cleanup;faults-1;faults-2"
       -P ${PROJECT_SOURCE_DIR}/tests/cmake/session_shards.cmake)
   set_tests_properties(retroarch.session.shard_inventory PROPERTIES TIMEOUT 60)
+  # The mutation control for the shard-table binding: the real script must pass
+  # and each of the four text mutations must fail. It reads the script text only,
+  # so it belongs with the full matrix, not the asan lane.
+  add_test(NAME ci.session_shards.self_test
+    COMMAND ${CMAKE_COMMAND} -DSELFTEST=ON
+      -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/test_state_session.sh
+      -DWORK=${CMAKE_CURRENT_BINARY_DIR}/session-shards-selftest
+      -P ${PROJECT_SOURCE_DIR}/tests/cmake/session_shards.cmake)
+  set_tests_properties(ci.session_shards.self_test PROPERTIES TIMEOUT 60)
   add_test(NAME retroarch.session.readiness
     COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/test_state_session.sh"
       "${CMAKE_CURRENT_SOURCE_DIR}/state_session.sh"
