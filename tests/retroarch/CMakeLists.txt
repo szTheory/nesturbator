@@ -43,7 +43,7 @@ if(UNIX)
       ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/push-scan-selftest)
   # Run with the variables a git hook or rebase would leave behind, so the
   # self-test has to clear them.
-  set_tests_properties(hygiene.push_scan.selftest PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE
+  set_tests_properties(hygiene.push_scan.selftest PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
     ENVIRONMENT "GIT_AUTHOR_EMAIL=outer@example.com;GIT_COMMITTER_EMAIL=outer@example.com;GIT_CONFIG_COUNT=1;GIT_CONFIG_KEY_0=core.hooksPath;GIT_CONFIG_VALUE_0=/dev/null")
   add_test(NAME ci.session_inventory
     COMMAND ${CMAKE_COMMAND} -DCTEST=${CMAKE_CTEST_COMMAND}

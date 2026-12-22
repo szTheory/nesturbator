@@ -811,7 +811,8 @@ static void test_board_switch_matches_profiles(void)
         struct nesturbator__mapper_ops ops;
         int has = nesturbator__mapper_ops_for((uint16_t)id, NESTURBATOR_BOARD_DEFAULT, &ops);
         int want = id == 0u || id == 1u || id == 2u || id == 3u || id == 4u || id == 5u ||
-                   id == 7u || id == 9u || id == 11u || id == 66u || id == 79u || id == 87u;
+                   id == 7u || id == 9u || id == 11u || id == 23u || id == 33u || id == 66u ||
+                   id == 79u || id == 87u;
         CHECK_EQ_U64(has, want);
         if (has) {
             boarded++;
@@ -822,7 +823,7 @@ static void test_board_switch_matches_profiles(void)
             CHECK(ops.state != NULL);
         }
     }
-    CHECK_EQ_U64(boarded, 12u);
+    CHECK_EQ_U64(boarded, 14u);
     struct nesturbator__mapper_ops ops;
     memset(&ops, 0, sizeof ops);
     CHECK(nesturbator__mapper_ops_for(69u, NESTURBATOR_BOARD_FC_GMK, &ops) == 1);

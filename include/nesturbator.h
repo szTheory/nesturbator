@@ -218,8 +218,10 @@ extern "C" {
    whose own cycle is the halt clock suppresses it. Revision 6 is the PPUCTRL NMI edge: a $2000
    write raises an NMI only when bit 7 changes from 0 to 1 while the vblank flag is set, so a game
    that rewrites $2000 inside its NMI handler no longer re-enters NMI. Revision 5 was the PPU fetch
-   pipeline. Revision 30 adds the latch-board profiles, for mappers 11, 66, 79 and 87. */
-#define NESTURBATOR_BEHAVIOUR_REVISION 30
+   pipeline. Revision 30 adds the latch-board profiles, for mappers 11, 66, 79 and 87.
+   Revision 31 adds the Japanese boards: mapper 23's VRC2/VRC4 banking, its
+   latch-versus-RAM priority and its VRC4 IRQ, and mapper 33's TC0190 banking. */
+#define NESTURBATOR_BEHAVIOUR_REVISION 31
 
 /* The layout of the bytes nesturbator_save_state writes, and the only layout
    nesturbator_load_state reads. Any other version is refused with
@@ -248,9 +250,12 @@ extern "C" {
    off. Version 12 adds PAL region identity and the unread PCM queue. Version 13 adds the
    explicit board identity and the FC-GMK bank, IRQ and PSG state. Version 14 adds the
    bounded MMC5 register block, its scanline-detector transient state and the 1 KiB
-   ExRAM. Version 15 adds the latch byte for mappers 11, 66, 79 and 87. Formats 1 through 14
-   are refused with
-   NESTURBATOR_ERR_STATE_FORMAT. Completed interrupt-entry actions form internal load cutpoints;
+   ExRAM. Version 15 adds the latch byte for mappers 11, 66, 79 and 87. Version 16 adds the
+   mapper 23 and mapper 33 registers: mapper 23's two 5-bit PRG banks, eight 9-bit CHR
+   registers, mirroring, PRG control, IRQ latch, counter, control and prescaler and the VRC2
+   latch; mapper 33's two 6-bit PRG banks, six 8-bit CHR registers and mirror bit.
+   Formats 1 through 15 are refused with NESTURBATOR_ERR_STATE_FORMAT. Completed
+   interrupt-entry actions form internal load cutpoints;
    ordinary instruction and frame execution drains a restored entry before returning to the next
    instruction boundary. Public frame calls remain synchronous and do not expose a mid-entry stop.
    The unit start position is rebuilt on load; the first CPU clock also reconciles restored
@@ -258,7 +263,7 @@ extern "C" {
    saved bytes. A fix that changes only emulated output raises NESTURBATOR_BEHAVIOUR_REVISION
    instead, which a state records but a load does not enforce. Raising it is not a breaking change
    to the C interface and leaves NESTURBATOR_ABI_VERSION as it is. */
-#define NESTURBATOR_STATE_FORMAT_VERSION 15
+#define NESTURBATOR_STATE_FORMAT_VERSION 16
 
 /* Result of a call. Values are fixed and only appended. */
 enum nesturbator_status {
@@ -276,8 +281,9 @@ enum nesturbator_status {
     /* The loaded cartridge executed a JAM opcode; the instance is latched. */
     NESTURBATOR_STOP_JAM = 6,
     /* Cartridge bytes are malformed or outside a supported board profile (mappers 0 NROM, 1 MMC1,
-       2 UxROM, 3 CNROM, 4 MMC3, 5 MMC5, 7 AxROM, 9 MMC2, 11 Color Dreams, 66 GxROM,
-       79 NINA-003-006 and 87 J87). A rejected image leaves the instance unchanged. */
+       2 UxROM, 3 CNROM, 4 MMC3, 5 MMC5, 7 AxROM, 9 MMC2, 11 Color Dreams, 23 VRC2/VRC4,
+       33 TC0190, 66 GxROM, 79 NINA-003-006 and 87 J87). A rejected image leaves the instance
+       unchanged. */
     NESTURBATOR_ERR_CARTRIDGE = 7,
     /* Not a state this library reads: the magic is wrong or the format version is not
        NESTURBATOR_STATE_FORMAT_VERSION. */
@@ -517,7 +523,10 @@ typedef struct nesturbator_cheat {
    reported for an unloaded instance; a loaded PAL instance reports PAL rates.
    mapper is the loaded mapper id, or UINT32_MAX with no cartridge. The field
    was appended: a caller whose size is the earlier 28 receives every field
-   before it and not mapper. */
+   before it and not mapper. submapper is the declared NES 2.0 submapper, 0 for
+   a legacy iNES 1 header and 0 with no cartridge. It was appended after
+   mapper: a caller whose size is the earlier 32 receives every field before it
+   and not submapper. */
 typedef struct nesturbator_info {
     uint32_t size;    /* in: sizeof(nesturbator_info) */
     uint32_t width;   /* pixels per row of the video output: 256 */
@@ -526,7 +535,8 @@ typedef struct nesturbator_info {
     uint32_t fps_den;
     uint32_t sample_rate_num; /* samples per second: 48000 / 1 in both regions */
     uint32_t sample_rate_den;
-    uint32_t mapper; /* loaded mapper id, or UINT32_MAX with no cartridge */
+    uint32_t mapper;    /* loaded mapper id, or UINT32_MAX with no cartridge */
+    uint32_t submapper; /* declared NES 2.0 submapper; 0 for iNES 1 or no cartridge */
 } nesturbator_info;
 
 /* In/out of nesturbator_run_frame. The caller owns both buffers.
@@ -696,12 +706,24 @@ void nesturbator_destroy(nesturbator *inst);
    Supported NTSC MMC5: mapper 5, submapper 0, iNES 1 or NES 2 format; CHR ROM only;
    PRG RAM none or 8 KiB; no trainer or four-screen.
    Supported latch boards: mappers 11, 66, 79 and 87, with fixed header mirroring, no cartridge RAM,
-   and PAL timing. Metadata checks require exactly one canonical MMC3 support clause in this header,
+   and PAL timing. Supported NTSC mapper 33: TC0190 banking, submapper 0, with two 2 KiB CHR
+   registers at $0000 and $0800 and four 1 KiB CHR registers over $1000-$1FFF; the registers
+   decode only in $8000-$BFFF, so $C000-$FFFF is not decoded; no IRQ, RAM, battery,
+   CHR RAM or trainer; a mapper-48 dump headed 33 loads with no IRQ and the wrong mirroring, and
+   no header field reveals it. Supported NTSC mapper 23: VRC2/VRC4 submappers 0 to 3, PRG up to
+   256 KiB, CHR up to 512 KiB; the variant
+   is derived from the header submapper, and the VRC4 IRQ counts in both modes. Mapper 23 limits:
+   $9002 is the one behavioural collision between the variants, a VRC2b vertical-mirroring write of
+   $01 to $9002 also enables the presumed RAM, and a legacy VRC2b image under the VRC4 presumption
+   can have one-screen mirroring and PRG swap applied; a broken VRC2b title is a host
+   header-override/variant API follow-up in separate scope, not a heuristic. Metadata checks
+   require exactly one canonical MMC3 support clause in this header,
    the README and each checked information file, rejecting duplicate clauses. Package checks reject
    semicolons, ASCII control characters and duplicate ZIP members, allow only component directories,
    and require each file pattern to match once. Listed names must agree with raw ZIP names; Unicode
    path aliases cannot substitute allowed names. The supported mappers are 0, 1, 2, 3, 4, 5, 7, 9,
-   11, 66, 79 and 87. Mapper 4 is the MMC3 in its Sharp (submapper 0, and every iNES 1 image) or NEC
+   11, 23, 33, 66, 79 and 87. Mapper 4 is the MMC3 in its Sharp (submapper 0, and every iNES 1
+   image) or NEC
    (submapper 4) revision: PRG a power of two from 16 to 512 KiB; 8 to 256 KiB CHR ROM or 8 KiB CHR
    RAM; PRG RAM none, 8 KiB work or 8 KiB battery, the battery bit equal to
    "battery RAM present"; an iNES 1 image gets 8 KiB (battery when flag 6
@@ -722,7 +744,7 @@ void nesturbator_destroy(nesturbator *inst);
    A trainer initializes the writable 8 KiB PRG RAM at CPU $7000-$71FF
    (on a mapper 1 image with no declared RAM the trainer's 8 KiB is work RAM
    with no save span); other addresses in $6000-$7FFF start at zero. Mappers
-   0, 2, 3, 7, 9, 11, 66, 79 and 87 refuse the battery bit and every RAM size. Other mappers,
+   0, 2, 3, 7, 9, 11, 33, 66, 79 and 87 refuse the battery bit and every RAM size. Other mappers,
    unsupported console/region/RAM profiles, malformed headers, truncation, extra payload, and images
    above 64 MiB return NESTURBATOR_ERR_CARTRIDGE before cartridge allocation and leave a previously
    loaded cartridge untouched. Allocation failure returns NESTURBATOR_ERR_NO_MEMORY. A loaded image

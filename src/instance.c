@@ -60,6 +60,7 @@ void nesturbator_get_info(const nesturbator *inst, nesturbator_info *out)
     info.sample_rate_num = 48000u;
     info.sample_rate_den = 1u;
     info.mapper = inst->cart.bytes != NULL ? inst->mapper.id : UINT32_MAX;
+    info.submapper = inst->cart.bytes != NULL ? inst->mapper.submapper : 0u;
     nesturbator__write_out(out, &info, (uint32_t)sizeof info);
 }
 

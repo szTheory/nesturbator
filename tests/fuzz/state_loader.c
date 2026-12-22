@@ -1,10 +1,11 @@
 /* Fuzz and replay the public save-state load path (Phase 13, D-30 to D-35).
  *
- * Input: byte 0 bits 0-3 pick one of fifteen synthetic carts (seven boards, each with a small and a
- * maximum PRG and CHR, then FC-GMK), bit 4 selects raw mode, bits 5-7 the length mode (exact, one
- * byte short, one byte long, header only; the mode is the 3-bit value modulo 4). Bytes 1 onwards
- * are patches, three bytes each: a little-endian offset (taken modulo the candidate length) and an
- * XOR value, applied to a state the harness saved from the cart.
+ * Input: byte 0 bits 0-4 pick one of seventeen synthetic carts (seven boards with a smallest
+ * and largest image, FC-GMK, and the two Japanese-board maximum images), bit 5 selects raw mode,
+ * bits 6-7 the length mode
+ * (exact, one byte short, one byte long, header only; the mode is the 2-bit value modulo 4).
+ * Bytes 1 onwards are patches, three bytes each: a little-endian offset (taken modulo the
+ * candidate length) and an XOR value, applied to a state the harness saved from the cart.
  *
  * Outside raw mode the harness then restores the fields a load checks before its checksum (magic,
  * version, header size, total size, mapper, submapper, region and ROM CRC-32) and recomputes the
@@ -32,12 +33,12 @@
 #define NESTURBATOR_REPLAY_NAME NT_REPLAY_NAME
 #define NESTURBATOR_REPLAY_EXTRA_MAIN 1
 
-#define NT_CART_COUNT 15u
+#define NT_CART_COUNT 17u
 #define NT_FC_GMK_MAPPER 69u
 #define NT_HEADER 64u
 #define NT_FRAMES 2u
 #define NT_PAD 0xa5u
-#define NT_RAW 0x10u
+#define NT_RAW 0x20u
 /* 64-byte state header + 14 core bytes + 19 CPU bytes before jammed. */
 #define NT_CPU_JAMMED_OFFSET 97u
 
@@ -69,6 +70,8 @@ static const struct nt_cart nt_carts[] = {
     {"fc-gmk", NT_FC_GMK_MAPPER, 16u, 16u},
     {"m5-small", 5u, 1u, 1u},
     {"m5-max", 5u, 128u, 128u},
+    {"m33-max", 33u, 32u, 64u},
+    {"m23-max", 23u, 16u, 64u},
 };
 _Static_assert(sizeof nt_carts / sizeof nt_carts[0] == NT_CART_COUNT, "cart count");
 
@@ -336,8 +339,8 @@ static void nt_same(const uint8_t *a, const uint8_t *b, size_t n, const char *wh
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     const uint8_t selector = size > 0u ? data[0] : 0u;
-    const unsigned cart = (unsigned)(selector & 15u) % NT_CART_COUNT;
-    const unsigned mode = (unsigned)((selector >> 5) & 7u) % 4u;
+    const unsigned cart = (unsigned)(selector & 31u) % NT_CART_COUNT;
+    const unsigned mode = (unsigned)((selector >> 6) & 3u) % 4u;
     nesturbator *a = nt_new(cart);
     size_t n, len, before_n, after_n;
     uint8_t *base = nt_save(a, &n);
@@ -512,21 +515,21 @@ static void nt_seeds(struct nt_seed *seeds, unsigned *count)
         struct nt_seed *s = &seeds[n++];
         memset(s, 0, sizeof *s);
         (void)snprintf(s->name, sizeof s->name, "reject-short");
-        s->bytes[0] = 1u << 5;
+        s->bytes[0] = 1u << 6;
         s->len = 1u;
     }
     {
         struct nt_seed *s = &seeds[n++];
         memset(s, 0, sizeof *s);
         (void)snprintf(s->name, sizeof s->name, "reject-long");
-        s->bytes[0] = 2u << 5;
+        s->bytes[0] = 2u << 6;
         s->len = 1u;
     }
     {
         struct nt_seed *s = &seeds[n++];
         memset(s, 0, sizeof *s);
         (void)snprintf(s->name, sizeof s->name, "reject-header-only");
-        s->bytes[0] = 3u << 5;
+        s->bytes[0] = 3u << 6;
         s->len = 1u;
     }
     *count = n;

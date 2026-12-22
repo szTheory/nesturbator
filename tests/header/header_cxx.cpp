@@ -11,11 +11,12 @@ static_assert(offsetof(nesturbator_frame, size) == 0, "frame size first");
 static_assert(offsetof(nesturbator_frame, frame_number) % 8 == 0, "frame_number aligned");
 // Structs of uint32_t only have no padding.
 static_assert(sizeof(nesturbator_version) == 24, "version is 6 x uint32_t");
-static_assert(sizeof(nesturbator_info) == 32, "info is 8 x uint32_t");
-// mapper is the last member, so the appended field keeps every earlier offset.
+static_assert(sizeof(nesturbator_info) == 36, "info is 9 x uint32_t");
+// submapper is the last member, so the appended field keeps every earlier offset.
 static_assert(offsetof(nesturbator_info, mapper) == 28, "mapper follows sample_rate_den");
-static_assert(offsetof(nesturbator_info, mapper) + sizeof(uint32_t) == sizeof(nesturbator_info),
-              "mapper is the last member");
+static_assert(offsetof(nesturbator_info, submapper) == 32, "submapper follows mapper");
+static_assert(offsetof(nesturbator_info, submapper) + sizeof(uint32_t) == sizeof(nesturbator_info),
+              "submapper is the last member");
 
 // The save API is declared: the kind constant, its typedef and both functions.
 static nesturbator_status (*const get_memory_fn)(nesturbator *, nesturbator_memory, uint8_t **,
@@ -29,7 +30,7 @@ static nesturbator_status (*const save_state_fn)(const nesturbator *, void *,
                                                  size_t) = nesturbator_save_state;
 static nesturbator_status (*const load_state_fn)(nesturbator *, const void *,
                                                  size_t) = nesturbator_load_state;
-static_assert(NESTURBATOR_STATE_FORMAT_VERSION == 15, "state format version");
+static_assert(NESTURBATOR_STATE_FORMAT_VERSION == 16, "state format version");
 static_assert(NESTURBATOR_ERR_STATE_INVALID == 12, "last status value");
 
 int main()
