@@ -600,6 +600,21 @@ static void nt_sha256(const uint8_t *msg, size_t len, char out[65])
     free(buf);
 }
 
+/* Joins dir and name into out, returning 0, or -1 when the result would not fit.
+   A checked copy replaces snprintf because GCC's format-truncation analysis cannot
+   bound the argv-supplied directory and rejects a fixed-size buffer under -Werror. */
+static int nt_join_path(char *out, size_t cap, const char *dir, const char *name)
+{
+    const size_t dl = strlen(dir);
+    const size_t nl = strlen(name);
+    if (dl == 0u || cap == 0u || dl + 1u + nl + 1u > cap)
+        return -1;
+    memcpy(out, dir, dl);
+    out[dl] = '/';
+    memcpy(out + dl + 1u, name, nl + 1u);
+    return 0;
+}
+
 static int nt_write_seeds(const char *dir, const char *pin)
 {
     struct nt_seed seeds[NT_SEED_MAX];
@@ -608,7 +623,10 @@ static int nt_write_seeds(const char *dir, const char *pin)
     for (unsigned i = 0u; i < count; ++i) {
         char path[1024], sha[65];
         FILE *f;
-        (void)snprintf(path, sizeof path, "%s/%s", dir, seeds[i].name);
+        if (nt_join_path(path, sizeof path, dir, seeds[i].name) != 0) {
+            fprintf(stderr, NT_REPLAY_NAME ": seed path is too long: %s\n", seeds[i].name);
+            return 1;
+        }
         f = fopen(path, "wb");
         if (f == NULL || fwrite(seeds[i].bytes, 1u, seeds[i].len, f) != seeds[i].len ||
             fclose(f) != 0) {
@@ -642,7 +660,11 @@ static int nt_check_seeds(const char *dir, int argc, char **argv)
         uint8_t got[16];
         size_t got_n;
         FILE *f;
-        (void)snprintf(path, sizeof path, "%s/%s", dir, seeds[i].name);
+        if (nt_join_path(path, sizeof path, dir, seeds[i].name) != 0) {
+            fprintf(stderr, NT_REPLAY_NAME ": seed path is too long: %s\n", seeds[i].name);
+            bad = 1;
+            continue;
+        }
         f = fopen(path, "rb");
         if (f == NULL) {
             fprintf(stderr, NT_REPLAY_NAME ": generated seed is not committed: %s\n",
