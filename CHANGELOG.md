@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.55](https://github.com/szTheory/nesturbator/compare/v0.1.54...v0.1.55) (2026-12-24)
+
+
+### Features
+
+* **66:** admit mappers 33 and 23 at state format 16 ([#200](https://github.com/szTheory/nesturbator/issues/200)) ([bf5460e](https://github.com/szTheory/nesturbator/commit/bf5460e55bc2f4a18f2f5adf1f72db866a4a5efa))
+
 ## [0.1.54](https://github.com/szTheory/nesturbator/compare/v0.1.53...v0.1.54) (2026-12-21)
 
 
