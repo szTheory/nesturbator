@@ -2935,7 +2935,7 @@ set_tests_properties(mmc5.boot_trace PROPERTIES TIMEOUT 60 COST 5)
 foreach(mmc5_boot_negative no_input wrong_mapper truncated frame_hash silent_audio)
   add_test(NAME mmc5.boot_trace.negative.${mmc5_boot_negative}
     COMMAND mmc5_boot_trace --negative ${mmc5_boot_negative})
-  set_tests_properties(mmc5.boot_trace.negative.${mmc5_boot_negative} PROPERTIES TIMEOUT 60)
+  set_tests_properties(mmc5.boot_trace.negative.${mmc5_boot_negative} PROPERTIES TIMEOUT 60 COST 15)
 endforeach()
 
 # 61-02: the sanitized shape checker, proven non-vacuous on synthetic traces.

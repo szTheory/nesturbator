@@ -48,8 +48,9 @@ static void tc0190_rebuild(struct nesturbator *nes)
     const uint32_t banks_8k = (uint32_t)(nes->cart.prg_size / 8192u);
     map_prg_window(nes, 0u, (uint32_t)(m->reg.tc0190.prg[0] & 0x3fu));
     map_prg_window(nes, 1u, (uint32_t)(m->reg.tc0190.prg[1] & 0x3fu));
-    /* The loader admits PRG only in 16 KiB units, so banks_8k is never one;
-       guard the subtraction anyway so a future smaller image cannot wrap. */
+    /* The loader admits PRG in 8 KiB units, so banks_8k can be 1.
+       The banks_8k >= 2u test guards banks_8k - 2u. The profile requires
+       nonzero PRG, so banks_8k - 1u is safe. */
     map_prg_window(nes, 2u, banks_8k >= 2u ? banks_8k - 2u : 0u);
     map_prg_window(nes, 3u, banks_8k - 1u);
     /* The two 2 KiB registers hold the bank number unshifted: the lower half

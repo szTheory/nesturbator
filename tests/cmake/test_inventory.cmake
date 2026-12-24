@@ -19,8 +19,10 @@ cmake_minimum_required(VERSION 3.25)
 # a host with it reach the same verdict. `update` preserves a committed optional
 # row that this host did not register.
 #
+# The inventory header is the single source of the cap. -DCAP is a validated
+# override and must match the header.
 #   cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci \
-#     -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=807 \
+#     -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=844 \
 #     -DOPTIONAL_NAMES=phase2.outcomes.self_test \
 #     -P tests/cmake/test_inventory.cmake                 # MODE defaults to check
 #   cmake ... -DMODE=update -P tests/cmake/test_inventory.cmake
