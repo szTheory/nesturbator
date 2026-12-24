@@ -159,6 +159,32 @@ struct nesturbator__mapper {
         struct {
             uint8_t prg, chr[4], mirror, latch[2];
         } mmc2;
+        /* Mapper 33, Taito TC0190: two 6-bit PRG banks at $8000 and $A000,
+           six CHR bank registers (two 2 KiB whose value is the bank number
+           unshifted and four 1 KiB), and the $8000 bit 6 mirroring bit. These
+           nine bounded bytes are serialized in order. */
+        struct {
+            uint8_t prg[2];
+            uint8_t chr[6];
+            uint8_t mirror;
+        } tc0190;
+        /* Mapper 23, Konami VRC2/VRC4: two 5-bit PRG bank registers, eight
+           9-bit CHR registers (a low nibble and the high bits written to an
+           address pair), the mirroring field (.... ..mM), the presumed VRC4
+           RAM/swap control (.... ..MW), the VRC4 IRQ fields and the VRC2b
+           latch bit. The variant (VRC2b, VRC4f, VRC4e or combined) is derived
+           from mapper.submapper on demand and is never serialized. */
+        struct {
+            uint8_t prg[2];
+            uint16_t chr[8];
+            uint8_t mirror;
+            uint8_t prg_control;
+            uint8_t irq_latch;
+            uint8_t irq_counter;
+            uint8_t irq_control;
+            uint16_t irq_prescaler;
+            uint8_t vrc2_latch;
+        } vrc;
         struct {
             uint16_t irq_counter;
             uint8_t command, prg_low, prg[3], chr[8], mirror;
@@ -238,6 +264,12 @@ void nesturbator__mapper_mmc2_ops(struct nesturbator__mapper_ops *out);
 
 /* Fills out with the bounded NTSC MMC5 board (src/mapper_mmc5.c). */
 void nesturbator__mapper_mmc5_ops(struct nesturbator__mapper_ops *out);
+
+/* Fills out with the mapper 33 (Taito TC0190) board (src/mapper_tc0190.c). */
+void nesturbator__mapper_tc0190_ops(struct nesturbator__mapper_ops *out);
+
+/* Fills out with the mapper 23 (Konami VRC2/VRC4) board (src/mapper_vrc.c). */
+void nesturbator__mapper_vrc_ops(struct nesturbator__mapper_ops *out);
 
 void nesturbator__mapper_colordreams_ops(struct nesturbator__mapper_ops *out);
 void nesturbator__mapper_nina_ops(struct nesturbator__mapper_ops *out);

@@ -401,8 +401,36 @@ function(nesturbator_info__support_text_latch text source out_error)
   endif()
 endfunction()
 
+# The mapper-23/33 support facts the phase adds. The three files format the
+# clauses differently (markdown backticks, line wrapping, capitalization), so
+# the match lowercases and drops backticks before looking for each fact.
+function(nesturbator_info__support_text_japanese text source out_error)
+  string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${text}")
+  string(TOLOWER "${normalized}" normalized)
+  string(REPLACE "`" "" normalized "${normalized}")
+  foreach(fact IN ITEMS
+      "supported ntsc mapper 33:"
+      "supported ntsc mapper 23:"
+      "two 2 kib chr registers at $0000 and $0800"
+      "four 1 kib"
+      "$c000-$ffff is not decoded"
+      "prg up to 256 kib")
+    string(FIND "${normalized}" "${fact}" found)
+    if(found EQUAL -1)
+      set(${out_error} "${source}: missing mapper-23/33 support fact [${fact}]" PARENT_SCOPE)
+      return()
+    endif()
+  endforeach()
+  set(${out_error} "" PARENT_SCOPE)
+endfunction()
+
 function(nesturbator_info__support_text text source out_error)
   nesturbator_info__support_text_latch("${text}" "${source}" error)
+  if(error)
+    set(${out_error} "${error}" PARENT_SCOPE)
+    return()
+  endif()
+  nesturbator_info__support_text_japanese("${text}" "${source}" error)
   if(error)
     set(${out_error} "${error}" PARENT_SCOPE)
     return()
@@ -960,6 +988,16 @@ expect_support_error(fc_gmk_auto "${fc_gmk_mutation}" "${valid_readme}" "${valid
 string(REPLACE "${NESTURBATOR_LATCH_SUPPORT_CLAUSE}" "" missing_latch_info "${valid_info}")
 expect_support_error(missing_latch_info "${missing_latch_info}" "${valid_readme}"
   "${valid_header}" "missing or incorrect latch-board support clause")
+# The mapper-23/33 support facts are required in every file, not just the .info.
+string(REPLACE "two 2 KiB CHR registers at $0000 and $0800" "" missing_m33_info "${valid_info}")
+expect_support_error(missing_m33_chr_fact "${missing_m33_info}" "${valid_readme}"
+  "${valid_header}" "missing mapper-23/33 support fact")
+string(REPLACE "PRG up to 256 KiB" "" missing_m23_prg_info "${valid_info}")
+expect_support_error(missing_m23_prg_fact "${missing_m23_prg_info}" "${valid_readme}"
+  "${valid_header}" "missing mapper-23/33 support fact")
+string(REPLACE "PRG up to 256 KiB" "" missing_m23_prg_readme "${valid_readme}")
+expect_support_error(missing_m23_prg_readme "${valid_info}" "${missing_m23_prg_readme}"
+  "${valid_header}" "missing mapper-23/33 support fact")
 # WR-01: every pair pal_board_allowed admits must be named in the .info description.
 string(REPLACE ", 9/0" "" missing_pal_pair_info "${valid_info}")
 expect_support_error(missing_pal_pair "${missing_pal_pair_info}" "${valid_readme}"

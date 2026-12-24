@@ -1,8 +1,8 @@
 # Registered CTest inventory, generated from ctest --show-only=json-v1.
 # Do not edit by hand. Regenerate with:
-#   cmake --preset ci && cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=833 -DOPTIONAL_NAMES=phase2.outcomes.self_test -DMODE=update -P tests/cmake/test_inventory.cmake
-# Cap: 833
-# Live count at generation: 828
+#   cmake --preset ci && cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=844 -DOPTIONAL_NAMES=phase2.outcomes.self_test -DMODE=update -P tests/cmake/test_inventory.cmake
+# Cap: 844
+# Live count at generation: 839
 # Headroom: 5
 # Shrink trigger: at milestone close, lower CAP to the live count plus 5 and regenerate this file.
 accuracy.scoreboard
@@ -49,6 +49,7 @@ core.interrupt_state
 core.irq_poll
 core.mapper
 core.mapper_discrete
+core.mapper_japanese
 core.mapper_latch
 core.mapper_mmc1
 core.mapper_mmc2
@@ -428,8 +429,12 @@ latch.claims
 latch.claims.self_test
 latch.fixture_identity
 latch.fixture_identity.j87
+latch.fixture_identity.m23
+latch.fixture_identity.m33
 latch.negative.admission
 latch.negative.m11
+latch.negative.m23
+latch.negative.m33
 latch.negative.m66
 latch.negative.m79
 latch.negative.m87
@@ -456,7 +461,9 @@ libretro.parity.m1surom
 libretro.parity.m1sxrom.run1
 libretro.parity.m1sxrom.run2
 libretro.parity.m2
+libretro.parity.m23
 libretro.parity.m3
+libretro.parity.m33
 libretro.parity.m4tkrom.run1
 libretro.parity.m4tkrom.run2
 libretro.parity.m4tnrom
@@ -616,6 +623,8 @@ runner.boot_to_play
 runner.dump
 runner.dump.dabg
 runner.dump.j87
+runner.dump.m23
+runner.dump.m33
 runner.dump.mmc5
 runner.dump.mmc5.pal
 runner.dump.nesrunner.boot
@@ -696,6 +705,8 @@ runner.signal.second_in_flush
 runner.signal.term
 runner.signal.term_exitflush
 runner.spectral
+runner.state.board_roundtrip.m23
+runner.state.board_roundtrip.m33
 runner.state.continue_hash
 runner.state.directory
 runner.state.every_frame

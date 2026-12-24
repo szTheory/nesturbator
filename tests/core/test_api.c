@@ -94,7 +94,7 @@ static void test_version(void)
     CHECK_EQ_U64(v.minor, NESTURBATOR_VERSION_MINOR);
     CHECK_EQ_U64(v.patch, NESTURBATOR_VERSION_PATCH);
     CHECK_EQ_U64(v.abi, 1);
-    CHECK_EQ_U64(v.behaviour_revision, 30);
+    CHECK_EQ_U64(v.behaviour_revision, 31);
 
     /* An older caller's smaller struct: only its bytes are written. */
     memset(&v, 0xAB, sizeof v);
@@ -193,6 +193,7 @@ static void test_info_mapper(void)
     info.size = (uint32_t)sizeof info;
     nesturbator_get_info(inst, &info);
     CHECK_EQ_U64(info.mapper, 5u);
+    CHECK_EQ_U64(info.submapper, 0u); /* a legacy iNES 1 header declares 0 */
 
     /* An earlier caller's 28-byte struct is written up to sample_rate_den and
        leaves the bytes after it alone. */
@@ -200,6 +201,14 @@ static void test_info_mapper(void)
     info.size = 28u;
     nesturbator_get_info(inst, &info);
     CHECK_EQ_HEX(info.mapper, 0xababababu);
+
+    /* An earlier caller's 32-byte struct is written up to mapper and leaves
+       the bytes after it alone, so the appended submapper is not received. */
+    memset(&info, 0xcd, sizeof info);
+    info.size = 32u;
+    nesturbator_get_info(inst, &info);
+    CHECK_EQ_U64(info.mapper, 5u);
+    CHECK_EQ_HEX(info.submapper, 0xcdcdcdcdu);
 
     nesturbator_destroy(inst);
 }

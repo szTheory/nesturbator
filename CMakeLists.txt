@@ -77,6 +77,8 @@ add_library(nesturbator STATIC
   src/mapper_j87.c
   src/mapper_nina.c
   src/mapper_colordreams.c
+  src/mapper_tc0190.c
+  src/mapper_vrc.c
   src/frame.c
   src/bus.c
   src/apu.c

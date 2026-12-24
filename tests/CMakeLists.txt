@@ -119,7 +119,7 @@ set_tests_properties(runner.exit.done runner.exit.failure runner.exit.usage
 
 # MAP-03 / D-15: a refused cartridge gets one named reason on stderr and exit 1.
 set(NESTURBATOR_REJECT_SEEDS ${PROJECT_SOURCE_DIR}/tests/fuzz/corpus)
-set(NESTURBATOR_MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 66, 79 and 87")
+set(NESTURBATOR_MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 66, 79 and 87")
 nesturbator_runner_test(NAME runner.reject.four_screen
   ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/mmc3-four-screen --frames 1
   EXIT 1 IGNORE_STDOUT
@@ -450,84 +450,84 @@ set_tests_properties(runner.region_fixture PROPERTIES FIXTURES_SETUP runner_regi
 nesturbator_runner_test(NAME runner.region.name_pal
   ARGS --frames 1 --rom "${region_work}/Game (Europe).nes" --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=0"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=0 submapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.name_ntsc
   ARGS --frames 1 --rom "${region_work}/Game.nes" --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=0"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=0 submapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.mixed_ntsc
   ARGS --frames 1 --rom "${region_work}/Game (USA, Europe).nes" --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=0"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=0 submapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.header_ntsc
   ARGS --frames 1 --rom "${region_work}/Game (Europe) Header NTSC.nes" --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=header mapper=0"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=header mapper=0 submapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.either_name_pal
   ARGS --frames 1 --rom "${region_work}/Game (Europe) Either.nes" --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=0"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=0 submapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.option_ntsc
   ARGS --frames 1 --rom "${region_work}/Game (Europe).nes" --region ntsc --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=option mapper=0"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=option mapper=0 submapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.option_pal
   ARGS --frames 1 --rom "${region_work}/Game.nes" --region pal --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option mapper=0"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option mapper=0 submapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.fc_gmk_default
   ARGS --frames 1 --rom "${region_work}/Game (Europe) FC-GMK.nes" --board fc-gmk --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=69"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=69 submapper=0"
   FIXTURES_REQUIRED runner_region)
 # An explicit PAL choice loads the owned mapper 5 image: PAL admission is
 # profile-bound, and the info line reports the loaded mapper.
 nesturbator_runner_test(NAME runner.region.mmc5_pal_option
   ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC5.nes" --region pal --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option mapper=5"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option mapper=5 submapper=0"
   FIXTURES_REQUIRED runner_region)
 # Auto selects PAL for the European mapper 5 name, and the loaded mapper is
 # reported beside the source.
 nesturbator_runner_test(NAME runner.region.name_pal_mmc5
   ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC5.nes" --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=5"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=5 submapper=0"
   FIXTURES_REQUIRED runner_region)
 # An unmarked mapper 5 name stays NTSC under Auto.
 nesturbator_runner_test(NAME runner.region.mmc5_ntsc_default
   ARGS --frames 1 --rom "${region_work}/Game MMC5.nes" --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=5"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=5 submapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.m66_pal
   ARGS --frames 1 --rom "${region_work}/Game (Europe) GxROM.nes" --region pal --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option mapper=66"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=option mapper=66 submapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.name_pal_m66
   ARGS --frames 1 --rom "${region_work}/Game (Europe) GxROM Name.nes" --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=66"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=66 submapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.name_pal_mmc2
   ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC2.nes" --info
   EXIT 0
-  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=9"
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=9 submapper=0"
   FIXTURES_REQUIRED runner_region)
 # A name-picked PAL that still cannot load retries as Auto: this NES 2.0 image
 # declares "either" timing, so Auto resolves NTSC and the board loads.
 nesturbator_runner_test(NAME runner.region.fallback_submapper
   ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC3 Sub4.nes" --info
   EXIT 0
-  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=4"
+  EXPECT "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=4 submapper=4"
   EXPECT_ERR "the file name selects PAL, but this cartridge loads only at NTSC; running it at NTSC"
   FIXTURES_REQUIRED runner_region)
 # A name-picked PAL refused under both PAL and AUTO: the retry's refusal is
@@ -582,6 +582,25 @@ runner_state_case(range_hash_frame)
 runner_state_case(range_state)
 runner_state_case(range_audio_window)
 runner_state_case(every_frame)
+# The Japanese boards' state-reload case: save at frame 2, load it, and require
+# frame 4's hash to match the uninterrupted run's.
+function(runner_state_board_case board)
+  add_test(NAME runner.state.board_roundtrip.${board}
+    COMMAND ${CMAKE_COMMAND}
+      "-DRUNNER=$<TARGET_FILE:nesturbator-run>"
+      "-DMUTATE=$<TARGET_FILE:runner.state_mutate>"
+      "-DNMI_FIXTURE=$<TARGET_FILE:runner.nmi_fixture>"
+      "-DROM=${PROJECT_SOURCE_DIR}/tests/roms/${board}.nes"
+      "-DOTHER_ROM=${PROJECT_SOURCE_DIR}/tests/roms/hm/M3_P32K_C32K_H.nes"
+      "-DSAVE_FIXTURE=${NESTURBATOR_SAVE_FIXTURE}"
+      "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/state_work/board_roundtrip_${board}"
+      "-DCASE=board_roundtrip"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/runner_state.cmake")
+  set_tests_properties(runner.state.board_roundtrip.${board} PROPERTIES
+    FIXTURES_REQUIRED runner_save TIMEOUT 60)
+endfunction()
+runner_state_board_case(m33)
+runner_state_board_case(m23)
 set_tests_properties(runner.save.mismatch runner.save.unwritable runner.state.reject_game
   PROPERTIES LABELS exit_status)
 nesturbator_runner_test(NAME runner.usage.load_state.twice
@@ -1214,6 +1233,10 @@ target_include_directories(core.mapper_discrete PRIVATE ${PROJECT_SOURCE_DIR}/sr
 nesturbator_core_test(core.mapper_latch core/test_mapper_latch.c)
 target_include_directories(core.mapper_latch PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_tests_properties(core.mapper_latch PROPERTIES TIMEOUT 30)
+# BOARD-04: mapper 33 (Taito TC0190) banking, mirroring and admission.
+nesturbator_core_test(core.mapper_japanese core/test_mapper_japanese.c)
+target_include_directories(core.mapper_japanese PRIVATE ${PROJECT_SOURCE_DIR}/src)
+set_tests_properties(core.mapper_japanese PROPERTIES TIMEOUT 30)
 # BOARD-02 (D-10, D-14 to D-17): the MMC1 board on synthetic images.
 nesturbator_core_test(core.mapper_mmc1 core/test_mapper_mmc1.c)
 target_include_directories(core.mapper_mmc1 PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -1502,8 +1525,8 @@ if(NOT NESTURBATOR_EXECUTION_CORPUS)
   message(FATAL_ERROR "execution fuzz corpus is missing or empty")
 endif()
 list(LENGTH NESTURBATOR_EXECUTION_CORPUS NESTURBATOR_EXECUTION_CORPUS_COUNT)
-if(NOT NESTURBATOR_EXECUTION_CORPUS_COUNT EQUAL 10)
-  message(FATAL_ERROR "execution fuzz corpus must contain eight family, loop and JAM descriptors; found ${NESTURBATOR_EXECUTION_CORPUS_COUNT}")
+if(NOT NESTURBATOR_EXECUTION_CORPUS_COUNT EQUAL 11)
+  message(FATAL_ERROR "execution fuzz corpus must contain eight family, loop, JAM and VRC descriptors; found ${NESTURBATOR_EXECUTION_CORPUS_COUNT}")
 endif()
 set(NESTURBATOR_EXECUTION_BUDGET_FILE "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/execution-budgets.txt")
 if(NOT EXISTS "${NESTURBATOR_EXECUTION_BUDGET_FILE}")
@@ -2413,6 +2436,8 @@ add_executable(bus.unit cpu/test_bus.c
   ${PROJECT_SOURCE_DIR}/src/mapper_j87.c
   ${PROJECT_SOURCE_DIR}/src/mapper_nina.c
   ${PROJECT_SOURCE_DIR}/src/mapper_colordreams.c
+  ${PROJECT_SOURCE_DIR}/src/mapper_tc0190.c
+  ${PROJECT_SOURCE_DIR}/src/mapper_vrc.c
   ${PROJECT_SOURCE_DIR}/src/ppu.c)
 target_include_directories(bus.unit PRIVATE
   ${PROJECT_SOURCE_DIR}/src
@@ -2875,14 +2900,16 @@ add_test(NAME latch.claims.self_test
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/latch_claims.cmake)
 set_tests_properties(latch.claims latch.claims.self_test PROPERTIES TIMEOUT 30)
 add_test(NAME latch.negative.m11 COMMAND $<TARGET_FILE:core.mapper_latch> --negative m11)
+add_test(NAME latch.negative.m33 COMMAND $<TARGET_FILE:core.mapper_japanese> --negative m33)
+add_test(NAME latch.negative.m23 COMMAND $<TARGET_FILE:core.mapper_japanese> --negative m23)
 add_test(NAME latch.negative.m66 COMMAND $<TARGET_FILE:core.mapper_latch> --negative m66)
 add_test(NAME latch.negative.m79 COMMAND $<TARGET_FILE:core.mapper_latch> --negative m79)
 add_test(NAME latch.negative.m87 COMMAND $<TARGET_FILE:core.mapper_latch> --negative m87)
 add_test(NAME latch.negative.admission COMMAND $<TARGET_FILE:core.mapper_latch> --negative admission)
 add_test(NAME latch.negative.state COMMAND $<TARGET_FILE:core.mapper_latch> --negative state)
 set_tests_properties(
-  latch.negative.m11 latch.negative.m66 latch.negative.m79 latch.negative.m87
-  latch.negative.admission latch.negative.state PROPERTIES TIMEOUT 30)
+  latch.negative.m11 latch.negative.m33 latch.negative.m23 latch.negative.m66 latch.negative.m79
+  latch.negative.m87 latch.negative.admission latch.negative.state PROPERTIES TIMEOUT 30)
 
 # 60-06: the committed owner trace must name every known register exactly once
 # per run, sorted by register and run, with a valid access kind and status. The
@@ -2949,10 +2976,14 @@ target_include_directories(latch_fixture_gen PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 target_compile_definitions(latch_fixture_gen PRIVATE
   $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
 nesturbator_warnings(latch_fixture_gen)
-foreach(board nina j87)
+foreach(board nina j87 m33 m23)
   set(identity latch.fixture_identity)
   if(board STREQUAL "j87")
     set(identity latch.fixture_identity.j87)
+  elseif(board STREQUAL "m33")
+    set(identity latch.fixture_identity.m33)
+  elseif(board STREQUAL "m23")
+    set(identity latch.fixture_identity.m23)
   endif()
   add_test(NAME ${identity}
     COMMAND ${CMAKE_COMMAND}

@@ -16,9 +16,8 @@
  * prints the same text to stderr and exits 2. --version prints "nesturbator-run X.Y.Z" from
  * nesturbator_get_version and exits 0.
  *
- * Runs N frames with bounded profiles for mappers 0, 1, 2, 3, 4, 5, 7, 9, 11, 66, 79 and 87,
- * and, only with --board fc-gmk, the bounded NTSC mapper 69
- * FC-GMK profile. A movie supplies
+ * Runs N frames with bounded profiles for mappers 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 66, 79 and
+ * 87, and, only with --board fc-gmk, the bounded NTSC mapper 69 FC-GMK profile. A movie supplies
  * the two port masks for every frame and prints the native hash of every replayed frame. For each
  * --hash-frame N it prints, after frame N has run:
  *
@@ -126,7 +125,8 @@ static void print_usage(FILE *out)
         "stderr; needs --rom\n"
         "  --bench-state        with --bench, also save and load the state after every frame and "
         "time each\n"
-        "  --rom FILE           load mapper 0, 1, 2, 3, 4, 5, 7, 11, 66, 79 or 87; mapper 9/"
+        "  --rom FILE           load mapper 0, 1, 2, 3, 4, 5, 7, 11, 23, 33, 66, 79 or 87; mapper "
+        "9/"
         "submapper 0; mapper 5 admits submapper 0 only; iNES 1 or NES 2.0\n"
         "  --board fc-gmk       explicitly select the bounded NTSC mapper 69 profile; needs "
         "--rom\n"
@@ -304,9 +304,10 @@ static int print_profile_info(const nesturbator *inst, enum nesturbator_host_reg
     else
         snprintf(mapper, sizeof mapper, "%u", (unsigned)info.mapper);
     const char *region = nesturbator_get_region(inst) == NESTURBATOR_REGION_PAL ? "pal" : "ntsc";
-    return printf("info region=%s fps=%u/%u sample_rate=%u/%u source=%s mapper=%s\n", region,
-                  (unsigned)info.fps_num, (unsigned)info.fps_den, (unsigned)info.sample_rate_num,
-                  (unsigned)info.sample_rate_den, region_source_name(source), mapper);
+    return printf("info region=%s fps=%u/%u sample_rate=%u/%u source=%s mapper=%s submapper=%u\n",
+                  region, (unsigned)info.fps_num, (unsigned)info.fps_den,
+                  (unsigned)info.sample_rate_num, (unsigned)info.sample_rate_den,
+                  region_source_name(source), mapper, (unsigned)info.submapper);
 }
 
 /* The runner's options. Each list has room for one entry per argument. */

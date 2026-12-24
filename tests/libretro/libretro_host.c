@@ -4973,7 +4973,7 @@ static int refusal_mode(const char *module_path)
     CHECK_DONE();
 }
 
-static void fc_gmk_option_cycle(const char *module_path, unsigned options_version)
+static void fc_gmk_option_cycle(unsigned options_version)
 {
     static uint8_t image[FC_GMK_FIXTURE_IMAGE_SIZE];
     static uint8_t invalid_image[FC_GMK_FIXTURE_IMAGE_SIZE];
@@ -4992,14 +4992,6 @@ static void fc_gmk_option_cycle(const char *module_path, unsigned options_versio
     unsigned before_board_queries = board_queries;
     int initialized = 0;
     bool loaded = false;
-
-    CHECK(module_open(module_path));
-    if (module == NULL)
-        return;
-    resolve_all();
-    CHECK_EQ_U64(missing, 0u);
-    if (missing != 0u)
-        goto done;
 
     host_options_version = options_version;
     host_region = NULL;
@@ -5165,7 +5157,6 @@ done:
             p_unload_game();
         p_deinit();
     }
-    module_close();
 }
 
 static void check_region_controls(const char *runner, const char *rom_path)
@@ -5797,8 +5788,10 @@ static void check_regional_picture(const char *runner, const char *rom_path, con
         CHECK_EQ_U64(test_process_status(plain, without_report), 0u);
         const char *line =
             mode == 0u
-                ? "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=header mapper=0"
-                : "info region=pal fps=322445/6448 sample_rate=48000/1 source=header mapper=0";
+                ? "info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=header mapper=0 "
+                  "submapper=0"
+                : "info region=pal fps=322445/6448 sample_rate=48000/1 source=header mapper=0 "
+                  "submapper=0";
         uint8_t *with = NULL, *without = NULL;
         size_t with_size = 0u, without_size = 0u, prefix = strlen(line);
         CHECK(read_file(report, &with, &with_size));
@@ -5852,8 +5845,18 @@ int main(int argc, char **argv)
         return cheats_mode(argv[2], argv[3]);
     }
     if (argc == 3 && strcmp(argv[1], "--fc-gmk") == 0) {
-        fc_gmk_option_cycle(argv[2], 2u);
-        fc_gmk_option_cycle(argv[2], 1u);
+        /* Keep one module loaded across both init/deinit cycles. Reloading the
+           same dylib can register its globals twice under macOS ASan. */
+        CHECK(module_open(argv[2]));
+        if (module == NULL)
+            CHECK_DONE();
+        resolve_all();
+        CHECK_EQ_U64(missing, 0u);
+        if (missing == 0) {
+            fc_gmk_option_cycle(2u);
+            fc_gmk_option_cycle(1u);
+        }
+        module_close();
         printf("libretro.fc_gmk_fixture: options=v2+legacy fixture=NTSC-format13 reset=snapshot\n");
         CHECK_DONE();
     }

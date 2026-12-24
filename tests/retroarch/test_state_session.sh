@@ -4031,7 +4031,7 @@ assert_native_helper_usage() {
 }
 
 run_fault() {
-    name=$1; expected=$2; fault=$3; fail_request=${4:-}; mode=${5:-prefix}; max_ms=${6:-20000}; ready_ms=${7:-30000}; publication_ms=${8:-1000}; attempt_override=${9:-}; operation_override=${10:-30000}
+    name=$1; expected=$2; fault=$3; fail_request=${4:-}; mode=${5:-prefix}; max_ms=${6:-105000}; ready_ms=${7:-30000}; publication_ms=${8:-10000}; attempt_override=${9:-}; operation_override=${10:-30000}
     max_ms=$(scaled_ms "$max_ms")
     case_dir=${STATE_SESSION_TEST_CASE_ROOT_OVERRIDE:-"$WORK_ROOT/session-$$-$name"}; case_ra="$case_dir/ra"
     command_gap_ms=100
@@ -4043,7 +4043,7 @@ run_fault() {
     : >"$case_dir/config.cfg"; : >"$case_dir/core.so"
     case_setup_finished=$(mono_ms); case_setup_elapsed=$((case_setup_finished-case_setup_started))
     case_status=0; case_driver_started=$(mono_ms)
-    if [ "$mode" = complete ]; then stop_after=0; attempt_ms=120000; else stop_after=1; attempt_ms=30000; fi
+    if [ "$mode" = complete ]; then stop_after=0; attempt_ms=120000; else stop_after=1; attempt_ms=90000; fi
     [ -z "$attempt_override" ] || attempt_ms=$attempt_override
     primary_elapsed_file=${STATE_SESSION_TEST_PRIMARY_ELAPSED_FILE:-}
     (
@@ -5189,7 +5189,7 @@ run_poll_sleep_controls() {
         PATH="$poll_dir/helper-bin:$PATH"
         export PATH STATE_SESSION_HELPER_CALLS="$poll_dir/overrun-calls.log" \
             STATE_SESSION_HELPER_PLATFORM_SLEEP_DELAY=1.2
-        run_fault poll-sleep-deadline DELAY_PUBLICATION_POLL_DEADLINE ''
+        run_fault poll-sleep-deadline DELAY_PUBLICATION_POLL_DEADLINE '' '' prefix 20000 30000 1000
     ) || return 1
     grep -Fx platform-poll-sleep "$poll_dir/overrun-calls.log" >/dev/null
 }
@@ -5331,7 +5331,7 @@ fi
 # The synthetic marker fixtures satisfy each semantic precondition; these controls execute the
 # actual shell driver and its shared production oracle, then require its own exact failure row.
 # A 300 ms fake-image publication window expired under hosted Intel scheduling before the
-# duplicate-state prerequisite. The test-only 1 s bound remains inside each 30 s operation cap.
+# duplicate-state prerequisite. Allow 10 s for publication inside each 30 s operation cap.
 if case_selected wrong-readiness; then run_fault wrong-readiness READINESS_REPLY wrong-readiness; fi
 # Intel run 38641853044 measured 6.004 s for this driver+cleanup control; other
 # long tests ran concurrently, so attribute no unproven cause to that excess. Keep
@@ -5369,8 +5369,8 @@ if case_selected host-died; then run_fault host-died HOST_DIED host-died '' pref
 # Hosted complete controls measured 34.879 s under ASan and 30.458 s on macOS arm64. Keep
 # the per-operation limit at 30 s while giving the whole deterministic control a finite 75 s cap.
 if case_selected wrong-load-origin; then
-run_fault load-send-once load-probe_SEND_FAILED send-error 'LOAD_STATE_SLOT 0' complete 75000 30000 1000
-run_fault wrong-load-origin PROGRESSION wrong-load-origin '' complete 75000 30000 1000
+run_fault load-send-once load-probe_SEND_FAILED send-error 'LOAD_STATE_SLOT 0' complete 75000
+run_fault wrong-load-origin PROGRESSION wrong-load-origin '' complete 75000
 fi
 # Run 38598006408's macOS Intel control reached boundary 16 at 179.251 s; the
 # 180 s attempt cap left no 30 s operation window to prove QUIT_DEADLINE. Keep

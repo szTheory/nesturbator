@@ -98,9 +98,9 @@ on standard error; in RetroArch it is one warning-level on-screen message.
 
 ## Save compatibility
 
-The current implementation uses ABI 1, behavior revision 30, and native snapshot format 15.
+The current implementation uses ABI 1, behavior revision 31, and native snapshot state format 16.
 A snapshot must match the loaded ROM, mapper/submapper, selected board and resolved region.
-The core refuses formats 1 through 14 and provides no converter. A snapshot records the
+The core refuses formats 1 through 15 and provides no converter. A snapshot records the
 behavior revision that wrote it. A load requires the same state format but does not compare
 the behavior revision. Resume older formats with the version that wrote them and save in-game
 before upgrading, where the game supports battery saves.
@@ -712,9 +712,10 @@ header and length, and calls `nesturbator_load_cartridge_board`.
 `fuzz.state.regress` does the same for the save-state loader: it replays the
 committed seeds in `tests/fuzz/corpus_state` through `nesturbator_load_state` on
 every CI platform. Each seed is a few bytes, not a state. The harness picks one
-of fifteen synthetic carts (seven boards, each with its smallest and largest PRG and
-CHR, built from an integer generator, and the FC-GMK test fixture, loaded by
-explicit board selection), so the corpus holds no ROM bytes, saves a
+of seventeen synthetic carts (seven boards, each with its smallest and largest PRG and
+CHR, built from an integer generator, the FC-GMK test fixture, and the mapper-33 and
+mapper-23 maximum images, loaded by explicit board selection), so the corpus holds no
+ROM bytes, saves a
 state, patches it, repairs the fields a load checks first and its checksum, and
 loads the result. A refused load must leave the instance unchanged; an accepted
 one must run, save and reload, give the same frames and audio in two instances,
@@ -724,9 +725,9 @@ and save back to the loaded bytes with the library's behaviour revision.
 lines) and every `valid-*` seed to load. The same source builds as the libFuzzer
 target `fuzz.state.libfuzzer` when `NESTURBATOR_LIBFUZZER` is on.
 
-`fuzz.execution.regress` replays ten versioned 16-byte recipes in
+`fuzz.execution.regress` replays eleven versioned 16-byte recipes in
 `tests/fuzz/corpus_execution`: NROM, MMC1, UxROM, CNROM, MMC3, AxROM, MMC5, FC-GMK,
-an ordinary loop and JAM. Recipes are descriptors, not ROMs. The test target
+VRC (mapper 23), an ordinary loop and JAM. Recipes are descriptors, not ROMs. The test target
 builds each accepted image in memory, runs a non-JAM guest program for the eight
 mapper families and loop, observes mapper-specific PRG, CHR or nametable
 effects, then saves and restores a continuation into a fresh instance. A
@@ -741,7 +742,7 @@ a different audio hash in both phases. The separately replayable recipe
 format also accepts arbitrary trailing bytes as raw PRG/CHR variation, bounded
 by the selected profile's image capacity and the caps in
 `tests/fuzz/execution-budgets.txt` (256 KiB PRG, 128 KiB CHR and generated
-images of at most 393,232 bytes); all ten checked-in descriptors remain exact
+images of at most 393,232 bytes); all eleven checked-in descriptors remain exact
 and compact.
 
 The bounded harness allows a 256 KiB serialized state, at most two frames on
@@ -756,8 +757,8 @@ bytes, then MMC5's 262,160 bytes; the others are at most 98,320 bytes. These per
 campaign limits; neither is a hardware accuracy claim. Successful frames compare
 canonical state, defined frame metadata, all native pixels and only written
 audio samples. JAM compares stop status and canonical state without reading
-partial frame output. `fuzz.execution.seeds` checks all ten exact seed
-identities, the eight mapper families' useful bank effects, and loop/JAM outcomes.
+partial frame output. `fuzz.execution.seeds` checks all eleven exact seed
+identities, the nine mapper families' useful bank effects, and loop/JAM outcomes.
 `fuzz.execution.controls` sends valid and broken
 continuations through the same verdict, including suppressed execution, skipped
 restore, wrong saved origin and shared-instance interference. It also checks
@@ -863,15 +864,16 @@ the result-screen frame and both audio hashes from the same run. It fails if
 any requested frame or audio hash is missing or duplicated, and unless the keys
 it generated equal the expected list exactly, naming the missing and the extra
 keys.
-`runner.write_hashes.content` requires all 156 sorted keys to equal
+`runner.write_hashes.content` requires all 176 sorted keys to equal
 `tests/runner/hashes.txt` byte for byte, with LF line endings only.
-The 156 keys are 49 boot keys (seven fixtures and games, with five frames and two audio keys
+The 176 keys are 63 boot keys (nine fixtures and games, with five frames and two audio keys
 each), 15 DABG movie keys, 10 nes-runner play keys, and for Holy Mapperel one
 `holymapperel/<key>/frame N` key plus two `holymapperel/<key>/audio/...` keys
 per ROM (fourteen) and per second run (`<key>.saved` for `m1sxrom`, `m4tkrom`),
-which is 16 frame keys and 32 audio keys, plus 34 state keys: the
-`state_format` row, and for `dabg`, `j87`, `m11`, `mmc5`, `m1sxrom`, `m2`,
-`m3`, `m4tkrom`, `m66`, `m7` and `nina` the state hash at frames 0 and 60 (`state/<board> N ticks T sha256
+which is 16 frame keys and 32 audio keys, plus 40 state keys: the
+`state_format` row, and for `dabg`, `j87`, `m11`, `m23`, `m33`, `mmc5`, `m1sxrom`,
+`m2`, `m3`, `m4tkrom`, `m66`, `m7` and `nina` the state hash at frames 0 and 60
+(`state/<board> N ticks T sha256
 H`, from `--hash-state`) and the state size (`state/<board>/size S`). The state
 pins make a change to the saved state's bytes, size or format version show as a
 changed row. `state.format_pin` fails unless the `state_format` row equals
@@ -1623,13 +1625,14 @@ every platform. The bytes do not depend on pointer width, so 32-bit and 64-bit
 builds read each other's states. The library does no file I/O and never
 allocates for a state; the host owns the buffer and decides where states live.
 
-The current state format is 15 and the behavior revision is 30. Format 15 adds the
+The current state format is 16 and the behavior revision is 31. Format 16 adds the
+mapper 23 and mapper 33 registers. Format 15 adds the
 latch register for mappers 11, 66, 79 and 87. Format 14 adds the
 bounded MMC5 register block, its scanline-detector transient state and the 1 KiB
 ExRAM. Format 13
 binds explicit board identity and stores the FC-GMK mapper registers, pending
 IRQ and full PSG state. Format 12 added PAL region identity and queued PCM in
-playback order. The library refuses formats 1 through 14. Format 11 added the pending
+playback order. The library refuses formats 1 through 15. Format 11 added the pending
 `$2007` countdown and last fetch byte. Format 10 replaced
 the per-slot sprite arrays with eight packed sprite output units and adds the two
 fields `spr_skip` (the dot-340 skip pixel pending on line 0) and `corrupt` (the pending
@@ -1901,7 +1904,7 @@ at `build/ci/runner/nesturbator-run`. The public header is
 
 ## The runner
 
-`nesturbator-run` runs the core without a window and accepts mapper 0, 1, 2, 3, 4, 5, 7, 11, 66, 79
+`nesturbator-run` runs the core without a window and accepts mapper 0, 1, 2, 3, 4, 5, 7, 11, 23, 33, 66, 79
 or 87 images, or the bounded mapper 9/submapper 0 profile, with `--rom FILE`; mapper 5 admits
 submapper 0 only.
 The loader validates the entire image before allocating
@@ -1917,7 +1920,7 @@ the sentence a player should read:
 | `header` | not an iNES image: the file is shorter than 16 bytes, above 64 MiB, or lacks the NES magic |
 | `flags7` | unrecognised header format in flags 7 |
 | `four-screen` | four-screen cartridges are not supported |
-| `mapper-range` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 66, 79 and 87 |
+| `mapper-range` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 66, 79 and 87 |
 | `nes2-reserved` | NES 2.0 header reserved bytes are not zero |
 | `nes2-timing-strict` | the strict loader requires NES 2.0 timing byte 12 to be zero |
 | `dendy` | Dendy timing is not supported |
@@ -1927,7 +1930,7 @@ the sentence a player should read:
 | `ines1-dirty` | iNES 1 header sets console type or reserved bytes |
 | `fc-gmk-header`, `fc-gmk-mapper` | the FC-GMK board's own sentence, described below |
 | `trainer` | mapper N trainer is not supported |
-| `profile-mapper` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 66, 79 and 87 |
+| `profile-mapper` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 66, 79 and 87 |
 | `profile-submapper` | mapper N submapper S is not supported, or MMC6 (mapper 4, submapper 1) is not supported |
 | `profile-chr-ram` | mapper N CHR RAM is not supported, or mapper N needs CHR RAM |
 | `profile-chr-size` | mapper N CHR size S is not supported |
@@ -2058,13 +2061,14 @@ nesturbator-run --version
   Dendy are refused. The libretro **Region preference** core option follows the
   same rules and applies on the next content load.
 - `--info` prints the resolved region, exact frame and PCM rates, the
-  choice's source and the loaded mapper once on stdout before frame, state or
-  hash output, for example
-  `info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=5`.
+  choice's source, the loaded mapper and its declared submapper once on stdout
+  before frame, state or hash output, for example
+  `info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=5 submapper=0`.
   The source is `source=option`, `source=header`, `source=name` or
   `source=default`; the mapper is its decimal id, or `mapper=none` with no
-  cartridge. It works with frame, movie and benchmark runs. AccuracyCoin modes
-  reject it.
+  cartridge; the submapper is the NES 2.0 declared value, `0` for a legacy
+  iNES 1 header or with no cartridge. It works with frame, movie and benchmark
+  runs. AccuracyCoin modes reject it.
 - `--rom FILE` loads a bounded iNES 1.0 or NES 2.0 image. Accepted
   geometry is 8 KiB CHR ROM or declared 8 KiB CHR RAM with 16 or 32 KiB PRG
   for mapper 0 (NROM), or PRG in 16 KiB banks up to 4 MiB for mapper 2
@@ -2174,6 +2178,43 @@ Supported NTSC MMC3: mapper 4, submappers 0/4; MMC6=no; four-screen=no.
   gating. Banks wrap modulo the file size, so 16 KiB of PRG
   repeats. `nesturbator_reset` keeps the registers and the battery RAM
   (hardware: NESdev Wiki "MMC3").
+
+Supported NTSC mapper 33: mapper 33, iNES 1 or NES 2.0 submapper 0; no IRQ, RAM, battery, CHR RAM or trainer; PAL refused.
+
+- Mapper 33 (Taito TC0190) decodes only `$8000-$BFFF`, on A0-A1 with A2-A13 ignored (mask `$A003`);
+  `$C000-$FFFF is not decoded`. It has two 6-bit PRG banks at `$8000` and `$A000`; `$C000` and
+  `$E000` are fixed to the last two 8 KiB banks. Two 2 KiB CHR registers at `$0000` and `$0800`
+  select the lower 4 KiB (each register is the 2 KiB bank number, mapped as `bank * 2` and
+  `bank * 2 + 1`), and four 1 KiB registers at `$A000-$A003` cover `$1000-$1FFF`. Bit 6 of `$8000`
+  selects mirroring (0 vertical, 1 horizontal). PRG is a nonzero multiple of 8 KiB up to 512 KiB,
+  CHR ROM a nonzero multiple of 8 KiB up to 512 KiB (the two 2 KiB registers reach all 512 KiB, but
+  the four 1 KiB registers reach only the first 256 KiB), submapper 0, no RAM, battery, CHR RAM or
+  trainer, and PAL timing is refused. Mapper 33 limit: a mapper-48 dump headed 33 loads and runs
+  with no IRQ, the wrong mirroring and its upper-bank register writes ignored, producing shaking or
+  graphical quirks rather than a refusal, and no header field reveals it. Source: [NESdev iNES
+  Mapper 033](https://www.nesdev.org/wiki/INES_Mapper_033).
+
+Supported NTSC mapper 23: VRC2/VRC4 (mapper 23) submappers 0 to 3; legacy VRC2b and VRC4 banking with the VRC4 IRQ; PAL refused.
+
+- Mapper 23 (VRC2/VRC4) selects its variant from the header submapper rather than a stored byte:
+  submapper 0 is the combined/legacy path (A0/A1 registers at `$x000-$x003`, A2/A3 registers at
+  `$x004/$x008/$x00C`), submappers 1 and 2 are VRC4 without the latch and with the RAM/swap
+  register at `$9002`/`$9008`, and submapper 3 is VRC2 with the latch always and no RAM/swap
+  register; submapper 4 and above are refused. PRG is two 5-bit banks (PRG up to 256 KiB) plus two
+  fixed final banks, CHR is eight 9-bit 1 KiB registers (CHR up to 512 KiB), and mirroring is a
+  2-bit field. The VRC4 IRQ counts in both scanline (prescaler 114/114/113) and cycle modes, and its
+  registers follow the variant's select: A0/A1 for VRC4f, A2/A3 for VRC4e, and both maps on the
+  legacy path. While the presumed VRC4 RAM enable is clear,
+  `$6000-$6FFF` reads as `(value & $FE) | latch` and writes are dropped; while it is set, 2 KiB of
+  PRG RAM maps over `$6000-$6FFF` and the latch is not substituted; `$7000-$7FFF` is always open
+  bus. Power-on `$9002 = 0`, so a VRC2b title that never writes it still reads its latch. Mapper 23
+  limits: `$9002` is the one behavioural collision between the variants, and a VRC2b
+  vertical-mirroring write of `$01` to `$9002` also enables the presumed RAM (as Wai Wai World's
+  `$FF` does); a legacy VRC2b image under the VRC4 presumption can have one-screen mirroring and
+  PRG swap applied, which NESdev documents corrupting backgrounds and the ending. A broken VRC2b
+  title is a host header-override/variant API follow-up in separate scope, not a heuristic.
+  Source: [NESdev VRC2 and VRC4](https://www.nesdev.org/wiki/VRC2_and_VRC4).
+
 - `--hash-frame N` prints a line after frame N has run. N must be between 1
   and the `--frames` value. The option can be repeated.
 - `--hash-audio` prints one hash for all mixed-level transitions and one for

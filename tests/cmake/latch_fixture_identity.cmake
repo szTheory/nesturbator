@@ -7,8 +7,21 @@ foreach(required GENERATOR FIXTURE WORK BOARD)
   endif()
 endforeach()
 
-if(NOT BOARD MATCHES "^(nina|j87)$")
-  message(FATAL_ERROR "latch_fixture_identity: unsupported board ${BOARD}")
+# The generator's own table is the one board allowlist: ask it which boards it
+# supports rather than repeating the set here.
+execute_process(
+  COMMAND "${GENERATOR}" --boards
+  RESULT_VARIABLE boards_result
+  OUTPUT_VARIABLE boards_output
+  ERROR_VARIABLE boards_error)
+if(NOT boards_result STREQUAL "0")
+  message(FATAL_ERROR
+    "latch_fixture_identity: generator --boards exited ${boards_result}\n${boards_output}\n${boards_error}")
+endif()
+string(REPLACE "\n" ";" boards "${boards_output}")
+list(REMOVE_ITEM boards "")
+if(NOT BOARD IN_LIST boards)
+  message(FATAL_ERROR "latch_fixture_identity: unsupported board ${BOARD}; generator lists ${boards}")
 endif()
 
 file(MAKE_DIRECTORY "${WORK}")

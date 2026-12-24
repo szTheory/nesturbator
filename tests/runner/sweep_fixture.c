@@ -18,7 +18,10 @@
  *                            answers the sweep's probe as a runner does, with or without a press;
  *                            with SWEEP_FIXTURE_OLD set in the environment it exits 2, as a runner
  *                            without the option; with SWEEP_FIXTURE_NO_MAPPER set it prints the
- *                            line without the mapper= field, as a runner from before that field
+ *                            line without the mapper= field, as a runner from before that field;
+ *                            with SWEEP_FIXTURE_NO_SUBMAPPER set it prints the line without the
+ *                            submapper= field, and with SWEEP_FIXTURE_BAD_SUBMAPPER set it prints
+ *                            a submapper that is not a number
  *   sweep_fixture ... --rom FILE ... --press BUTTON@FRAME
  *                            answers a pressed title run: PAL from the name, and non-silent
  *   sweep_fixture ... --rom FILE ...
@@ -161,16 +164,23 @@ int main(int argc, char **argv)
             return 2;
         if (getenv("SWEEP_FIXTURE_NO_MAPPER") != NULL)
             puts("info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default");
-        else
+        else if (getenv("SWEEP_FIXTURE_NO_SUBMAPPER") != NULL)
             puts("info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default "
                  "mapper=none");
+        else if (getenv("SWEEP_FIXTURE_BAD_SUBMAPPER") != NULL)
+            puts("info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default "
+                 "mapper=0 submapper=5x");
+        else
+            puts("info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default "
+                 "mapper=none submapper=0");
         puts("audio frames 1-1 silent");
         return 0;
     }
     /* A title run whose reported mapper differs from the image's own, so that the sweep's
      * header-versus-runner comparison is exercised. */
     if (getenv("SWEEP_FIXTURE_WRONG_MAPPER") != NULL) {
-        puts("info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=5");
+        puts("info region=ntsc fps=39375000/655171 sample_rate=48000/1 "
+             "source=default mapper=5 submapper=0");
         puts("audio frames 1-1 silent");
         return 0;
     }
@@ -182,7 +192,7 @@ int main(int argc, char **argv)
     }
     if (getenv("SWEEP_FIXTURE_EXTRA_FIELD") != NULL) {
         puts("info region=ntsc fps=39375000/655171 sample_rate=48000/1 source=default mapper=0 "
-             "extra");
+             "submapper=0 extra");
         puts("audio frames 1-1 silent");
         return 0;
     }
@@ -193,7 +203,8 @@ int main(int argc, char **argv)
     }
     /* A pressed title run stands in for a game that answers Start and is heard. */
     if (has_argument(argc, argv, "--press")) {
-        puts("info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=0");
+        puts("info region=pal fps=322445/6448 sample_rate=48000/1 "
+             "source=name mapper=0 submapper=0");
         puts("audio frames 1-1 non-silent");
         return 0;
     }

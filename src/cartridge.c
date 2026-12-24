@@ -121,7 +121,7 @@ static enum nesturbator_cartridge_check board_profile_ok(uint16_t mapper, uint8_
     const int chr_8k_ok = chr_is_ram || chr_size == 8192u;
     const int no_ram = !battery && ram_work == 0u && ram_nv == 0u && chr_nv == 0u;
     /* Boards without RAM rows keep refusing the battery bit and every RAM size. */
-    if (mapper != 1u && mapper != 4u && mapper != 5u && !no_ram)
+    if (mapper != 1u && mapper != 4u && mapper != 5u && mapper != 23u && !no_ram)
         return battery != 0 ? NESTURBATOR_CART_CHECK_PROFILE_BATTERY
                             : NESTURBATOR_CART_CHECK_PROFILE_RAM;
     switch (mapper) {
@@ -254,6 +254,48 @@ static enum nesturbator_cartridge_check board_profile_ok(uint16_t mapper, uint8_
             return NESTURBATOR_CART_CHECK_PROFILE_BATTERY;
         return NESTURBATOR_CART_CHECK_OK;
     }
+    case 33u:
+        /* Mapper 33 (Taito TC0190): iNES 1 or NES 2 format submapper 0; CHR
+           ROM only; PRG a nonzero multiple of 8 KiB up to 512 KiB; CHR a
+           nonzero multiple of 8 KiB up to 512 KiB (the two 2 KiB registers are
+           8-bit and reach all 512 KiB, but the four 1 KiB registers are 8-bit
+           and reach only the first 256 KiB); no PRG RAM, battery or CHR
+           NVRAM. NESdev Wiki "iNES Mapper 033". */
+        if (submapper != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (chr_is_ram)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        if (chr_nv != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_RAM;
+        if (prg_size == 0u || prg_size % 8192u != 0u || prg_size > 524288u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        if (chr_size == 0u || chr_size % 8192u != 0u || chr_size > 524288u)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        return NESTURBATOR_CART_CHECK_OK;
+    case 23u:
+        /* Mapper 23 (Konami VRC2/VRC4): submappers 0-3 only; CHR ROM only;
+           PRG a nonzero multiple of 8 KiB up to 256 KiB (the two 5-bit
+           registers address 32 banks); CHR a nonzero multiple of 1 KiB up to
+           512 KiB (eight 9-bit registers); PRG RAM none or exactly 8 KiB,
+           work or battery-backed. Submappers 0-3 only: submapper == 4u and
+           every higher value are refused. NESdev Wiki "VRC2 and VRC4" and
+           "NES 2 submappers". */
+        if (submapper >= 4u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (chr_is_ram)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        if (chr_nv != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_RAM;
+        if (prg_size == 0u || prg_size % 8192u != 0u || prg_size > 262144u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        if (chr_size == 0u || chr_size % 1024u != 0u || chr_size > 524288u)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        if (!((ram_work == 0u && ram_nv == 0u) || (ram_work == 8192u && ram_nv == 0u) ||
+              (ram_work == 0u && ram_nv == 8192u)))
+            return NESTURBATOR_CART_CHECK_PROFILE_RAM;
+        if (battery != (ram_nv != 0u))
+            return NESTURBATOR_CART_CHECK_PROFILE_BATTERY;
+        return NESTURBATOR_CART_CHECK_OK;
     case 66u:
         /* GxROM admits the minimal image and the MHROM/GNROM sizes.
            The oversize theoretical latch is outside this profile. */
@@ -335,7 +377,8 @@ static enum nesturbator_cartridge_check check_image(const uint8_t *image, size_t
     layout->four_screen = (image[6] & 0x08u) != 0u;
     if (layout->four_screen)
         return NESTURBATOR_CART_CHECK_FOUR_SCREEN;
-    if (!fc_gmk && (image[7] & 0xf0u) != 0u && mapper != 66u && mapper != 79u && mapper != 87u)
+    if (!fc_gmk && (image[7] & 0xf0u) != 0u && mapper != 23u && mapper != 33u && mapper != 66u &&
+        mapper != 79u && mapper != 87u)
         return NESTURBATOR_CART_CHECK_MAPPER_RANGE;
     layout->trainer_size = (image[6] & 4u) != 0u ? 512u : 0u;
     layout->chr_is_ram = 0;
@@ -421,11 +464,20 @@ static enum nesturbator_cartridge_check check_image(const uint8_t *image, size_t
             else
                 layout->ram_work = 8192u;
         }
+        /* Mapper 23's presumed VRC4 RAM: an iNES 1 header seeds 8 KiB, work or
+           battery-backed with the battery bit, as mappers 1, 4 and 5 do. */
+        if (mapper == 23u) {
+            if ((image[6] & 2u) != 0u)
+                layout->ram_nv = 8192u;
+            else
+                layout->ram_work = 8192u;
+        }
     }
     layout->battery = (image[6] & 2u) != 0u;
     if (fc_gmk && (mapper != 69u || layout->region != NESTURBATOR_REGION_NTSC))
         return NESTURBATOR_CART_CHECK_FC_GMK_MAPPER;
-    if ((mapper == 5u || mapper == 9u || mapper == 69u || mapper == 87u) &&
+    if ((mapper == 5u || mapper == 9u || mapper == 23u || mapper == 33u || mapper == 69u ||
+         mapper == 87u) &&
         layout->trainer_size != 0u)
         return NESTURBATOR_CART_CHECK_TRAINER;
     {
@@ -508,6 +560,12 @@ int nesturbator__mapper_ops_for(uint16_t id, uint8_t board, struct nesturbator__
         return 1;
     case 11u:
         nesturbator__mapper_colordreams_ops(out);
+        return 1;
+    case 33u:
+        nesturbator__mapper_tc0190_ops(out);
+        return 1;
+    case 23u:
+        nesturbator__mapper_vrc_ops(out);
         return 1;
     default:
         return 0;
@@ -637,6 +695,12 @@ static nesturbator_status load_cartridge(nesturbator *inst, const void *data, si
         inst->mapper.reg.mmc5_board.protect2 = 2u;
         inst->mapper.reg.mmc5_board.exram_mode = 3u;
         inst->mapper.reg.mmc5_board.prg[4] = 0xFFu; /* $5117: the last ROM bank */
+    } else if (inst->mapper.id == 23u) {
+        /* Power-on $9002 = 0 (presumed RAM disabled), deliberately the opposite
+           of MMC3's RAM-enabled seed, so a VRC2b title that never writes $9002
+           still reads its latch. Seeded here, never in init, so a state load
+           keeps a restored value. */
+        inst->mapper.reg.vrc.prg_control = 0u;
     } else if (board == NESTURBATOR_BOARD_FC_GMK) {
         /* Deterministic 5B startup model. These are fresh-load defaults,
            so mapper rebuild after state load must not apply them. */

@@ -111,6 +111,30 @@ function(sweep_declared_mapper path out_var)
   set(${out_var} "${declared}" PARENT_SCOPE)
 endfunction()
 
+# sweep_declared_submapper: the NES 2.0 submapper an image's own header declares, read here rather
+# than taken from the runner. Source: NESdev Wiki "NES 2.0" (byte 8's high nibble holds the
+# submapper). A legacy iNES 1 header declares 0; a file shorter than 16 bytes, or one without the
+# NES magic, reports none and the run continues.
+function(sweep_declared_submapper path out_var)
+  set(declared none)
+  if(NOT IS_DIRECTORY "${path}" AND EXISTS "${path}")
+    file(READ "${path}" header_hex HEX LIMIT 16)
+    string(LENGTH "${header_hex}" header_len)
+    if(header_len GREATER 31 AND header_hex MATCHES "^4e45531a")
+      set(declared 0)
+      string(SUBSTRING "${header_hex}" 14 2 b7_hex)
+      string(SUBSTRING "${header_hex}" 16 2 b8_hex)
+      math(EXPR b7 "0x${b7_hex}")
+      math(EXPR b8 "0x${b8_hex}")
+      math(EXPR nes2_flag "${b7} & 0x0c")
+      if(nes2_flag EQUAL 8)
+        math(EXPR declared "${b8} >> 4")
+      endif()
+    endif()
+  endif()
+  set(${out_var} "${declared}" PARENT_SCOPE)
+endfunction()
+
 # Whether path is base or lies inside it. Letter case is ignored, so that a file system that
 # ignores it cannot slip a path past the checks.
 function(sweep_within path base out_var)
@@ -182,8 +206,8 @@ else()
 endif()
 # One anchored pattern reads the --info line in the probe and in every title run. It begins at a
 # line start and ends at a line end, so mapper=5x or an extra trailing field is rejected rather
-# than read as a mapper. Group 2 is the region, 3 the source and 4 the mapper.
-set(info_line "(^|\n)info region=(pal|ntsc) fps=[0-9]+/[0-9]+ sample_rate=[0-9]+/[0-9]+ source=(option|header|name|default) mapper=(none|[0-9]+)(\n|$)")
+# than read as a mapper. Group 2 is the region, 3 the source, 4 the mapper and 5 the submapper.
+set(info_line "(^|\n)info region=(pal|ntsc) fps=[0-9]+/[0-9]+ sample_rate=[0-9]+/[0-9]+ source=(option|header|name|default) mapper=(none|[0-9]+) submapper=([0-9]+)(\n|$)")
 execute_process(COMMAND "${runner}" --frames ${probe_frames} ${probe_press} --info
   --audio-window 1:1
   TIMEOUT 60 OUTPUT_VARIABLE probe ERROR_VARIABLE probe_err RESULT_VARIABLE rc)
@@ -274,6 +298,7 @@ foreach(title IN LISTS titles)
   set(save "${work}/${index}")
   file(MAKE_DIRECTORY "${save}")
   sweep_declared_mapper("${root}/${title}" declared)
+  sweep_declared_submapper("${root}/${title}" declared_submapper)
   execute_process(
     COMMAND "${runner}" --rom "${root}/${title}" --frames ${FRAMES}
       --audio-window ${WINDOW} --save-dir "${save}" --info ${press_arg}
@@ -289,10 +314,12 @@ foreach(title IN LISTS titles)
   set(region unknown)
   set(source "-")
   set(mapper none)
+  set(runner_submapper none)
   if(stdout MATCHES "${info_line}")
     set(region "${CMAKE_MATCH_2}")
     set(source "${CMAKE_MATCH_3}")
     set(mapper "${CMAKE_MATCH_4}")
+    set(runner_submapper "${CMAKE_MATCH_5}")
     set(info_matched 1)
   endif()
   # A completed run that printed no readable info line cannot be classified.
@@ -307,6 +334,10 @@ foreach(title IN LISTS titles)
     if(NOT declared MATCHES "^[0-9]+$" OR NOT declared EQUAL mapper)
       message(FATAL_ERROR
         "sweep: ${title} declares mapper ${declared} but the runner loaded mapper ${mapper}")
+    endif()
+    if(NOT declared_submapper MATCHES "^[0-9]+$" OR NOT declared_submapper EQUAL runner_submapper)
+      message(FATAL_ERROR
+        "sweep: ${title} declares submapper ${declared_submapper} but the runner reported submapper ${runner_submapper}")
     endif()
   endif()
 
@@ -406,14 +437,14 @@ foreach(title IN LISTS titles)
   # A tab or a line break in a name would break the row.
   string(REGEX REPLACE "[\t\r\n]" " " row_title "${title}")
   file(APPEND "${out_dir}/titles.tsv"
-    "${outcome}\t${region}\t${source}\t${mapper}\t${declared}\t${cause}\t${reason}\t${row_title}\n")
+    "${outcome}\t${region}\t${source}\t${mapper}\t${declared}\t${declared_submapper}\t${cause}\t${reason}\t${row_title}\n")
 endforeach()
 file(REMOVE_RECURSE "${work}")
 
 # The rows written to titles.tsv are an independent oracle: every title enumerated from the
 # library must have exactly one row, and the outcome, region, mapper, declared and cause counts are
 # rebuilt from the rows and compared with the loop counters. A row that loses or alters a field
-# therefore fails here instead of reporting a plausible total. Each row's six leading fields are
+# therefore fails here instead of reporting a plausible total. Each row's seven leading fields are
 # read with one anchored pattern rather than by splitting the line into a CMake list, because a
 # title may contain a semicolon.
 file(READ "${out_dir}/titles.tsv" tsv_text)
@@ -448,14 +479,15 @@ while(NOT tsv_rest STREQUAL "")
   endif()
   # The final newline leaves an empty remainder, not a row.
   if(NOT line STREQUAL "")
-    if(NOT line MATCHES "^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)")
-      message(FATAL_ERROR "sweep: a titles.tsv row has fewer than six columns")
+    if(NOT line MATCHES "^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)")
+      message(FATAL_ERROR "sweep: a titles.tsv row has fewer than seven columns")
     endif()
     set(row_outcome "${CMAKE_MATCH_1}")
     set(row_region "${CMAKE_MATCH_2}")
     set(row_mapper "${CMAKE_MATCH_4}")
     set(row_declared "${CMAKE_MATCH_5}")
-    set(row_cause "${CMAKE_MATCH_6}")
+    set(row_submapper "${CMAKE_MATCH_6}")
+    set(row_cause "${CMAKE_MATCH_7}")
     math(EXPR row_count "${row_count} + 1")
     if(NOT DEFINED "row_count_${row_outcome}")
       message(FATAL_ERROR "sweep: a titles.tsv row names the unknown outcome '${row_outcome}'")

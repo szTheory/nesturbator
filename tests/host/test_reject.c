@@ -8,7 +8,7 @@
 #include "nesturbator.h"
 #include "reject.h"
 
-#define LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 66, 79 and 87"
+#define LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 66, 79 and 87"
 #define GENERIC "malformed or unsupported cartridge (status 7); " LIST
 #define FLAGS7 "unrecognised header format in flags 7"
 #define DENDY "Dendy timing is not supported"
@@ -113,8 +113,9 @@ static size_t nrom(uint8_t nes2)
 }
 
 /* Distinct refusal causes seen by the cause table. MAPPER_UNSUPPORTED is
-   defensive: board_profile_ok admits only mappers 0, 1, 2, 3, 4, 5, 7, 9 and
-   69, and nesturbator__mapper_ops_for handles every one of those (mapper 69 on
+   defensive: board_profile_ok admits only mappers 0, 1, 2, 3, 4, 5, 7, 9, 11,
+   23, 33, 66, 69, 79 and 87, and nesturbator__mapper_ops_for handles every one
+   of those (mapper 69 on
    the default board is refused earlier as MAPPER_RANGE, and the FC-GMK board
    handles 69), so no image reaches the probe failure. */
 static int seen[NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED + 1];
