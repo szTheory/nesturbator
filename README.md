@@ -713,11 +713,11 @@ header and length, and calls `nesturbator_load_cartridge_board`.
 committed seeds in `tests/fuzz/corpus_state` through `nesturbator_load_state` on
 every CI platform. Each seed is a few bytes, not a state. The harness picks one
 of seventeen synthetic carts (seven boards, each with its smallest and largest PRG and
-CHR, built from an integer generator, the FC-GMK test fixture, and the mapper-33 and
-mapper-23 maximum images, loaded by explicit board selection), so the corpus holds no
-ROM bytes, saves a
-state, patches it, repairs the fields a load checks first and its checksum, and
-loads the result. A refused load must leave the instance unchanged; an accepted
+CHR, built from an integer generator, the FC-GMK test fixture loaded by explicit
+board selection, and the mapper-33 and mapper-23 maximum images loaded from
+their headers). The corpus holds no ROM bytes. The harness saves a state,
+patches it, repairs the fields a load checks first and its checksum, and loads
+the result. A refused load must leave the instance unchanged; an accepted
 one must run, save and reload, give the same frames and audio in two instances,
 and save back to the loaded bytes with the library's behaviour revision.
 `fuzz.state` requires every committed seed to equal what the harness generates
