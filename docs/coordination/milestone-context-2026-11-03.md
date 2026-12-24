@@ -12,6 +12,8 @@ That makes route qualification a serious next-scope candidate alongside conditio
 
 ## Current Nesturbator state
 
+**2026-12-24.** [v0.1.55](https://github.com/szTheory/nesturbator/releases/tag/v0.1.55) adds mappers 23 and 33, reports the declared submapper and uses ABI 1, behaviour revision 31 and state format 16. The [release evidence](../provider-evidence/v28/67-RELEASE-EVIDENCE.md) covers all three deliverables. LibFuturo's current roadmap retains its browser and native pins to preserve latency and save evidence. Its maintainers own the timing of any upgrade and the associated requalification. The older pin recommendations below describe their historical context.
+
 **Later state (2026-12-10).** v14 shipped as immutable `v0.1.22` at source
 `bc93e10`, with ABI 1, behaviour revision 17 and state format 7, 20 verified
 assets and a release-bound provider receipt. The v8 snapshot below is
