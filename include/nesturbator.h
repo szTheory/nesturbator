@@ -523,7 +523,7 @@ typedef struct nesturbator_cheat {
    reported for an unloaded instance; a loaded PAL instance reports PAL rates.
    mapper is the loaded mapper id, or UINT32_MAX with no cartridge. The field
    was appended: a caller whose size is the earlier 28 receives every field
-   before it and not mapper. submapper is the declared NES 2.0 submapper, 0 for
+   before it and not mapper. submapper is the declared NES 2 submapper, 0 for
    a legacy iNES 1 header and 0 with no cartridge. It was appended after
    mapper: a caller whose size is the earlier 32 receives every field before it
    and not submapper. */
@@ -536,7 +536,7 @@ typedef struct nesturbator_info {
     uint32_t sample_rate_num; /* samples per second: 48000 / 1 in both regions */
     uint32_t sample_rate_den;
     uint32_t mapper;    /* loaded mapper id, or UINT32_MAX with no cartridge */
-    uint32_t submapper; /* declared NES 2.0 submapper; 0 for iNES 1 or no cartridge */
+    uint32_t submapper; /* declared NES 2 submapper; 0 for iNES 1 or no cartridge */
 } nesturbator_info;
 
 /* In/out of nesturbator_run_frame. The caller owns both buffers.

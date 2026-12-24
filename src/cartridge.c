@@ -279,7 +279,7 @@ static enum nesturbator_cartridge_check board_profile_ok(uint16_t mapper, uint8_
            512 KiB (eight 9-bit registers); PRG RAM none or exactly 8 KiB,
            work or battery-backed. Submappers 0-3 only: submapper == 4u and
            every higher value are refused. NESdev Wiki "VRC2 and VRC4" and
-           "NES 2.0 submappers". */
+           "NES 2 submappers". */
         if (submapper >= 4u)
             return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
         if (chr_is_ram)

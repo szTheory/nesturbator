@@ -742,7 +742,7 @@ a different audio hash in both phases. The separately replayable recipe
 format also accepts arbitrary trailing bytes as raw PRG/CHR variation, bounded
 by the selected profile's image capacity and the caps in
 `tests/fuzz/execution-budgets.txt` (256 KiB PRG, 128 KiB CHR and generated
-images of at most 393,232 bytes); all ten checked-in descriptors remain exact
+images of at most 393,232 bytes); all eleven checked-in descriptors remain exact
 and compact.
 
 The bounded harness allows a 256 KiB serialized state, at most two frames on
@@ -757,8 +757,8 @@ bytes, then MMC5's 262,160 bytes; the others are at most 98,320 bytes. These per
 campaign limits; neither is a hardware accuracy claim. Successful frames compare
 canonical state, defined frame metadata, all native pixels and only written
 audio samples. JAM compares stop status and canonical state without reading
-partial frame output. `fuzz.execution.seeds` checks all ten exact seed
-identities, the eight mapper families' useful bank effects, and loop/JAM outcomes.
+partial frame output. `fuzz.execution.seeds` checks all eleven exact seed
+identities, the nine mapper families' useful bank effects, and loop/JAM outcomes.
 `fuzz.execution.controls` sends valid and broken
 continuations through the same verdict, including suppressed execution, skipped
 restore, wrong saved origin and shared-instance interference. It also checks

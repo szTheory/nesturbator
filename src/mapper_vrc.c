@@ -1,7 +1,7 @@
 /* Mapper 23, Konami VRC2/VRC4: one board carrying VRC2b, VRC4f, VRC4e and the
    combined/legacy path, selected on demand from the header's submapper (the
    MMC3 pattern). Source: NESdev Wiki "VRC2 and VRC4" (r24812), "VRC2 pinout"
-   (r24815), "NES 2.0 submappers" (r24451) and "Mirroring" (r24072).
+   (r24815), "NES 2 submappers" (r24451) and "Mirroring" (r24072).
 
    The variant is derived from mapper.submapper: 3 is VRC2b, 1 is VRC4f, 2 is
    VRC4e and 0 is the combined/legacy path (every iNES 1 header is 0).
@@ -12,7 +12,7 @@
    Register select: VRC2b and VRC4f use CPU A0-A1; VRC4e uses A2-A3. The
    combined/legacy path tries the A0/A1 map first ($x000-$x003) and only then
    the A2/A3 map ($x004/$x008/$x00C). The two maps must not be applied at once:
-   $B001 is A0/A1 register 1 and A2/A3 register 0, so a naive double mask writes
+   $B001 is A0/A1 register 1 and A2/A3 register 0, so a naive pair of masks writes
    two CHR registers and corrupts VRC2b CHR banking.
 
    PRG: $8000 block = prg[0] (5-bit), $A000 block = prg[1] (5-bit). VRC2 fixes
