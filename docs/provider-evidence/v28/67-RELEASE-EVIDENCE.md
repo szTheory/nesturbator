@@ -53,3 +53,7 @@ The macOS ARM runner printed `nesturbator-run 0.1.55`. The six library headers r
 | nesturbator-0.1.55-runner-windows-arm64.zip | `3c90b36a818636faba00012dfa5bc61c465a759294be043b0b211632d18eed13` |
 | nesturbator-0.1.55-runner-windows-x64.zip | `1fedaf5b288b2b4668c3d8b1ef3870a7c2a11d39c53b83d9032857d7ea10be9b` |
 | provider-ntsc-release.json | `d4c95a8541002d5fcd769515c69a8f83610a087bbe3ef3d203ad5d5cbcac0e6d` |
+
+## Phase 67 closeout
+
+[PR #202](https://github.com/szTheory/nesturbator/pull/202) merged as `43f27655252bb1c687f5b191dfb3325d3a054961` after [required CI](https://github.com/szTheory/nesturbator/actions/runs/51678946506) passed. [Main CI](https://github.com/szTheory/nesturbator/actions/runs/51679731920) and the [release workflow](https://github.com/szTheory/nesturbator/actions/runs/51679731938) passed. The release commit remains an ancestor of main. The version file, release manifest, public header and libretro information file match the tag. v0.1.55 remains the latest release.
