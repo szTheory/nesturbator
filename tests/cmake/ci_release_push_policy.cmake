@@ -172,7 +172,7 @@ function(check_policy ci_source release_source nightly_source out_errors)
       "ALL_PLATFORMS: \${{ inputs.all_platforms == true }}"
       "-DCOUNT=2 -P tests/cmake/hash_inventory.cmake"
       "-DCOUNT=6 -P tests/cmake/hash_inventory.cmake"
-      "run: echo \"\$NEEDS\" | jq -e --arg event \"\$EVENT\" --arg docs \"\$DOCS_ONLY\" --arg all \"\$ALL_PLATFORMS\" 'to_entries | all(.value.result == \"success\" or (.key == \"perf\" and .value.result == \"skipped\" and \$event != \"pull_request\") or (\$docs == \"true\" and .value.result == \"skipped\") or (\$all != \"true\" and .value.result == \"skipped\" and (.key | IN(\"build-hosts\", \"session-controls-hosts\", \"hash-equality-hosts\", \"retroarch-e2e\"))))'")
+      "run: echo \"\$NEEDS\" | jq -e --arg event \"\$EVENT\" --arg docs \"\$DOCS_ONLY\" --arg all \"\$ALL_PLATFORMS\" 'keys == [\"asan\",\"build\",\"build-hosts\",\"changes\",\"hash-equality\",\"hash-equality-hosts\",\"hygiene\",\"nofp\",\"perf\",\"retroarch-e2e\",\"session-controls\",\"session-controls-hosts\",\"vector-inventory\"] and .changes.result == \"success\" and .hygiene.result == \"success\" and (to_entries | all(.value.result == \"success\" or (.value.result == \"skipped\" and ((.key == \"perf\" and \$event != \"pull_request\") or (\$docs == \"true\" and (.key | IN(\"asan\", \"build\", \"build-hosts\", \"hash-equality\", \"hash-equality-hosts\", \"nofp\", \"perf\", \"retroarch-e2e\", \"session-controls\", \"session-controls-hosts\", \"vector-inventory\"))) or (\$all != \"true\" and (.key | IN(\"build-hosts\", \"session-controls-hosts\", \"hash-equality-hosts\", \"retroarch-e2e\")))))))'")
     require_fragment("${ci}" "${fragment}" "ci-required-and-artifacts" missing)
     string(APPEND errors "${missing}")
   endforeach()
@@ -607,9 +607,7 @@ function(run_selftest ci_source release_source nightly_source)
   string(REPLACE "always() &&" "success() &&" mutated_ci "${mutated_ci}")
   expect_rejected("required always removal" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-job-guard: ci-required")
   set(mutated_ci "${ci_source}")
-  string(REPLACE
-    [=[all(.value.result == "success" or (.key == "perf" and .value.result == "skipped" and $event != "pull_request") or ($docs == "true" and .value.result == "skipped")]=]
-    [=[all(.value.result == "success" or (.key == "build" and .value.result == "skipped") or (.key == "perf" and .value.result == "skipped" and $event != "pull_request") or ($docs == "true" and .value.result == "skipped")]=]
+  string(REPLACE [=[.hygiene.result == "success"]=] [=[.hygiene.result != "success"]=]
     mutated_ci "${mutated_ci}")
   expect_rejected("skipped build accepted" "${ci_source}" "${mutated_ci}" "${release_source}" "${nightly_source}" "ci-required-and-artifacts")
   set(mutated_ci "${ci_source}")

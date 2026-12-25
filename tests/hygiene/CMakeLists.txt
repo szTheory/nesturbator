@@ -90,7 +90,7 @@ add_test(NAME hygiene.release_workflow_policy
 add_test(NAME hygiene.release_workflow_policy.selftest
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -DSELFTEST=ON
     -DJQ=${NESTURBATOR_JQ}
-    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/release_workflow_policy
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/release_workflow_policy_selftest
     -P ${PROJECT_SOURCE_DIR}/tests/cmake/release_workflow_policy.cmake)
 
 # The docs-only classifier's script, taken from ci.yml, run on scratch changes:

@@ -37,7 +37,7 @@ on:
 # No trigger-level path filter: a workflow skipped by paths leaves the
 # required check pending and blocks merging. The `changes` job classifies the
 # diff instead: `hygiene` and `ci-required` always run, while the heavy jobs
-# skip only on a docs-only pull request and still report their skip to the
+# skip only on an eligible pull request or verified direct main push and report their skip to the
 # rollup.
 
 permissions:
@@ -53,9 +53,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A docs-only pull request runs only the cheap lanes. The classifier reads the
-  # PR diff, so any non-docs path still runs every heavy job. Non-PR events keep
-  # docs_only=false, so pushes and release calls always run the full suite.
+  # PRs keep their docs allowlist. A direct main push is lightweight only when
+  # its complete verified range changes the planning pointer or coordination note.
   changes:
     if: >-
       github.event_name != 'push' ||
@@ -91,6 +90,53 @@ jobs:
                   *) docs_only=false; break ;;
                 esac
               done <<< "$changed"
+            fi
+          fi
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ] &&
+             [ "$GITHUB_WORKFLOW" = CI ] &&
+             [ "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/ci.yml@refs/heads/main" ]; then
+            # Treat the webhook as data; any incomplete or unusual event runs full CI.
+            if range=$(jq -er --arg sha "$GITHUB_SHA" '
+              select(.ref == "refs/heads/main" and .created == false and
+                .deleted == false and .forced == false and
+                (.before | type == "string" and test("^[0-9a-f]{40}$") and (test("^0+$") | not)) and
+                (.after | type == "string" and test("^[0-9a-f]{40}$") and (test("^0+$") | not)) and
+                .after == $sha and (.head_commit | type == "object") and
+                .head_commit.id == .after and (.head_commit.message | type == "string") and
+                (.head_commit.timestamp | type == "string" and length > 0)) |
+              [.before, .after] | @tsv' "$GITHUB_EVENT_PATH"); then
+              IFS=$'\t' read -r before after <<< "$range"
+              if [ "$(git rev-parse HEAD)" = "$after" ] &&
+                 git cat-file -e "$before^{commit}" && git cat-file -e "$after^{commit}" &&
+                 git merge-base --is-ancestor "$before" "$after"; then
+                if diff_file=$(mktemp); then
+                if git diff --raw -z --no-renames --ignore-submodules=none --abbrev=40 "$before" "$after" -- > "$diff_file"; then
+                  valid=true
+                  count=0
+                  while :; do
+                    header=
+                    if ! IFS= read -r -d '' header; then
+                      [ -z "$header" ] || valid=false
+                      break
+                    fi
+                    path=
+                    if ! IFS= read -r -d '' path; then valid=false; break; fi
+                    if [[ ! "$header" =~ ^:([0-9]{6})\ ([0-9]{6})\ ([0-9a-f]{40})\ ([0-9a-f]{40})\ M$ ]]; then
+                      valid=false; break
+                    fi
+                    old_mode=${BASH_REMATCH[1]}
+                    new_mode=${BASH_REMATCH[2]}
+                    case "$path:$old_mode:$new_mode" in
+                      .planning:160000:160000|docs/coordination/milestone-context-2026-11-03.md:100644:100644) ;;
+                      *) valid=false; break ;;
+                    esac
+                    count=$((count + 1))
+                  done < "$diff_file"
+                  if [ "$valid" = true ] && [ "$count" -gt 0 ]; then docs_only=true; fi
+                fi
+                rm -f "$diff_file"
+                fi
+              fi
             fi
           fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
@@ -756,7 +802,7 @@ jobs:
   # a job whose dependency failed, so this runs always and requires every
   # result to be success. Three exceptions: perf runs only on pull requests and
   # control dispatches, so a push or a release.yml workflow_call (whose event is
-  # the caller's push) accepts its skip; on a docs-only pull request every heavy
+  # the caller's push) accepts its skip; on an eligible lightweight change named heavy
   # job is allowed to skip; and without `all_platforms` the four macOS and
   # Windows jobs are allowed to skip. With it, a skipped or cancelled one fails. tests/cmake/ci_required_rollup.cmake runs this expression on
   # synthetic needs.
@@ -779,4 +825,4 @@ jobs:
           EVENT: ${{ github.event_name }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           ALL_PLATFORMS: ${{ inputs.all_platforms == true }}
-        run: echo "$NEEDS" | jq -e --arg event "$EVENT" --arg docs "$DOCS_ONLY" --arg all "$ALL_PLATFORMS" 'to_entries | all(.value.result == "success" or (.key == "perf" and .value.result == "skipped" and $event != "pull_request") or ($docs == "true" and .value.result == "skipped") or ($all != "true" and .value.result == "skipped" and (.key | IN("build-hosts", "session-controls-hosts", "hash-equality-hosts", "retroarch-e2e"))))'
+        run: echo "$NEEDS" | jq -e --arg event "$EVENT" --arg docs "$DOCS_ONLY" --arg all "$ALL_PLATFORMS" 'keys == ["asan","build","build-hosts","changes","hash-equality","hash-equality-hosts","hygiene","nofp","perf","retroarch-e2e","session-controls","session-controls-hosts","vector-inventory"] and .changes.result == "success" and .hygiene.result == "success" and (to_entries | all(.value.result == "success" or (.value.result == "skipped" and ((.key == "perf" and $event != "pull_request") or ($docs == "true" and (.key | IN("asan", "build", "build-hosts", "hash-equality", "hash-equality-hosts", "nofp", "perf", "retroarch-e2e", "session-controls", "session-controls-hosts", "vector-inventory"))) or ($all != "true" and (.key | IN("build-hosts", "session-controls-hosts", "hash-equality-hosts", "retroarch-e2e")))))))'

@@ -1252,6 +1252,17 @@ same `tests/hashes.txt` that CTest generated and checked against the pin. It
 reuses that validated output for the upload, and a missing output fails the
 artifact upload. The artifact still contains a single `hashes.txt`.
 
+On an ordinary direct push to `main`, CI runs only classification, hygiene and
+`CI required` when the verified complete push range modifies only the `.planning`
+submodule pointer and/or `docs/coordination/milestone-context-2026-11-03.md`,
+without changing their types or modes. Missing or unusual event data, unavailable
+history, an empty or mixed diff, or a comparison error falls back to full CI.
+Both classification and hygiene must succeed; the required check rejects missing,
+failed or unexpected results. Pull requests retain their separate documentation
+allowlist. Manual and reusable Release runs keep their existing coverage, and
+Nightly remains separate. The generated release push continues to defer its
+validation to the reusable Release workflow.
+
 The `dev`, `ci`, `ci-msvc` and `asan` test presets run CTest four tests at a
 time (`execution.jobs`). The three long tests, `vectors.registration_policy`,
 its self test and `runner.write_hashes`, carry a CTest `COST`, so a cold build
