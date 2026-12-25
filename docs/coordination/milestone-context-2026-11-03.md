@@ -12,6 +12,16 @@ That makes route qualification a serious next-scope candidate alongside conditio
 
 ## Current Nesturbator state
 
+**2026-12-25, v31 opening.** LibFuturo lists v0.1.55 first for Electron qualification. Its Node runner matched the mapper 23 and 33 references and rejected formats 13 and 3. The browser and native pins remain 0.1.38 and 0.1.12. LibFuturo owns the MMC1 battery continuity check in application storage, host qualification and pin selection. Nesturbator selected CI work for planning and coordination updates. Revisit the provider contract if a reproducible gap appears.
+
+**2026-12-25, v30 closeout.** The cartridge investigation found no supported loader defect. The [v0.1.55 provider](../provider-evidence/v28/67-RELEASE-EVIDENCE.md) remains current. LibFuturo reports that the Emscripten runner under Node matched the supplied mapper 23 and 33 NTSC references. Application storage continuity, host qualification and pin selection remain with LibFuturo.
+
+**2026-12-24, v30 opening.** LibFuturo’s Electron intake lists Nesturbator v0.1.55 first for qualification. Browser 0.1.38 and native 0.1.12 remain pinned. The [release](../provider-evidence/v28/67-RELEASE-EVIDENCE.md) retains ABI 1 and uses format 16. The [public contract](../../include/nesturbator.h) distinguishes battery RAM from snapshots. Check battery continuity on a supported battery cartridge separately from rejection of older snapshots. The public [mapper 23](https://github.com/szTheory/nesturbator/blob/v0.1.55/tests/roms/m23.nes) and [mapper 33](https://github.com/szTheory/nesturbator/blob/v0.1.55/tests/roms/m33.nes) fixtures exercise board admission. LibFuturo owns the pin and browser results. The v30 investigation proposes no contract change.
+
+**2026-12-24, v29 closeout.** The 27 legacy mapper 16 headers cannot select a safe board and save profile. Nesturbator deferred admission. The released provider remains v0.1.55. LibFuturo’s Electron wrapper retains the browser 0.1.38 and native 0.1.12 pins. The browser save and native MMC1 evidence cover their current configurations. A future serial save would require separate consumer qualification and a pin decision by LibFuturo.
+
+**2026-12-24, v29 opening.** The current LibFuturo roadmap and CMake probe still select Nesturbator 0.1.38 for the browser and 0.1.12 for native builds. The browser v2.6 audit covers its shipped save path. Native evidence covers generated NROM and an MMC1 save fixture. Neither qualifies mapper 16 serial persistence. Nesturbator will assess the board and save contract independently. LibFuturo owns any pin change and new consumer checks.
+
 **2026-12-24.** [v0.1.55](https://github.com/szTheory/nesturbator/releases/tag/v0.1.55) adds mappers 23 and 33, reports the declared submapper and uses ABI 1, behaviour revision 31 and state format 16. The [release evidence](../provider-evidence/v28/67-RELEASE-EVIDENCE.md) covers all three deliverables. LibFuturo's current roadmap retains its browser and native pins to preserve latency and save evidence. Its maintainers own the timing of any upgrade and the associated requalification. The older pin recommendations below describe their historical context.
 
 **Later state (2026-12-10).** v14 shipped as immutable `v0.1.22` at source
