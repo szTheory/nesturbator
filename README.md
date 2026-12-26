@@ -2168,7 +2168,7 @@ Supported NTSC MMC5: mapper 5, submapper 0, iNES 1 or NES 2.0; CHR ROM only; PRG
   Expansion audio `$5000-$5015`, `$5207-$520A` and `$5800-$5BFF` is outside the
   profile: audio writes are dropped and the other registers are not decoded.
   The board has no pin-92 strap; the PAL scanline-IRQ case proves the detector's timing independence on the owned fixture, not a PAL cartridge's hardware behavior.
-  On PAL, the European release's opening cutscene can JAM at a scanline-239 raster split when Start is pressed at a particular time; the normal game-start sequence reaches the first stage and runs past the cutscene. The same split runs on NTSC. The trace shows the game's scanline-239 handler does not finish before the vblank NMI on PAL's shorter scanline, and the NMI leaves a different PRG bank selected; every MMC5 register involved behaves as documented. This is a title PAL-timing limitation, not a missing board feature, and a reference-binary replay is the recorded follow-up.
+  In Nesturbator v0.1.55, the European Castlevania III opening cutscene can stop with a CPU JAM on PAL. A single Start press at frame 300 reproduced the stop at frame 2,974. The normal start sequence reached the first stage and ran through frame 3,600. MesenCE 2.2.1 ran through frame 3,600 on both paths with the same image and scheduled inputs. The game's IRQ targets across the two runs already differed before the final raster split. In Nesturbator, the vblank NMI interrupted the scanline-239 handler and changed the PRG bank before execution resumed. The cause of the earlier timing difference remains open.
 
 Supported NTSC MMC3: mapper 4, submappers 0/4; MMC6=no; four-screen=no.
 

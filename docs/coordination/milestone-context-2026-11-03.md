@@ -12,6 +12,10 @@ That makes route qualification a serious next-scope candidate alongside conditio
 
 ## Current Nesturbator state
 
+**2026-12-25, v32 opening.** Nesturbator selected the European PAL Castlevania III cutscene comparison. LibFuturo's Electron roadmap lists v0.1.55 as its first NES upgrade candidate. Its Node comparison matched the supplied mapper 23 and 33 references and rejected older state formats 13 and 3. Browser and native pins remain 0.1.38 and 0.1.12. LibFuturo owns application battery continuity, player qualification and pin changes. A reproducible provider failure would reopen the contract review.
+
+**2026-12-25, v31 closeout.** [PR #204](https://github.com/szTheory/nesturbator/pull/204) limited lightweight direct main CI to the verified planning pointer and this coordination note. The timing comparison awaits the next eligible push. The released provider remains v0.1.55. LibFuturo's current roadmap still lists that version first for Electron qualification. The Node results cover the supplied mapper references and old-format refusals. Application battery continuity, host qualification and pin selection remain with LibFuturo. A reproducible provider gap would reopen Nesturbator work.
+
 **2026-12-25, v31 opening.** LibFuturo lists v0.1.55 first for Electron qualification. Its Node runner matched the mapper 23 and 33 references and rejected formats 13 and 3. The browser and native pins remain 0.1.38 and 0.1.12. LibFuturo owns the MMC1 battery continuity check in application storage, host qualification and pin selection. Nesturbator selected CI work for planning and coordination updates. Revisit the provider contract if a reproducible gap appears.
 
 **2026-12-25, v30 closeout.** The cartridge investigation found no supported loader defect. The [v0.1.55 provider](../provider-evidence/v28/67-RELEASE-EVIDENCE.md) remains current. LibFuturo reports that the Emscripten runner under Node matched the supplied mapper 23 and 33 NTSC references. Application storage continuity, host qualification and pin selection remain with LibFuturo.
