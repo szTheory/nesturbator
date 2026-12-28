@@ -12,6 +12,10 @@ That makes route qualification a serious next-scope candidate alongside conditio
 
 ## Current Nesturbator state
 
+**2026-12-28, v33 closeout.** The PAL cutscene stall is explained in the README: it depends on the press frame and power-on state, which no console test has settled. No runtime, package, API or state-format change; v0.1.55 remains current. LibFuturo at c0e98f79 still lists it first for NES qualification and owns that work. No provider gap. The preferred next Nesturbator scope, not yet approved, is preparing the core for RetroArch's downloader.
+
+**2026-12-27, v33 opening.** Nesturbator is investigating the PAL cutscene timing difference. The released NTSC provider remains v0.1.55 with ABI 1 and state format 16. LibFuturo still lists it first for NES qualification. Its Node checks matched the supplied mapper 23 and 33 references and rejected formats 13 and 3. Browser 0.1.38 and native 0.1.12 remain pinned. LibFuturo owns application battery continuity, host qualification and pin selection. Reopen provider work on a reproducible contract failure.
+
 **2026-12-25, v32 opening.** Nesturbator selected the European PAL Castlevania III cutscene comparison. LibFuturo's Electron roadmap lists v0.1.55 as its first NES upgrade candidate. Its Node comparison matched the supplied mapper 23 and 33 references and rejected older state formats 13 and 3. Browser and native pins remain 0.1.38 and 0.1.12. LibFuturo owns application battery continuity, player qualification and pin changes. A reproducible provider failure would reopen the contract review.
 
 **2026-12-25, v31 closeout.** [PR #204](https://github.com/szTheory/nesturbator/pull/204) limited lightweight direct main CI to the verified planning pointer and this coordination note. The timing comparison awaits the next eligible push. The released provider remains v0.1.55. LibFuturo's current roadmap still lists that version first for Electron qualification. The Node results cover the supplied mapper references and old-format refusals. Application battery continuity, host qualification and pin selection remain with LibFuturo. A reproducible provider gap would reopen Nesturbator work.
