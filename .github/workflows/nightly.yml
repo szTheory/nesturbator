@@ -24,8 +24,13 @@ on:
         type: choice
         options: [pilot, campaign]
         default: campaign
+  # A push that changes only the planning pointer or the coordination note starts
+  # nothing; ci.yml treats the same two paths as lightweight. The schedule is unaffected.
   push:
     branches: [main]
+    paths-ignore:
+      - .planning
+      - docs/coordination/milestone-context-2026-11-03.md
   # A pull request that changes the nightly's own inputs runs it too, since a
   # schedule runs only on the default branch. The lane builds the whole `ci`
   # tree; the list is the files that can change what its vectors-full tests

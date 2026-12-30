@@ -1222,8 +1222,9 @@ cmake -DJUNIT=build/ci/ci.junit.xml -P tests/cmake/test_timings.cmake
 ```
 For a generated `chore(main): release ...` push, every job in the direct `CI`
 workflow skips, while Release calls this same reusable workflow on the exact
-commit and remains eligible for full validation. Main-push Nightly remains
-enabled. The offline `hygiene.ci_release_push_policy` check and its self-test
+commit and remains eligible for full validation. Nightly also runs on a push to
+`main`, except one that changes only the planning pointer or the coordination
+note; its schedule is unaffected. The offline `hygiene.ci_release_push_policy` check and its self-test
 verify the source-level routing and release gates; they do not exercise hosted
 GitHub execution.
 The `Release` workflow runs a `preflight` before the six-platform CI. It
