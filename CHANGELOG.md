@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.56](https://github.com/szTheory/nesturbator/compare/v0.1.55...v0.1.56) (2026-12-30)
+
+
+### Features
+
+* load mappers 37, 47, 69, 71, 118 and 119, and show the palette colour with rendering off ([#210](https://github.com/szTheory/nesturbator/issues/210)) ([941cfdf](https://github.com/szTheory/nesturbator/commit/941cfdfaef9d5b41782cecd0ac1bc325a3d20b5d))
+
 ## [0.1.55](https://github.com/szTheory/nesturbator/compare/v0.1.54...v0.1.55) (2026-12-24)
 
 
