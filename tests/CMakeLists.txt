@@ -3120,5 +3120,5 @@ add_test(NAME provider.receipt.controls
     -DMODE=selftest
     "-DWORK=${CMAKE_CURRENT_BINARY_DIR}"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/provider_receipt.cmake)
-# Twice the slowest measured run: 13.01 s on Intel macOS, Nightly run 49384470219.
-set_tests_properties(provider.receipt.controls PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+# Twice the slowest measured run: 30.55 s on Intel macOS, CI run 52799279817.
+set_tests_properties(provider.receipt.controls PROPERTIES TIMEOUT 62 RUN_SERIAL TRUE)
