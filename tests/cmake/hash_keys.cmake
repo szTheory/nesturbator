@@ -34,14 +34,21 @@ set(NESTURBATOR_HASH_GAMES
   "nina:nina.nes"
   "j87:j87.nes"
   "m33:m33.nes"
-  "m23:m23.nes")
+  "m23:m23.nes"
+  "m71:m71.nes"
+  "m118:m118.nes"
+  "m37:m37.nes"
+  "m47:m47.nes"
+  "m119:m119.nes"
+  "m69:m69.nes")
 # State pins (D-15): the Holy Mapperel boards whose states are hashed beside
 # dabg, at frames 0 and 60. Their size and the format version are plain
 # "<key> <integer>" rows. NESTURBATOR_STATE_EXTRA_BOARDS holds the non-Holy-
 # Mapperel boards that are hashed the same way.
 set(NESTURBATOR_STATE_HM_BOARDS m1sxrom m2 m3 m4tkrom m11 m66 m7)
 set(NESTURBATOR_STATE_EXTRA_ROMS "mmc5:mmc5.nes" "nina:nina.nes" "j87:j87.nes"
-  "m33:m33.nes" "m23:m23.nes")
+  "m33:m33.nes" "m23:m23.nes" "m71:m71.nes" "m118:m118.nes" "m37:m37.nes"
+  "m47:m47.nes" "m119:m119.nes" "m69:m69.nes")
 set(NESTURBATOR_STATE_EXTRA_BOARDS)
 foreach(entry IN LISTS NESTURBATOR_STATE_EXTRA_ROMS)
   string(REGEX REPLACE ":.*$" "" board "${entry}")

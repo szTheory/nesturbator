@@ -145,8 +145,8 @@ add_file("${silent_rom}" "${mixed}/silent.nes")
 set(europe "nesteroids (Europe).nes")
 add_file("${silent_rom}" "${mixed}/${europe}")
 add_file("${sound_rom}" "${mixed}/sound.nes")
-add_file("${corpus}/mapper-118" "${mixed}/mapper-118.nes")
-add_file("${corpus}/mapper-118" "${mixed}/mapper-118 again.nes")
+add_file("${corpus}/mapper-206" "${mixed}/mapper-206.nes")
+add_file("${corpus}/mapper-206" "${mixed}/mapper-206 again.nes")
 add_file("${corpus}/mmc3-four-screen" "${mixed}/four-screen.nes")
 add_file("${corpus}/truncated-header" "${mixed}/truncated.nes")
 execute_process(COMMAND "${FIXTURE}" jam "${mixed}/jam.nes" RESULT_VARIABLE rc)
@@ -277,7 +277,7 @@ string(APPEND causes "  2 mapper-range\n")
 string(APPEND causes "  1 pal-board\n")
 set(mapper_counts "mapper none: 6\nmapper 0: 4\nmapper 4: 1\n")
 set(declared_counts "declared mapper none: 2\ndeclared mapper 0: 4\n")
-string(APPEND declared_counts "declared mapper 4: 3\ndeclared mapper 118: 2\n")
+string(APPEND declared_counts "declared mapper 4: 3\ndeclared mapper 206: 2\n")
 set(mapper_outcomes "  none ran non-silent=0 ran silent=0 refused=5 jammed=0 timed out=0 crashed=0 failed=1\n")
 string(APPEND mapper_outcomes
   "  0 ran non-silent=1 ran silent=2 refused=0 jammed=1 timed out=0 crashed=0 failed=0\n")
@@ -290,7 +290,7 @@ string(APPEND declared_outcomes
 string(APPEND declared_outcomes
   "  4 ran non-silent=0 ran silent=1 refused=2 jammed=0 timed out=0 crashed=0 failed=0\n")
 string(APPEND declared_outcomes
-  "  118 ran non-silent=0 ran silent=0 refused=2 jammed=0 timed out=0 crashed=0 failed=0\n")
+  "  206 ran non-silent=0 ran silent=0 refused=2 jammed=0 timed out=0 crashed=0 failed=0\n")
 expect_report(mixed "${out}" 11 600 1:600 60 none 1 3 5 1 0 0 1 1 4 6 0 1 1 3
   "${mapper_counts}" "${declared_counts}" "${mapper_outcomes}" "${declared_outcomes}" 1 2 1
   "${causes}")
@@ -315,7 +315,7 @@ endif()
 # A refused row carries the mapper its own header declares, beside the loader's none, and the
 # stable cause token beside the sentence.
 foreach(row IN ITEMS
-    "refused\tunknown\t-\tnone\t118\t0\tmapper-range\tmapper 118 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 66, 79 and 87\tmapper-118.nes"
+    "refused\tunknown\t-\tnone\t206\t0\tmapper-range\tmapper 206 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 37, 47, 66, 69, 71, 79, 87, 118 and 119\tmapper-206.nes"
     "refused\tunknown\t-\tnone\t4\t0\tfour-screen\tfour-screen cartridges are not supported\tfour-screen.nes"
     "refused\tunknown\t-\tnone\t4\t4\tpal-board\tmapper 4 submapper 4 is not supported with PAL timing\tpal.nes"
     "refused\tunknown\t-\tnone\tnone\tnone\theader\tnot an iNES image: the file is shorter than 16 bytes, above 64 MiB, or lacks the NES magic\ttruncated.nes")
@@ -366,8 +366,8 @@ foreach(line IN ITEMS "mapper none: 2" "declared mapper 15: 1" "declared mapper 
 endforeach()
 read_text("${out}/titles.tsv" tsv)
 foreach(row IN ITEMS
-    "refused\tunknown\t-\tnone\t15\t0\tprofile-mapper\tmapper 15 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 66, 79 and 87\tmapper15.nes"
-    "refused\tunknown\t-\tnone\t16\t0\tmapper-range\tmapper 16 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 66, 79 and 87\tmapper16.nes")
+    "refused\tunknown\t-\tnone\t15\t0\tprofile-mapper\tmapper 15 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 37, 47, 66, 69, 71, 79, 87, 118 and 119\tmapper15.nes"
+    "refused\tunknown\t-\tnone\t16\t0\tmapper-range\tmapper 16 is not supported, supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 37, 47, 66, 69, 71, 79, 87, 118 and 119\tmapper16.nes")
   string(FIND "${tsv}" "${row}\n" position)
   if(position EQUAL -1)
     message(FATAL_ERROR "runner.sweep boundary: titles.tsv lacks '${row}':\n${tsv}")

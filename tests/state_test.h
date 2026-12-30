@@ -123,11 +123,11 @@ static inline void st_snapshot(const nesturbator *inst, struct st_snap *s)
         s->prg_ram = (uint8_t *)malloc(s->prg_ram_size);
         memcpy(s->prg_ram, inst->cart.prg_ram, s->prg_ram_size);
     }
-    s->chr_ram_size = inst->cart.chr_is_ram != 0u ? inst->cart.chr_size : 0u;
+    s->chr_ram_size = inst->cart.chr_ram_size;
     s->chr_ram = NULL;
     if (s->chr_ram_size != 0u) {
         s->chr_ram = (uint8_t *)malloc(s->chr_ram_size);
-        memcpy(s->chr_ram, inst->cart.chr, s->chr_ram_size);
+        memcpy(s->chr_ram, inst->cart.chr_ram, s->chr_ram_size);
     }
 }
 
@@ -138,7 +138,7 @@ static inline int st_same(const nesturbator *inst, const struct st_snap *s)
         return 0;
     if (s->prg_ram_size != 0u && memcmp(s->prg_ram, inst->cart.prg_ram, s->prg_ram_size) != 0)
         return 0;
-    if (s->chr_ram_size != 0u && memcmp(s->chr_ram, inst->cart.chr, s->chr_ram_size) != 0)
+    if (s->chr_ram_size != 0u && memcmp(s->chr_ram, inst->cart.chr_ram, s->chr_ram_size) != 0)
         return 0;
     return 1;
 }
@@ -321,8 +321,8 @@ static inline void st_poison(nesturbator *inst)
     inst->map.a12 = 0xA5u;
     if (inst->cart.prg_ram_size != 0u)
         memset(inst->cart.prg_ram, 0xA5, inst->cart.prg_ram_size);
-    if (inst->cart.chr_is_ram != 0u)
-        memset(inst->cart.chr, 0xA5, inst->cart.chr_size);
+    if (inst->cart.chr_ram_size != 0u)
+        memset(inst->cart.chr_ram, 0xA5, inst->cart.chr_ram_size);
 }
 
 /* ---- Stress image (STATE-03, Pitfall P16) ----

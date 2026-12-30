@@ -3,7 +3,9 @@
 
 #include "reject.h"
 
-#define MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 66, 79 and 87"
+#define MAPPER_LIST                                                                                \
+    "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 37, 47, 66, 69, 71, 79, 87, 118 "   \
+    "and 119"
 
 /* The defensive default. No reachable refusal reaches it: every loader check has a named value
  * and its own sentence below, and the only caller that gets this line is a diagnostic that
@@ -15,11 +17,18 @@ static void generic(char *out, size_t cap)
 }
 
 /* The explicit FC-GMK profile has a narrower admission contract than the regional loader. Every
- * refusal cause on that board keeps this one board-wide sentence, unchanged by which check
- * refused the image. */
+ * refusal cause on that board keeps one board-wide sentence, unchanged by which check refused
+ * the image, except the one declares_ram_on_fc_gmk_shape names. A mapper 69 image that does not
+ * fit is sent to the Default board, which loads the other mapper 69 shapes. */
 static void fc_gmk(uint32_t mapper, enum nesturbator_host_front front, char *out, size_t cap)
 {
-    if (front == NESTURBATOR_HOST_RUNNER)
+    if (front == NESTURBATOR_HOST_RUNNER && mapper == 69u)
+        snprintf(out, cap,
+                 "FC-GMK profile refused (status %d); it needs NTSC 256 KiB PRG, 128 KiB CHR "
+                 "and no RAM or trainer; use the Default board (omit --board) for other mapper "
+                 "69 games",
+                 (int)NESTURBATOR_ERR_CARTRIDGE);
+    else if (front == NESTURBATOR_HOST_RUNNER)
         snprintf(out, cap,
                  "FC-GMK profile refused (status %d); expected NTSC mapper 69/submapper 0, "
                  "256 KiB PRG, 128 KiB CHR, and no trainer, battery, four-screen or "
@@ -28,12 +37,27 @@ static void fc_gmk(uint32_t mapper, enum nesturbator_host_front front, char *out
     else if (mapper == 69u)
         snprintf(out, cap,
                  "this mapper 69 load does not fit the FC-GMK profile (256 KiB PRG ROM, "
-                 "128 KiB CHR ROM, no RAM, NTSC); check the cartridge and the Region "
-                 "preference");
+                 "128 KiB CHR ROM, no RAM, NTSC); check the Region preference, or set "
+                 "Cartridge board to Default for other mapper 69 games");
     else
         snprintf(out, cap,
                  "the Cartridge board option FC-GMK accepts only the NTSC FC-GMK profile "
                  "(mapper 69); set it to Default for other games");
+}
+
+/* A NES 2.0 header that declares work RAM on the FC-GMK shape (256 KiB PRG, 128 KiB CHR, no
+ * battery) is refused by both boards at NTSC: the default board keeps that shape for FC-GMK, and
+ * FC-GMK has no cartridge RAM. Each board's usual sentence points to the other, so this refusal
+ * names the declared RAM instead. An iNES 1 header cannot declare RAM: the 8 KiB the default
+ * board gives it is the loader's own. */
+static int declares_ram_on_fc_gmk_shape(const nesturbator_cartridge_check_info *info,
+                                        enum nesturbator_board board)
+{
+    if (info->mapper != 69u || info->nes2 == 0u || info->ram_work == 0u ||
+        info->prg_size != 262144u || info->chr_size != 131072u || info->battery != 0u)
+        return 0;
+    return info->check == NESTURBATOR_CART_CHECK_MAPPER_RANGE ||
+           (board == NESTURBATOR_BOARD_FC_GMK && info->check == NESTURBATOR_CART_CHECK_PROFILE_RAM);
 }
 
 /* The stable lowercase key for one loader check. scripts/sweep.cmake and any other consumer read
@@ -109,7 +133,34 @@ void nesturbator_host_reject_reason_info(const nesturbator_cartridge_check_info 
 
     if (info == NULL)
         info = &none;
-    /* Every refusal on the FC-GMK board keeps the board-wide sentence it prints today. */
+    if (declares_ram_on_fc_gmk_shape(info, board)) {
+        snprintf(out, cap, "%s",
+                 front == NESTURBATOR_HOST_RUNNER
+                     ? "this mapper 69 header declares PRG RAM, which the FC-GMK board lacks, so "
+                       "no --board or --region choice loads it at NTSC; correct the header"
+                     : "this mapper 69 header declares PRG RAM, which the FC-GMK board lacks, so "
+                       "no Cartridge board or Region choice loads it at NTSC; correct the header "
+                       "and reload");
+        return;
+    }
+    /* A header the FC-GMK board refuses can also be FC-GMK's own shape, which the default board
+       sends back here, so this sentence says what to correct. */
+    if (board == NESTURBATOR_BOARD_FC_GMK && info->mapper == 69u &&
+        info->check == NESTURBATOR_CART_CHECK_FC_GMK_HEADER) {
+        if (front == NESTURBATOR_HOST_RUNNER)
+            snprintf(out, cap,
+                     "FC-GMK profile refused (status %d); it needs NES 2.0 header bytes 9 and 15 "
+                     "zero and NTSC timing (--region ntsc for a dual-region header); correct the "
+                     "header, or omit --board for another mapper 69 game",
+                     (int)NESTURBATOR_ERR_CARTRIDGE);
+        else
+            snprintf(out, cap, "%s",
+                     "this mapper 69 header does not fit FC-GMK: it needs NES 2.0 header bytes 9 "
+                     "and 15 zero and Region preference NTSC for a dual-region header; correct "
+                     "it, or set Cartridge board to Default for another game, and reload");
+        return;
+    }
+    /* Every other refusal on the FC-GMK board keeps its board-wide sentence. */
     if (board == NESTURBATOR_BOARD_FC_GMK && info->check != NESTURBATOR_CART_CHECK_OK &&
         info->check <= NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED) {
         fc_gmk(info->mapper, front, out, cap);
@@ -128,13 +179,15 @@ void nesturbator_host_reject_reason_info(const nesturbator_cartridge_check_info 
         snprintf(out, cap, "four-screen cartridges are not supported");
         return;
     case NESTURBATOR_CART_CHECK_MAPPER_RANGE:
+        /* The default board refuses one mapper 69 shape, FC-GMK's, at NTSC only. */
         if (info->mapper == 69u) {
             snprintf(out, cap, "%s",
                      front == NESTURBATOR_HOST_RUNNER
-                         ? "mapper 69 is not supported by default; for the NTSC FC-GMK profile "
-                           "use --board fc-gmk"
-                         : "this is mapper 69; it may load with the core option Cartridge board "
-                           "set to FC-GMK; change it and reload");
+                         ? "this mapper 69 layout needs FC-GMK for its sound at NTSC (--board "
+                           "fc-gmk); a European release plays with Region set to PAL (--region pal)"
+                         : "this mapper 69 layout needs the core option Cartridge board set to "
+                           "FC-GMK for its NTSC sound (change it and reload); a European release "
+                           "plays with Region preference set to PAL");
             return;
         }
         snprintf(out, cap, "mapper %u is not supported; " MAPPER_LIST, (unsigned)info->mapper);

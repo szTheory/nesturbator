@@ -215,3 +215,15 @@ fixtures check retained LF and CRLF logs and literal template-like title text
 against independent expected digests. Existing checkout-log capture retains its
 separate stripped-text contract. These structural fixtures do not claim current
 GitHub qualification.
+
+## Backdrop override hash changes
+
+With the background and sprites both off and `v` in palette memory, the picture
+now shows the palette entry at `v` (`ppu.backdrop_override`; NESdev "PPU
+palettes", Backdrop override). No row of `tests/runner/hashes.txt` moved, so
+there is no per-ROM entry to list: every pinned frame, audio, state and size row
+matches the value it had before the change.
+
+The override does change pixels in some of these programs, for example while a
+program loads its palette with rendering off. None of those frames is pinned, so
+`ppu.backdrop_override` is the check for this behaviour, not the hash rows.

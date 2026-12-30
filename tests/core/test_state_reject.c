@@ -105,7 +105,7 @@ static void rom_open(struct rom *r, const char *path)
     CHECK(r->state_size > HEADER);
     r->state = (uint8_t *)malloc(r->state_size + 1u);
     CHECK_EQ_U64(nesturbator_save_state(r->inst, r->state, r->state_size), NESTURBATOR_OK);
-    r->ram_bytes = r->inst->cart.prg_ram_size + (r->inst->cart.chr_is_ram != 0u ? 8192u : 0u);
+    r->ram_bytes = r->inst->cart.prg_ram_size + r->inst->cart.chr_ram_size;
 }
 
 static void rom_close(struct rom *r)

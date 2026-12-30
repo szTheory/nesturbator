@@ -2,8 +2,9 @@
 
    The fixture is a synthetic NROM image whose reset code loops: it re-reads
    $91D9 and writes the byte to palette $3F00. Rendering stays disabled, so
-   every pixel is that palette value and a substituted read shows up as the
-   frame's backdrop colour. */
+   the picture follows v: the address step is 32, which leaves v at $3F20, a
+   mirror of $3F00. Every pixel is that palette value and a substituted read
+   shows up as the frame's backdrop colour. */
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +36,8 @@ static nesturbator *make(void)
 static size_t build_read_image(uint8_t *image, size_t cap, uint8_t prg_byte)
 {
     static const uint8_t program[] = {
+        0xa9u, 0x04u,        /* LDA #$04: $2007 steps v by 32 */
+        0x8du, 0x00u, 0x20u, /* STA $2000 */
         0xa9u, 0x3fu,        /* LDA #$3F */
         0x8du, 0x06u, 0x20u, /* STA $2006 */
         0xa9u, 0x00u,        /* LDA #$00 */

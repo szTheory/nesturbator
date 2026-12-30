@@ -195,6 +195,12 @@ nesturbator_status nesturbator_reset(nesturbator *inst)
     inst->bus.controller_shift[1] = 0u;
     inst->bus.oam_dma_pending = 0u;
     nesturbator__ppu_reset(inst);
+    /* A board wired to the reset line changes its own register before the CPU reads the vector
+       through it (mapper.h). */
+    if (inst->map.ops.reset != NULL) {
+        inst->map.ops.reset(inst);
+        inst->map.ops.rebuild(inst);
+    }
     /* The seven CPU reset cycles still advance the PAL sample clock. Route
        those samples into the bounded synth ring; no frame buffer is emitted
        by this reset call, and apu_end_frame drains zero staged samples. */

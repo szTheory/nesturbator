@@ -187,6 +187,33 @@ static int mmc5(const char *dir, const char *name)
     return write_image(dir, name, image, size);
 }
 
+/* A legacy mapper 71 image with CHR RAM. The last 16 KiB bank is fixed at
+   $C000, so a JMP to itself at its start is the entry. */
+static int camerica(const char *dir, const char *name)
+{
+    static const uint8_t jump[] = {0x4cu, 0x00u, 0xc0u}; /* JMP $C000 */
+    static uint8_t image[16u + 2u * INES_PRG_BANK];
+    struct ines_segment segment;
+    struct ines_spec spec;
+    size_t size;
+
+    segment.prg_offset = INES_PRG_BANK;
+    segment.bytes = jump;
+    segment.len = sizeof jump;
+    memset(&spec, 0, sizeof spec);
+    spec.mapper = 71u;
+    spec.prg_16k = 2u;
+    spec.segments = &segment;
+    spec.segment_count = 1u;
+    spec.nmi_vector = 0xc000u;
+    spec.reset_vector = 0xc000u;
+    spec.irq_vector = 0xc000u;
+    size = ines_build(image, sizeof image, &spec);
+    if (size == 0u)
+        return 0;
+    return write_image(dir, name, image, size);
+}
+
 static int gxrom(const char *dir, const char *name, uint8_t timing)
 {
     static const uint8_t jump[] = {0x4cu, 0x00u, 0x80u}; /* JMP $8000 */
@@ -224,6 +251,7 @@ int main(int argc, char **argv)
         !mmc5(argv[2], "Game (Europe) MMC5.nes") || !mmc5(argv[2], "Game MMC5.nes") ||
         !gxrom(argv[2], "Game (Europe) GxROM.nes", 1u) ||
         !gxrom(argv[2], "Game (Europe) GxROM Name.nes", 2u) ||
+        !camerica(argv[2], "Game (Europe) Camerica.nes") ||
         !fc_gmk(argv[2], "Game (Europe) FC-GMK.nes")) {
         fprintf(stderr, "runner.region_fixture: cannot write the images\n");
         return 1;

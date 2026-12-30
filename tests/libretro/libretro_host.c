@@ -4460,10 +4460,11 @@ done:
 /* ---- --cheats: Game Genie through the module (CHEAT-01, CHEAT-02) ---- */
 
 /* The fixture is the same looping NROM program as core.cheats: it reads one
-   PRG byte and writes it to palette $3F00. Rendering stays disabled, so every
+   PRG byte and writes it to palette $3F00. Rendering stays disabled and the
+   address step is 32, which leaves v at $3F20, a mirror of $3F00, so every
    pixel is that palette entry and a substituted read changes the frame. */
 #define CHEAT_IMAGE_CAP (16u + INES_PRG_BANK + INES_CHR_BANK)
-#define CHEAT_PROGRAM_LEN 19u
+#define CHEAT_PROGRAM_LEN 24u
 #define CHEAT_READ_ADDRESS 0x91d9u
 #define CHEAT_READ_ORIGINAL 0x16u
 #define CHEAT_READ_SUBSTITUTED 0x2du
@@ -4477,6 +4478,8 @@ done:
 static size_t build_cheat_image(uint8_t *out, size_t cap, uint16_t address, uint8_t prg_byte)
 {
     static const uint8_t program[CHEAT_PROGRAM_LEN] = {
+        0xa9u, 0x04u,        /* LDA #$04: $2007 steps v by 32 */
+        0x8du, 0x00u, 0x20u, /* STA $2000 */
         0xa9u, 0x3fu,        /* LDA #$3F */
         0x8du, 0x06u, 0x20u, /* STA $2006 */
         0xa9u, 0x00u,        /* LDA #$00 */
@@ -4491,8 +4494,8 @@ static size_t build_cheat_image(uint8_t *out, size_t cap, uint16_t address, uint
     size_t offset;
 
     memcpy(code, program, sizeof code);
-    code[11] = (uint8_t)(address & 0xffu);
-    code[12] = (uint8_t)(address >> 8);
+    code[16] = (uint8_t)(address & 0xffu);
+    code[17] = (uint8_t)(address >> 8);
     memset(&spec, 0, sizeof spec);
     spec.prg_16k = 1u;
     spec.chr_8k = 1u;

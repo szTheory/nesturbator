@@ -27,6 +27,10 @@
 #define HM_PRG_RAM_Y 48
 #define HM_TEXT_X 16
 #define HM_TEXT_CELLS 28
+/* The screen's first line, nametable row 4 (y 32), starts at column 2 with the
+   detected mapper number in three digits, as in "118 T*SROM (MMC3)" (read off
+   the result screen of the committed M118 image). */
+#define HM_MAPPER_Y 32
 
 /* Holy Mapperel font, zlib, (c) Damian Yerrick. Index 0-9 then A-F. Bit 7 is
    the leftmost pixel. Rows 5-7 are blank. These are the combined bit planes of
@@ -205,6 +209,27 @@ static inline int hm_decode(const uint8_t *rgb, uint16_t *code)
 {
     int digit[4];
     return hm_decode_digits(rgb, code, digit);
+}
+
+/* Compares the detected mapper number with want, three decimal digits, and
+   writes the number read into got, with '?' for a cell that is not a digit.
+   Returns 0 when they are equal, 1 when the screen shows another number and 2
+   when the frame is not a result screen or a digit cell is unreadable. */
+static inline int hm_check_mapper(const uint8_t *rgb, const char *want, char got[4])
+{
+    int k;
+    int ok =
+        hm_cell(rgb, HM_ANCHOR_D_X, HM_ROW_Y) == 13 && hm_cell(rgb, HM_ANCHOR_E_X, HM_ROW_Y) == 14;
+    for (k = 0; k < 3; k++) {
+        int d = hm_cell(rgb, HM_TEXT_X + 8 * k, HM_MAPPER_Y);
+        got[k] = d >= 0 && d <= 9 ? (char)('0' + d) : '?';
+        ok = ok && d >= 0 && d <= 9;
+    }
+    got[3] = '\0';
+    if (!ok) {
+        return 2;
+    }
+    return strcmp(got, want) == 0 ? 0 : 1;
 }
 
 #endif /* NESTURBATOR_HM_DECODE_H */

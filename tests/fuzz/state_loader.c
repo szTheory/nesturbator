@@ -1,7 +1,8 @@
 /* Fuzz and replay the public save-state load path (Phase 13, D-30 to D-35).
  *
- * Input: byte 0 bits 0-4 pick one of seventeen synthetic carts (seven boards with a smallest
- * and largest image, FC-GMK, and the two Japanese-board maximum images), bit 5 selects raw mode,
+ * Input: byte 0 bits 0-4 pick one of twenty-three synthetic carts (seven boards with a smallest
+ * and largest image, FC-GMK, and a maximum image for each of the two Japanese boards and for
+ * mappers 71, 118, 37, 47, 119 and the default mapper 69 board), bit 5 selects raw mode,
  * bits 6-7 the length mode
  * (exact, one byte short, one byte long, header only; the mode is the 2-bit value modulo 4).
  * Bytes 1 onwards are patches, three bytes each: a little-endian offset (taken modulo the
@@ -33,8 +34,7 @@
 #define NESTURBATOR_REPLAY_NAME NT_REPLAY_NAME
 #define NESTURBATOR_REPLAY_EXTRA_MAIN 1
 
-#define NT_CART_COUNT 17u
-#define NT_FC_GMK_MAPPER 69u
+#define NT_CART_COUNT 23u
 #define NT_HEADER 64u
 #define NT_FRAMES 2u
 #define NT_PAD 0xa5u
@@ -50,28 +50,35 @@ struct nt_cart {
     uint8_t mapper;
     uint8_t prg_16k;
     uint8_t chr_8k; /* 0 is CHR RAM */
+    uint8_t board;  /* NESTURBATOR_BOARD_*: FC-GMK shares mapper 69 with the default board */
 };
 
 /* Small is the least PRG and CHR the board accepts; maximum is the most the loader accepts for
  * the board, in the iNES 1 header this harness writes. */
 static const struct nt_cart nt_carts[] = {
-    {"m0-small", 0u, 1u, 1u},
-    {"m0-max", 0u, 2u, 1u},
-    {"m1-small", 1u, 2u, 1u},
-    {"m1-max", 1u, 32u, 0u},
-    {"m2-small", 2u, 1u, 0u},
-    {"m2-max", 2u, 255u, 1u},
-    {"m3-small", 3u, 1u, 1u},
-    {"m3-max", 3u, 2u, 4u},
-    {"m4-small", 4u, 1u, 1u},
-    {"m4-max", 4u, 32u, 32u},
-    {"m7-small", 7u, 2u, 0u},
-    {"m7-max", 7u, 8u, 0u},
-    {"fc-gmk", NT_FC_GMK_MAPPER, 16u, 16u},
-    {"m5-small", 5u, 1u, 1u},
-    {"m5-max", 5u, 128u, 128u},
-    {"m33-max", 33u, 32u, 64u},
-    {"m23-max", 23u, 16u, 64u},
+    {"m0-small", 0u, 1u, 1u, NESTURBATOR_BOARD_DEFAULT},
+    {"m0-max", 0u, 2u, 1u, NESTURBATOR_BOARD_DEFAULT},
+    {"m1-small", 1u, 2u, 1u, NESTURBATOR_BOARD_DEFAULT},
+    {"m1-max", 1u, 32u, 0u, NESTURBATOR_BOARD_DEFAULT},
+    {"m2-small", 2u, 1u, 0u, NESTURBATOR_BOARD_DEFAULT},
+    {"m2-max", 2u, 255u, 1u, NESTURBATOR_BOARD_DEFAULT},
+    {"m3-small", 3u, 1u, 1u, NESTURBATOR_BOARD_DEFAULT},
+    {"m3-max", 3u, 2u, 4u, NESTURBATOR_BOARD_DEFAULT},
+    {"m4-small", 4u, 1u, 1u, NESTURBATOR_BOARD_DEFAULT},
+    {"m4-max", 4u, 32u, 32u, NESTURBATOR_BOARD_DEFAULT},
+    {"m7-small", 7u, 2u, 0u, NESTURBATOR_BOARD_DEFAULT},
+    {"m7-max", 7u, 8u, 0u, NESTURBATOR_BOARD_DEFAULT},
+    {"fc-gmk", 69u, 16u, 16u, NESTURBATOR_BOARD_FC_GMK},
+    {"m5-small", 5u, 1u, 1u, NESTURBATOR_BOARD_DEFAULT},
+    {"m5-max", 5u, 128u, 128u, NESTURBATOR_BOARD_DEFAULT},
+    {"m33-max", 33u, 32u, 64u, NESTURBATOR_BOARD_DEFAULT},
+    {"m23-max", 23u, 16u, 64u, NESTURBATOR_BOARD_DEFAULT},
+    {"m71-max", 71u, 16u, 0u, NESTURBATOR_BOARD_DEFAULT},
+    {"m118-max", 118u, 32u, 16u, NESTURBATOR_BOARD_DEFAULT},
+    {"m37-max", 37u, 16u, 32u, NESTURBATOR_BOARD_DEFAULT},
+    {"m47-max", 47u, 16u, 32u, NESTURBATOR_BOARD_DEFAULT},
+    {"m119-max", 119u, 32u, 8u, NESTURBATOR_BOARD_DEFAULT},
+    {"m69-max", 69u, 32u, 32u, NESTURBATOR_BOARD_DEFAULT},
 };
 _Static_assert(sizeof nt_carts / sizeof nt_carts[0] == NT_CART_COUNT, "cart count");
 
@@ -189,7 +196,7 @@ static const uint8_t *nt_cart_image(unsigned index, size_t *size)
             nt_fail("out of memory building a cart");
         nt_image_size = total;
         nt_image_cart = index;
-        if (cart->mapper == NT_FC_GMK_MAPPER) {
+        if (cart->board == NESTURBATOR_BOARD_FC_GMK) {
             if (total != FC_GMK_FIXTURE_IMAGE_SIZE)
                 nt_fail("FC-GMK cart size differs from its fixture");
             fc_gmk_fixture_make(nt_image);
@@ -225,7 +232,7 @@ static nesturbator *nt_new(unsigned cart)
     NT_METRIC_OPERATION("nesturbator_create");
     if (nesturbator_create(&config, &inst) != NESTURBATOR_OK)
         nt_fail("create");
-    if (nt_carts[cart].mapper == NT_FC_GMK_MAPPER) {
+    if (nt_carts[cart].board == NESTURBATOR_BOARD_FC_GMK) {
         NT_METRIC_OPERATION("nesturbator_load_cartridge_board");
         if (nesturbator_load_cartridge_board(inst, image, size, NESTURBATOR_BOARD_FC_GMK,
                                              NESTURBATOR_REGION_PREFERENCE_NTSC) != NESTURBATOR_OK)
@@ -687,9 +694,10 @@ static int nt_check_seeds(const char *dir, int argc, char **argv)
                         seeds[i].name);
                 bad = 1;
             }
-            if (strcmp(seeds[i].name, "valid-fc-gmk") == 0 &&
-                nt_last_board != NESTURBATOR_BOARD_FC_GMK) {
-                fprintf(stderr, NT_REPLAY_NAME ": valid-fc-gmk did not save as FC-GMK\n");
+            /* The valid seeds lead the list in cart order. */
+            if (nt_last_board != nt_carts[i].board) {
+                fprintf(stderr, NT_REPLAY_NAME ": seed saved as the wrong board: %s\n",
+                        seeds[i].name);
                 bad = 1;
             }
         }

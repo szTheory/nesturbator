@@ -887,13 +887,34 @@ static void detect_sprite_zero_hit(struct nesturbator *nes, uint32_t x)
         ppu->status |= 0x40u;
 }
 
+/* Palette RAM has 32 bytes; $3F10/$14/$18/$1C mirror universal entries 0/4/8/12.
+   [NESdev Wiki, PPU palettes; HWP.07] */
+static uint8_t palette_read(struct nesturbator__ppu *ppu, uint16_t addr)
+{
+    uint16_t index = (uint16_t)((addr - 0x3f00u) & 0x1fu);
+    if ((index & 0x13u) == 0x10u)
+        index &= 0x0fu;
+    return (uint8_t)(ppu->palette[index] & 0x3fu);
+}
+
 static uint16_t compose_pixel(struct nesturbator *nes, uint32_t x)
 {
     uint8_t bg_opaque = 0u;
     uint16_t bg = background_color(nes, x, &bg_opaque);
     struct nesturbator__ppu *ppu = &nes->ppu;
-    if ((ppu->mask & 0x10u) == 0u || (x < 8u && (ppu->mask & 0x04u) == 0u))
+    if ((ppu->mask & 0x10u) == 0u || (x < 8u && (ppu->mask & 0x04u) == 0u)) {
+        /* Backdrop override: with both layers off and v in $3F00-$3FFF, the chip shows the
+           entry at v in place of entry 0, under the same greyscale and emphasis bits. The test
+           sits on this path so that a picture with sprites on does not pay for it.
+           [NESdev Wiki, PPU palettes, Backdrop override] */
+        if ((ppu->mask & 0x18u) == 0u && (ppu->v & 0x3f00u) == 0x3f00u) {
+            uint8_t value = palette_read(ppu, ppu->v);
+            if ((ppu->mask & 1u) != 0u)
+                value &= 0x30u;
+            return (uint16_t)(value | (uint16_t)((ppu->mask >> 5) & 7u) << 6);
+        }
         return bg;
+    }
     if (ppu->spr_live == 0u)
         return bg;
     uint64_t out = (ppu->spr_lo | ppu->spr_hi) & ppu->spr_halted;
@@ -910,16 +931,6 @@ static uint16_t compose_pixel(struct nesturbator *nes, uint32_t x)
     if ((ppu->mask & 1u) != 0u)
         value &= 0x30u;
     return (uint16_t)(value | (uint16_t)((ppu->mask >> 5) & 7u) << 6);
-}
-
-/* Palette RAM has 32 bytes; $3F10/$14/$18/$1C mirror universal entries 0/4/8/12.
-   [NESdev Wiki, PPU palettes; HWP.07] */
-static uint8_t palette_read(struct nesturbator__ppu *ppu, uint16_t addr)
-{
-    uint16_t index = (uint16_t)((addr - 0x3f00u) & 0x1fu);
-    if ((index & 0x13u) == 0x10u)
-        index &= 0x0fu;
-    return (uint8_t)(ppu->palette[index] & 0x3fu);
 }
 
 uint8_t nesturbator__ppu_fetch_slow(struct nesturbator *nes, uint16_t addr, uint8_t source,

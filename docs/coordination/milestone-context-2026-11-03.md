@@ -413,3 +413,14 @@ Nesturbator v0.1.46 as the latest published release and defers a bump because
 v2.6 changes no core audio or input API. No Nesturbator provider gap is known.
 Its pin refresh, wasm32 consumer check and player qualification remain
 LibFuturo's.
+
+## v34 opening
+
+v34 (2026-12-28) adds the standard mapper 69 board, mappers 37, 47, 118, 119
+and 71, and the palette colour shown while rendering is off. The save-state
+format moves once, so states from v0.1.55 will be refused. Battery saves stay
+compatible.
+
+LibFuturo at `dc8647c5` lists v0.1.55 as its first NES upgrade candidate. No
+Nesturbator provider gap is known. Its pin refresh, consumer checks and player
+qualification remain LibFuturo's.

@@ -329,6 +329,10 @@ struct nesturbator__cartridge {
     uint8_t *save;       /* the battery span: prg_ram + V, or NULL */
     size_t save_size;    /* N */
     size_t chr_size;     /* CHR-ROM size the loader validated, or 8192 for CHR-RAM */
+    /* The writable CHR RAM and its size, or NULL and 0: chr itself on a CHR RAM board, and a
+       buffer of its own beside CHR ROM on mapper 119. */
+    uint8_t *chr_ram;
+    size_t chr_ram_size;
     uint8_t chr_is_ram;
     uint8_t m2_delta; /* additional half-master ticks per M2 interval */
     uint8_t region;   /* enum nesturbator_region; NTSC when no cartridge is loaded */
@@ -378,7 +382,8 @@ struct nesturbator {
     void *transition_sink_context;
     struct nesturbator__ppu ppu;
     struct nesturbator__cartridge cart;
-    struct nesturbator__mapper mapper; /* board registers: kept by a soft reset */
+    struct nesturbator__mapper mapper; /* board registers: a soft reset keeps them, except
+                                          where the board has ops.reset */
     struct nesturbator__map map;       /* derived pages, rebuilt by mapper_load */
     /* CPU bus cycles run since load: kept by nesturbator_reset, zeroed by load
        and unload. Unlike ticks / 24 it is correct on every region (D-04). A
