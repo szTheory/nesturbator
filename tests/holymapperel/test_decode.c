@@ -206,6 +206,43 @@ static void test_cases(void)
     CHECK_EQ_U64(hm_decode(frame, &code), 0);
 }
 
+static void mapper_screen(int d0, int d1, int d2)
+{
+    screen(0, 0, 0, 0);
+    paint(HM_TEXT_X, HM_MAPPER_Y, d0, 0xf0, 0xe0, 0xd0);
+    paint(HM_TEXT_X + 8, HM_MAPPER_Y, d1, 0xf0, 0xe0, 0xd0);
+    paint(HM_TEXT_X + 16, HM_MAPPER_Y, d2, 0xf0, 0xe0, 0xd0);
+}
+
+static void test_mapper(void)
+{
+    char got[4];
+
+    mapper_screen(1, 1, 8);
+    CHECK_EQ_U64(hm_check_mapper(frame, "118", got), 0);
+    CHECK(strcmp(got, "118") == 0);
+    /* A digit string that differs from the screen is refused. */
+    CHECK_EQ_U64(hm_check_mapper(frame, "119", got), 1);
+    CHECK_EQ_U64(hm_check_mapper(frame, "018", got), 1);
+    mapper_screen(0, 0, 4);
+    CHECK_EQ_U64(hm_check_mapper(frame, "118", got), 1);
+    CHECK(strcmp(got, "004") == 0);
+    CHECK_EQ_U64(hm_check_mapper(frame, "004", got), 0);
+
+    /* A hex digit is not part of a mapper number. */
+    mapper_screen(1, 1, 10);
+    CHECK_EQ_U64(hm_check_mapper(frame, "118", got), 2);
+    CHECK(strcmp(got, "11?") == 0);
+
+    /* The right digits without the result screen's anchor are not a reading. */
+    mapper_screen(1, 1, 8);
+    paint(HM_ANCHOR_D_X, HM_ROW_Y, 13, 0x10, 0x20, 0x30);
+    CHECK_EQ_U64(hm_check_mapper(frame, "118", got), 2);
+    fill(0, 0, 0);
+    CHECK_EQ_U64(hm_check_mapper(frame, "118", got), 2);
+    CHECK(strcmp(got, "???") == 0);
+}
+
 static void test_ppm(void)
 {
     static uint8_t file[HM_HEADER_SIZE + HM_RGB_SIZE];
@@ -271,6 +308,7 @@ int main(int argc, char **argv)
     }
     test_cases();
     test_text_row();
+    test_mapper();
     test_ppm();
     CHECK_DONE();
 }

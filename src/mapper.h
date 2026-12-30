@@ -19,7 +19,8 @@
    FC-GMK hooks also clear nes->apu.mixed_level_valid when the expansion level
    may have changed. A member is called only when its watch bit is set, never
    chosen by a NULL test, so a board leaves the members it does not watch
-   NULL. */
+   NULL. The one exception is reset, which follows no bus event and has no watch
+   bit: nesturbator_reset calls it when it is not NULL. */
 #ifndef NESTURBATOR_MAPPER_H
 #define NESTURBATOR_MAPPER_H
 
@@ -90,6 +91,10 @@ struct nesturbator__mapper_ops {
     uint8_t (*ppu_fetch)(struct nesturbator *nes, uint16_t addr, uint8_t source, uint8_t value);
     /* A nametable or attribute write to a table mapped to ExRAM or fill. */
     void (*ppu_nt_write)(struct nesturbator *nes, uint16_t addr, uint8_t value);
+    /* The console's reset line, for a board that is wired to it: nesturbator_reset calls this
+       after the PPU reset and before the CPU reads the reset vector, then rebuild. NULL on every
+       other board, whose registers a reset keeps. */
+    void (*reset)(struct nesturbator *nes);
 };
 
 struct nesturbator__psg_5b {
@@ -130,6 +135,12 @@ struct nesturbator__mapper {
         struct {
             uint8_t bank; /* xxxM xPPP: the raw written byte */
         } axrom;
+        /* Mapper 71: the 16 KiB bank at $8000, the low four bits of the last
+           write to $C000-$FFFF, and the mirroring choice (0 header, 1 and 2
+           one-screen page 0 and 1). */
+        struct {
+            uint8_t prg, mirror;
+        } camerica;
         /* Zero is the power-on state, so the loader's memset needs no init write
            (D-16). control_x holds Control XOR $0C, so zero is the power-on Control
            $0C: PRG mode 3, one-screen lower, 8 KiB CHR (NESdev Wiki "MMC1").
@@ -148,11 +159,13 @@ struct nesturbator__mapper {
            need RAM to work without a write (D-08). latch, counter, reload and
            irq_enable are the scanline counter. a12 is the board's own last A12 level
            and low_cycle is nes->cpu_cycle at its last A12 fall, zero meaning low
-           since load. nesturbator_reset keeps every field: the cartridge sees no
-           reset line. */
+           since load. outer is the block register of the multicarts, mappers 37
+           and 47, zero at power-on and on every other MMC3 board. nesturbator_reset
+           keeps every field but outer: the MMC3 sees no reset line. */
         struct {
             uint8_t select, r[8], mirror, a001_x, latch, counter, reload, irq_enable, a12;
             uint64_t low_cycle;
+            uint8_t outer;
         } mmc3;
         /* MMC2 mapper 9: PRG selector, four CHR selectors, mirror bit and the
            two FE/FD latches. These eight bounded bytes are serialized in order. */
@@ -191,6 +204,14 @@ struct nesturbator__mapper {
             uint8_t irq_control;
             struct nesturbator__psg_5b psg;
         } fc_gmk;
+        /* Mapper 69 on the default board, the FME-7 without the 5B's sound:
+           the command register, the whole command $8 byte, three 6-bit PRG
+           banks, eight CHR banks, the arrangement and the IRQ counter. */
+        struct {
+            uint16_t irq_counter;
+            uint8_t command, prg_low, prg[3], chr[8], mirror;
+            uint8_t irq_control;
+        } fme7;
         /* MMC5 mapper 5: the bounded register set this project claims. The
            loader seeds the documented power-on values; every other field is
            zero from the loader's memset. chr[] holds the stored 10-bit CHR
@@ -253,11 +274,27 @@ void nesturbator__mapper_cnrom_ops(struct nesturbator__mapper_ops *out);
 /* Fills out with the AxROM board (src/mapper_axrom.c). */
 void nesturbator__mapper_axrom_ops(struct nesturbator__mapper_ops *out);
 
+/* Fills out with the mapper 71 (Camerica) board (src/mapper_camerica.c). */
+void nesturbator__mapper_camerica_ops(struct nesturbator__mapper_ops *out);
+
 /* Fills out with the MMC1 board (src/mapper_mmc1.c). */
 void nesturbator__mapper_mmc1_ops(struct nesturbator__mapper_ops *out);
 
 /* Fills out with the MMC3 board (src/mapper_mmc3.c). */
 void nesturbator__mapper_mmc3_ops(struct nesturbator__mapper_ops *out);
+
+/* Fills out with mapper 118, the MMC3 with CHR-driven nametables
+   (src/mapper_mmc3.c). */
+void nesturbator__mapper_txsrom_ops(struct nesturbator__mapper_ops *out);
+
+/* Fills out with mapper 119, the MMC3 with CHR ROM and CHR RAM
+   (src/mapper_mmc3.c). */
+void nesturbator__mapper_tqrom_ops(struct nesturbator__mapper_ops *out);
+
+/* Fill out with mappers 37 and 47, the MMC3 multicarts with an outer block
+   register (src/mapper_mmc3.c). */
+void nesturbator__mapper_m37_ops(struct nesturbator__mapper_ops *out);
+void nesturbator__mapper_m47_ops(struct nesturbator__mapper_ops *out);
 
 /* Fills out with the bounded NTSC MMC2 board (src/mapper_mmc2.c). */
 void nesturbator__mapper_mmc2_ops(struct nesturbator__mapper_ops *out);
@@ -275,6 +312,8 @@ void nesturbator__mapper_colordreams_ops(struct nesturbator__mapper_ops *out);
 void nesturbator__mapper_nina_ops(struct nesturbator__mapper_ops *out);
 void nesturbator__mapper_j87_ops(struct nesturbator__mapper_ops *out);
 void nesturbator__mapper_gxrom_ops(struct nesturbator__mapper_ops *out);
+/* Fills out with the default mapper 69 board (src/mapper_fme7.c). */
+void nesturbator__mapper_fme7_ops(struct nesturbator__mapper_ops *out);
 void nesturbator__mapper_fc_gmk_ops(struct nesturbator__mapper_ops *out);
 uint32_t nesturbator__mapper_fc_gmk_audio_level(const struct nesturbator *nes);
 

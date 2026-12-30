@@ -5,7 +5,11 @@
    exit-0 path prints "code 0000 (".
    holymapperel-decode --prg-ram FILE.ppm: reads the PRG RAM text row (y 48,
    from x 16) and prints holymapperel: prg ram "<text>"; exit 0, or 2 when a
-   cell is unreadable or the input is not a 256x240 P6 image. */
+   cell is unreadable or the input is not a 256x240 P6 image.
+   holymapperel-decode --mapper NNN FILE.ppm: reads the three digits of the
+   detected mapper number and prints holymapperel: mapper "<digits>"; exit 0
+   when they equal NNN, 1 when they differ and 2 when there is no result screen,
+   a digit is unreadable or the input is not a 256x240 P6 image. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,14 +35,19 @@ int main(int argc, char **argv)
     int k;
     int prg_ram = 0;
     const char *path;
+    const char *mapper = NULL;
 
-    if (argc == 3 && strcmp(argv[1], "--prg-ram") == 0) {
+    if (argc == 4 && strcmp(argv[1], "--mapper") == 0 && strlen(argv[2]) == 3u &&
+        strspn(argv[2], "0123456789") == 3u) {
+        mapper = argv[2];
+        path = argv[3];
+    } else if (argc == 3 && strcmp(argv[1], "--prg-ram") == 0) {
         prg_ram = 1;
         path = argv[2];
     } else if (argc == 2) {
         path = argv[1];
     } else {
-        fprintf(stderr, "usage: holymapperel-decode [--prg-ram] FILE.ppm\n");
+        fprintf(stderr, "usage: holymapperel-decode [--prg-ram | --mapper NNN] FILE.ppm\n");
         return 2;
     }
     f = fopen(path, "rb");
@@ -64,6 +73,13 @@ int main(int argc, char **argv)
         free(buf);
         printf("holymapperel: prg ram \"%s\"\n", text);
         return ok ? 0 : 2;
+    }
+    if (mapper != NULL) {
+        char got[4];
+        status = hm_check_mapper(rgb, mapper, got);
+        free(buf);
+        printf("holymapperel: mapper \"%s\"\n", got);
+        return status;
     }
     status = hm_decode_digits(rgb, &code, digit);
     free(buf);

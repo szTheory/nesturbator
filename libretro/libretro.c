@@ -159,7 +159,7 @@ static struct retro_core_option_v2_definition core_definitions[] = {
      .default_value = "Auto"},
     {.key = NT_BOARD_OPTION_KEY,
      .desc = "Cartridge board",
-     .info = "Applied when content loads. FC-GMK selects the bounded NTSC mapper 69 profile.",
+     .info = "Applied when content loads. FC-GMK is the NTSC mapper 69 board with 5B sound.",
      .values = {{.value = "default", .label = "Default"}, {.value = "fc-gmk", .label = "FC-GMK"}},
      .default_value = "default"},
     {0}};

@@ -24,7 +24,6 @@
 #include "state.h"
 
 #define STATE_HEADER_SIZE 64u
-#define STATE_CHR_RAM_SIZE 8192u
 /* Ceiling on the header's ticks: thousands of years of emulated time, far from 2^64 wrapping. */
 #define STATE_TICKS_MAX (UINT64_C(1) << 62)
 
@@ -554,8 +553,7 @@ size_t nesturbator_state_size(const nesturbator *inst)
     /* SIZE and WRITE only read through the field pointers, and the instance is not a const
        object, so this cast is defined (Pitfall P15). */
     body_io(&io, (struct nesturbator *)inst);
-    return STATE_HEADER_SIZE + io.n + inst->cart.prg_ram_size +
-           (inst->cart.chr_is_ram != 0u ? STATE_CHR_RAM_SIZE : 0u);
+    return STATE_HEADER_SIZE + io.n + inst->cart.prg_ram_size + inst->cart.chr_ram_size;
 }
 
 size_t nesturbator__state_bounds(const struct nesturbator *inst,
@@ -607,8 +605,8 @@ nesturbator_status nesturbator_save_state(const nesturbator *inst, void *buf, si
         memcpy(io.w, inst->cart.prg_ram, inst->cart.prg_ram_size);
         io.w += inst->cart.prg_ram_size;
     }
-    if (inst->cart.chr_is_ram != 0u)
-        memcpy(io.w, inst->cart.chr, STATE_CHR_RAM_SIZE);
+    if (inst->cart.chr_ram != NULL)
+        memcpy(io.w, inst->cart.chr_ram, inst->cart.chr_ram_size);
     put_le(b + H_STATE_CRC, state_crc(b, size), 4u);
     return NESTURBATOR_OK;
 }
@@ -694,8 +692,8 @@ nesturbator_status nesturbator_load_state(nesturbator *inst, const void *buf, si
         memcpy(inst->cart.prg_ram, ram, inst->cart.prg_ram_size);
         ram += inst->cart.prg_ram_size;
     }
-    if (inst->cart.chr_is_ram != 0u)
-        memcpy(inst->cart.chr, ram, STATE_CHR_RAM_SIZE);
+    if (inst->cart.chr_ram != NULL)
+        memcpy(inst->cart.chr_ram, ram, inst->cart.chr_ram_size);
     /* Rebuild the pages from the restored registers. The identity check above matched the loaded
        board, so a board exists and this cannot return 0. */
     (void)nesturbator__mapper_load(inst);

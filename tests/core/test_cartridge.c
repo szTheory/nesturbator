@@ -641,8 +641,8 @@ static const struct mmc3_row mmc3_rows[] = {
     /* refuse: four-screen boards */
     {"mmc3-four-screen",      4, 0, 0, 128, 128, 0, 0, 0, M3_FOUR, 0, 0, 0, 0, BAD_},
     {"mmc3-four-screen-nes2", 4, 0, 1, 128, 128, 0, 0, 0, M3_FOUR, 0, 0, 0, 0, BAD_},
-    /* refuse: the MMC3 neighbours, which stay out */
-    {"mapper-118",         118, 0, 1, 128, 128, 0, 0, 0, 0, 0, 0, 0, 0, BAD_},
+    /* refuse: the MMC3 neighbours, which stay out, and a mapper 119 image with more
+       CHR ROM than TQROM takes (test_m119_admission names the cause) */
     {"mapper-119",         119, 0, 1, 128, 128, 0, 0, 0, 0, 0, 0, 0, 0, BAD_},
     {"mapper-206",         206, 0, 1, 128, 128, 0, 0, 0, 0, 0, 0, 0, 0, BAD_},
     {"mapper-249",         249, 0, 1, 128, 128, 0, 0, 0, 0, 0, 0, 0, 0, BAD_},
@@ -812,7 +812,8 @@ static void test_board_switch_matches_profiles(void)
         int has = nesturbator__mapper_ops_for((uint16_t)id, NESTURBATOR_BOARD_DEFAULT, &ops);
         int want = id == 0u || id == 1u || id == 2u || id == 3u || id == 4u || id == 5u ||
                    id == 7u || id == 9u || id == 11u || id == 23u || id == 33u || id == 66u ||
-                   id == 79u || id == 87u;
+                   id == 37u || id == 47u || id == 69u || id == 71u || id == 79u || id == 87u ||
+                   id == 118u || id == 119u;
         CHECK_EQ_U64(has, want);
         if (has) {
             boarded++;
@@ -823,13 +824,16 @@ static void test_board_switch_matches_profiles(void)
             CHECK(ops.state != NULL);
         }
     }
-    CHECK_EQ_U64(boarded, 14u);
-    struct nesturbator__mapper_ops ops;
+    CHECK_EQ_U64(boarded, 20u);
+    struct nesturbator__mapper_ops ops, plain;
     memset(&ops, 0, sizeof ops);
+    memset(&plain, 0, sizeof plain);
     CHECK(nesturbator__mapper_ops_for(69u, NESTURBATOR_BOARD_FC_GMK, &ops) == 1);
     CHECK(ops.init != NULL && ops.rebuild != NULL && ops.state != NULL);
     CHECK(nesturbator__mapper_ops_for(0u, NESTURBATOR_BOARD_FC_GMK, &ops) == 0);
-    CHECK(nesturbator__mapper_ops_for(69u, NESTURBATOR_BOARD_DEFAULT, &ops) == 0);
+    /* Mapper 69 has its own code on each board. */
+    CHECK(nesturbator__mapper_ops_for(69u, NESTURBATOR_BOARD_DEFAULT, &plain) == 1);
+    CHECK(plain.cpu_write != ops.cpu_write && plain.state != ops.state);
 }
 /* D-08, D-09, C3: unload returns the instance to the state create gave it. */
 #define UF_W 256u
@@ -1357,7 +1361,176 @@ static void test_fcgmk_explicit_admission(void)
     CHECK_EQ_U64(c.allocs, allocations + 1u);
     CHECK(memcmp(&before, machine, sizeof before) == 0);
 
+    /* The same bytes load on the default board at PAL (D-01). */
+    make_fcgmk_image(0);
+    CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, fcgmk_image, FCGMK_IMAGE_SIZE,
+                                                   NESTURBATOR_REGION_PREFERENCE_PAL),
+                 NESTURBATOR_OK);
+    CHECK_EQ_U64(machine->mapper.board, NESTURBATOR_BOARD_DEFAULT);
+    CHECK_EQ_U64(nesturbator_get_region(inst), NESTURBATOR_REGION_PAL);
+
     nesturbator_destroy(inst);
+}
+
+/* Mapper 69 on both boards: the default board's sizes, RAM and the NTSC
+   refusal of the FC-GMK shape (D-01, D-06), and the FC-GMK profile unchanged. */
+static void test_m69_admission(void)
+{
+    static uint8_t image[16u + INES_TRAINER_SIZE + 64u * INES_PRG_BANK + 64u * INES_CHR_BANK];
+    static const uint8_t trainer[INES_TRAINER_SIZE] = {0x6du};
+#define M69_OK NESTURBATOR_CART_CHECK_OK
+#define M69_RANGE NESTURBATOR_CART_CHECK_MAPPER_RANGE
+#define M69_RAM NESTURBATOR_CART_CHECK_PROFILE_RAM
+#define M69_BATTERY NESTURBATOR_CART_CHECK_PROFILE_BATTERY
+#define M69_PRG NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE
+#define M69_CHR NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE
+    static const struct {
+        const char *label;
+        uint8_t nes2, submapper, prg_16k, chr_8k, battery, work_ram, nv_ram, has_trainer;
+        enum nesturbator_cartridge_check ntsc, pal;
+        uint32_t ram, save;
+    } rows[] = {
+        /* iNES 1 gets 8 KiB, battery-backed with flag 6 bit 1. */
+        {"ines1", 0, 0, 8, 16, 0, 0, 0, 0, M69_OK, M69_OK, 8192u, 0u},
+        {"ines1-battery", 0, 0, 8, 16, 1, 0, 0, 0, M69_OK, M69_OK, 8192u, 8192u},
+        {"nes2-no-ram", 1, 0, 8, 16, 0, 0, 0, 0, M69_OK, M69_OK, 0u, 0u},
+        {"nes2-work", 1, 0, 8, 16, 0, 7, 0, 0, M69_OK, M69_OK, 8192u, 0u},
+        {"nes2-battery", 1, 0, 8, 16, 1, 0, 7, 0, M69_OK, M69_OK, 8192u, 8192u},
+        {"work-4k", 1, 0, 8, 16, 0, 6, 0, 0, M69_RAM, M69_RAM, 0u, 0u},
+        {"work-16k", 1, 0, 8, 16, 0, 8, 0, 0, M69_RAM, M69_RAM, 0u, 0u},
+        {"nvram-32k", 1, 0, 8, 16, 1, 0, 9, 0, M69_RAM, M69_RAM, 0u, 0u},
+        {"work-and-nvram", 1, 0, 8, 16, 1, 7, 7, 0, M69_RAM, M69_RAM, 0u, 0u},
+        {"battery-no-nvram", 1, 0, 8, 16, 1, 0, 0, 0, M69_BATTERY, M69_BATTERY, 0u, 0u},
+        {"nvram-no-battery", 1, 0, 8, 16, 0, 0, 7, 0, M69_BATTERY, M69_BATTERY, 0u, 0u},
+        /* 256 KiB PRG, 128 KiB CHR and no battery is the FC-GMK shape. */
+        {"ines1-gmk-shape", 0, 0, 16, 16, 0, 0, 0, 0, M69_RANGE, M69_OK, 8192u, 0u},
+        {"nes2-gmk-shape", 1, 0, 16, 16, 0, 0, 0, 0, M69_RANGE, M69_OK, 0u, 0u},
+        {"nes2-gmk-shape-work", 1, 0, 16, 16, 0, 7, 0, 0, M69_RANGE, M69_OK, 8192u, 0u},
+        {"ines1-gmk-sizes-battery", 0, 0, 16, 16, 1, 0, 0, 0, M69_OK, M69_OK, 8192u, 8192u},
+        {"prg-32k-chr-8k", 0, 0, 2, 1, 0, 0, 0, 0, M69_OK, M69_OK, 8192u, 0u},
+        {"prg-128k-chr-256k", 0, 0, 8, 32, 0, 0, 0, 0, M69_OK, M69_OK, 8192u, 0u},
+        {"prg-256k-chr-256k", 0, 0, 16, 32, 0, 0, 0, 0, M69_OK, M69_OK, 8192u, 0u},
+        {"prg-512k-chr-256k", 0, 0, 32, 32, 0, 0, 0, 0, M69_OK, M69_OK, 8192u, 0u},
+        {"prg-16k", 0, 0, 1, 16, 0, 0, 0, 0, M69_PRG, M69_PRG, 0u, 0u},
+        {"prg-96k", 0, 0, 6, 16, 0, 0, 0, 0, M69_PRG, M69_PRG, 0u, 0u},
+        {"prg-1m", 0, 0, 64, 16, 0, 0, 0, 0, M69_PRG, M69_PRG, 0u, 0u},
+        {"chr-24k", 0, 0, 8, 3, 0, 0, 0, 0, M69_CHR, M69_CHR, 0u, 0u},
+        {"chr-512k", 0, 0, 8, 64, 0, 0, 0, 0, M69_CHR, M69_CHR, 0u, 0u},
+        {"no-chr-rom", 0, 0, 8, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM,
+         NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM, 0u, 0u},
+        {"sub1", 1, 1, 8, 16, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER,
+         NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER, 0u, 0u},
+        {"trainer", 0, 0, 8, 16, 0, 0, 0, 1, NESTURBATOR_CART_CHECK_TRAINER,
+         NESTURBATOR_CART_CHECK_TRAINER, 0u, 0u},
+    };
+    /* The FC-GMK board keeps its one shape. */
+    static const struct {
+        const char *label;
+        uint8_t nes2, prg_16k, chr_8k, battery, work_ram, nv_ram;
+        enum nesturbator_cartridge_check want;
+    } gmk_rows[] = {
+        {"gmk-ines1", 0, 16, 16, 0, 0, 0, M69_OK},
+        {"gmk-nes2", 1, 16, 16, 0, 0, 0, M69_OK},
+        {"gmk-prg-128k", 0, 8, 16, 0, 0, 0, M69_PRG},
+        {"gmk-chr-256k", 0, 16, 32, 0, 0, 0, M69_CHR},
+        {"gmk-battery", 0, 16, 16, 1, 0, 0, M69_BATTERY},
+        {"gmk-work-ram", 1, 16, 16, 0, 7, 0, M69_RAM},
+        {"gmk-nvram", 1, 16, 16, 1, 0, 7, M69_BATTERY},
+    };
+    nesturbator_config cfg;
+    nesturbator *inst = NULL;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.size = (uint32_t)sizeof cfg;
+    cfg.abi = NESTURBATOR_ABI_VERSION;
+    CHECK_EQ_U64(nesturbator_create(&cfg, &inst), NESTURBATOR_OK);
+    if (inst == NULL)
+        return;
+    for (size_t i = 0u; i < sizeof rows / sizeof rows[0]; ++i) {
+        const struct ines_spec spec = {
+            .mapper = 69u,
+            .nes2 = rows[i].nes2,
+            .submapper = rows[i].submapper,
+            .prg_16k = rows[i].prg_16k,
+            .chr_8k = rows[i].chr_8k,
+            .battery = rows[i].battery,
+            .prg_ram_shift = rows[i].work_ram,
+            .prg_nvram_shift = rows[i].nv_ram,
+            .trainer = rows[i].has_trainer != 0u ? trainer : NULL,
+            .reset_vector = 0x8000u,
+        };
+        const size_t size = ines_build(image, sizeof image, &spec);
+        CHECK(size != 0u);
+        for (int pal = 0; pal < 2; ++pal) {
+            /* A NES 2.0 header declares its timing, so a PAL row declares PAL. */
+            if (rows[i].nes2 != 0u)
+                image[12] = (uint8_t)pal;
+            const enum nesturbator_region_preference preference =
+                pal != 0 ? NESTURBATOR_REGION_PREFERENCE_PAL : NESTURBATOR_REGION_PREFERENCE_AUTO;
+            const enum nesturbator_cartridge_check want = pal != 0 ? rows[i].pal : rows[i].ntsc;
+            nesturbator_cartridge_check_info info = {.size = (uint32_t)sizeof info};
+            CHECK_EQ_U64(nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_DEFAULT,
+                                                           preference,
+                                                           NESTURBATOR_LOAD_MODE_REGIONAL, &info),
+                         NESTURBATOR_OK);
+            if (info.check != (uint32_t)want)
+                fprintf(stderr, "mapper 69 row %s pal=%d: check %u\n", rows[i].label, pal,
+                        (unsigned)info.check);
+            CHECK_EQ_U64(info.check, want);
+            CHECK_EQ_U64(info.mapper, 69u);
+            CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, image, size, preference),
+                         want == M69_OK ? NESTURBATOR_OK : NESTURBATOR_ERR_CARTRIDGE);
+            if (want == M69_OK) {
+                CHECK_EQ_U64(nesturbator_get_region(inst),
+                             pal != 0 ? NESTURBATOR_REGION_PAL : NESTURBATOR_REGION_NTSC);
+                CHECK_EQ_U64(inst->mapper.board, NESTURBATOR_BOARD_DEFAULT);
+                CHECK_EQ_U64(inst->cart.prg_ram_size, rows[i].ram);
+                CHECK_EQ_U64(inst->cart.save_size, rows[i].save);
+            }
+        }
+    }
+    /* A dual-region header follows the preference, on either side of the rule. */
+    {
+        const struct ines_spec spec = {
+            .mapper = 69u, .nes2 = 1u, .prg_16k = 16u, .chr_8k = 16u, .reset_vector = 0x8000u};
+        const size_t size = ines_build(image, sizeof image, &spec);
+        image[12] = 2u;
+        CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, image, size,
+                                                       NESTURBATOR_REGION_PREFERENCE_NTSC),
+                     NESTURBATOR_ERR_CARTRIDGE);
+        CHECK_EQ_U64(
+            nesturbator_load_cartridge_region(inst, image, size, NESTURBATOR_REGION_PREFERENCE_PAL),
+            NESTURBATOR_OK);
+    }
+    for (size_t i = 0u; i < sizeof gmk_rows / sizeof gmk_rows[0]; ++i) {
+        const struct ines_spec spec = {
+            .mapper = 69u,
+            .nes2 = gmk_rows[i].nes2,
+            .prg_16k = gmk_rows[i].prg_16k,
+            .chr_8k = gmk_rows[i].chr_8k,
+            .battery = gmk_rows[i].battery,
+            .prg_ram_shift = gmk_rows[i].work_ram,
+            .prg_nvram_shift = gmk_rows[i].nv_ram,
+            .reset_vector = 0x8000u,
+        };
+        const size_t size = ines_build(image, sizeof image, &spec);
+        CHECK(size != 0u);
+        nesturbator_cartridge_check_info info = {.size = (uint32_t)sizeof info};
+        CHECK_EQ_U64(nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_FC_GMK,
+                                                       NESTURBATOR_REGION_PREFERENCE_AUTO,
+                                                       NESTURBATOR_LOAD_MODE_REGIONAL, &info),
+                     NESTURBATOR_OK);
+        if (info.check != (uint32_t)gmk_rows[i].want)
+            fprintf(stderr, "mapper 69 row %s: check %u\n", gmk_rows[i].label,
+                    (unsigned)info.check);
+        CHECK_EQ_U64(info.check, gmk_rows[i].want);
+    }
+    nesturbator_destroy(inst);
+#undef M69_OK
+#undef M69_RANGE
+#undef M69_RAM
+#undef M69_BATTERY
+#undef M69_PRG
+#undef M69_CHR
 }
 
 static void test_nes2_byte15_is_ignored(void)
@@ -1429,6 +1602,361 @@ static void test_nes2_byte15_is_ignored(void)
     }
 }
 
+/* Mapper 71: the accepted shapes, at both timings, and each refusal by its own
+   cause. */
+static void test_m71_admission(void)
+{
+    static uint8_t image[16u + 32u * INES_PRG_BANK + INES_CHR_BANK];
+    static const uint8_t trainer[INES_TRAINER_SIZE] = {0x6du};
+    static const struct {
+        const char *label;
+        uint8_t nes2, submapper, prg_16k, chr_8k, battery, work_ram, has_trainer;
+        enum nesturbator_cartridge_check want;
+    } rows[] = {
+        {"ines1-32k", 0u, 0u, 2u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK},
+        {"ines1-256k", 0u, 0u, 16u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK},
+        {"nes2-sub0", 1u, 0u, 8u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK},
+        {"nes2-sub1", 1u, 1u, 8u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK},
+        {"sub2", 1u, 2u, 8u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER},
+        {"trainer", 0u, 0u, 8u, 0u, 0u, 0u, 1u, NESTURBATOR_CART_CHECK_TRAINER},
+        {"battery", 0u, 0u, 8u, 0u, 1u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_BATTERY},
+        {"work-ram", 1u, 0u, 8u, 0u, 0u, 7u, 0u, NESTURBATOR_CART_CHECK_PROFILE_RAM},
+        {"chr-rom", 0u, 0u, 8u, 1u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM},
+        {"prg-16k", 0u, 0u, 1u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE},
+        {"prg-96k", 0u, 0u, 6u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE},
+        {"prg-512k", 0u, 0u, 32u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE},
+    };
+    nesturbator_config cfg;
+    nesturbator *inst = NULL;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.size = (uint32_t)sizeof cfg;
+    cfg.abi = NESTURBATOR_ABI_VERSION;
+    CHECK_EQ_U64(nesturbator_create(&cfg, &inst), NESTURBATOR_OK);
+    if (inst == NULL)
+        return;
+    for (size_t i = 0u; i < sizeof rows / sizeof rows[0]; ++i) {
+        const struct ines_spec spec = {
+            .mapper = 71u,
+            .nes2 = rows[i].nes2,
+            .submapper = rows[i].submapper,
+            .prg_16k = rows[i].prg_16k,
+            .chr_8k = rows[i].chr_8k,
+            .battery = rows[i].battery,
+            .prg_ram_shift = rows[i].work_ram,
+            .trainer = rows[i].has_trainer != 0u ? trainer : NULL,
+            .reset_vector = 0x8000u,
+        };
+        const size_t size = ines_build(image, sizeof image, &spec);
+        CHECK(size != 0u);
+        for (int pal = 0; pal < 2; ++pal) {
+            /* A NES 2.0 header declares its timing, and a PAL request against an NTSC
+               declaration is a region conflict before any board check. */
+            if (rows[i].nes2 != 0u)
+                image[12] = (uint8_t)pal;
+            const enum nesturbator_region_preference preference =
+                pal != 0 ? NESTURBATOR_REGION_PREFERENCE_PAL : NESTURBATOR_REGION_PREFERENCE_AUTO;
+            const int ok = rows[i].want == NESTURBATOR_CART_CHECK_OK;
+            nesturbator_cartridge_check_info info = {.size = (uint32_t)sizeof info};
+            CHECK_EQ_U64(nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_DEFAULT,
+                                                           preference,
+                                                           NESTURBATOR_LOAD_MODE_REGIONAL, &info),
+                         NESTURBATOR_OK);
+            if (info.check != (uint32_t)rows[i].want)
+                fprintf(stderr, "mapper 71 row %s pal=%d: check %u\n", rows[i].label, pal,
+                        (unsigned)info.check);
+            CHECK_EQ_U64(info.check, rows[i].want);
+            CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, image, size, preference),
+                         ok ? NESTURBATOR_OK : NESTURBATOR_ERR_CARTRIDGE);
+            if (ok)
+                CHECK_EQ_U64(nesturbator_get_region(inst),
+                             pal != 0 ? NESTURBATOR_REGION_PAL : NESTURBATOR_REGION_NTSC);
+        }
+    }
+    nesturbator_destroy(inst);
+}
+
+/* Mapper 118: the MMC3 shapes less CHR above 128 KiB and CHR RAM, submapper 0
+   only and no trainer, at both timings. */
+static void test_m118_admission(void)
+{
+    static uint8_t image[16u + INES_TRAINER_SIZE + 64u * INES_PRG_BANK + 32u * INES_CHR_BANK];
+    static const uint8_t trainer[INES_TRAINER_SIZE] = {0x6du};
+    static const struct {
+        const char *label;
+        uint8_t nes2, submapper, prg_16k, chr_8k, battery, work_ram, nv_ram, has_trainer;
+        enum nesturbator_cartridge_check want;
+        uint16_t ram, save; /* bytes of PRG RAM and of its battery span */
+    } rows[] = {
+        {"ines1", 0u, 0u, 8u, 16u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK, 8192u, 0u},
+        {"ines1-battery", 0u, 0u, 8u, 16u, 1u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK, 8192u, 8192u},
+        {"prg-32k-chr-8k", 0u, 0u, 2u, 1u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK, 8192u, 0u},
+        {"prg-512k", 0u, 0u, 32u, 16u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK, 8192u, 0u},
+        {"nes2-no-ram", 1u, 0u, 8u, 16u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK, 0u, 0u},
+        {"nes2-work", 1u, 0u, 8u, 16u, 0u, 7u, 0u, 0u, NESTURBATOR_CART_CHECK_OK, 8192u, 0u},
+        {"nes2-battery", 1u, 0u, 8u, 16u, 1u, 0u, 7u, 0u, NESTURBATOR_CART_CHECK_OK, 8192u, 8192u},
+        {"sub1", 1u, 1u, 8u, 16u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER, 0u, 0u},
+        {"sub4", 1u, 4u, 8u, 16u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER, 0u, 0u},
+        {"trainer", 0u, 0u, 8u, 16u, 0u, 0u, 0u, 1u, NESTURBATOR_CART_CHECK_TRAINER, 0u, 0u},
+        {"chr-ram", 0u, 0u, 8u, 0u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM, 0u, 0u},
+        {"chr-256k", 0u, 0u, 8u, 32u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE, 0u,
+         0u},
+        {"chr-24k", 0u, 0u, 8u, 3u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE, 0u,
+         0u},
+        {"prg-16k", 0u, 0u, 1u, 16u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE, 0u,
+         0u},
+        {"prg-96k", 0u, 0u, 6u, 16u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE, 0u,
+         0u},
+        {"prg-1m", 0u, 0u, 64u, 16u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE, 0u,
+         0u},
+        {"ram-16k", 1u, 0u, 8u, 16u, 0u, 8u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_RAM, 0u, 0u},
+        {"work-and-nv", 1u, 0u, 8u, 16u, 1u, 7u, 7u, 0u, NESTURBATOR_CART_CHECK_PROFILE_RAM, 0u,
+         0u},
+        {"battery-no-nvram", 1u, 0u, 8u, 16u, 1u, 7u, 0u, 0u,
+         NESTURBATOR_CART_CHECK_PROFILE_BATTERY, 0u, 0u},
+    };
+    nesturbator_config cfg;
+    nesturbator *inst = NULL;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.size = (uint32_t)sizeof cfg;
+    cfg.abi = NESTURBATOR_ABI_VERSION;
+    CHECK_EQ_U64(nesturbator_create(&cfg, &inst), NESTURBATOR_OK);
+    if (inst == NULL)
+        return;
+    for (size_t i = 0u; i < sizeof rows / sizeof rows[0]; ++i) {
+        const struct ines_spec spec = {
+            .mapper = 118u,
+            .nes2 = rows[i].nes2,
+            .submapper = rows[i].submapper,
+            .prg_16k = rows[i].prg_16k,
+            .chr_8k = rows[i].chr_8k,
+            .battery = rows[i].battery,
+            .prg_ram_shift = rows[i].work_ram,
+            .prg_nvram_shift = rows[i].nv_ram,
+            .trainer = rows[i].has_trainer != 0u ? trainer : NULL,
+            .reset_vector = 0x8000u,
+        };
+        const size_t size = ines_build(image, sizeof image, &spec);
+        CHECK(size != 0u);
+        for (int pal = 0; pal < 2; ++pal) {
+            /* A NES 2.0 header declares its timing, so a PAL row declares PAL. */
+            if (rows[i].nes2 != 0u)
+                image[12] = (uint8_t)pal;
+            const enum nesturbator_region_preference preference =
+                pal != 0 ? NESTURBATOR_REGION_PREFERENCE_PAL : NESTURBATOR_REGION_PREFERENCE_AUTO;
+            const int ok = rows[i].want == NESTURBATOR_CART_CHECK_OK;
+            nesturbator_cartridge_check_info info = {.size = (uint32_t)sizeof info};
+            CHECK_EQ_U64(nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_DEFAULT,
+                                                           preference,
+                                                           NESTURBATOR_LOAD_MODE_REGIONAL, &info),
+                         NESTURBATOR_OK);
+            if (info.check != (uint32_t)rows[i].want)
+                fprintf(stderr, "mapper 118 row %s pal=%d: check %u\n", rows[i].label, pal,
+                        (unsigned)info.check);
+            CHECK_EQ_U64(info.check, rows[i].want);
+            CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, image, size, preference),
+                         ok ? NESTURBATOR_OK : NESTURBATOR_ERR_CARTRIDGE);
+            if (ok) {
+                CHECK_EQ_U64(nesturbator_get_region(inst),
+                             pal != 0 ? NESTURBATOR_REGION_PAL : NESTURBATOR_REGION_NTSC);
+                CHECK_EQ_U64(inst->cart.prg_ram_size, rows[i].ram);
+                CHECK_EQ_U64(inst->cart.save_size, rows[i].save);
+            }
+        }
+    }
+    nesturbator_destroy(inst);
+}
+
+/* The MMC3 multicarts take one shape: submapper 0, 256 KiB of PRG ROM and of
+   CHR ROM, no RAM of any kind, no battery and no trainer. Mapper 37 is admitted
+   at both timings; mapper 47 has no PAL admission (D-03), so its good rows
+   expect the PAL-board cause under PAL. */
+static void test_multicart_admission(uint16_t mapper, int pal_admitted)
+{
+    static uint8_t image[16u + INES_TRAINER_SIZE + 32u * INES_PRG_BANK + 64u * INES_CHR_BANK];
+    static const uint8_t trainer[INES_TRAINER_SIZE] = {0x6du};
+    static const struct {
+        const char *label;
+        uint8_t nes2, submapper, prg_16k, chr_8k, battery, work_ram, nv_ram, has_trainer;
+        enum nesturbator_cartridge_check want;
+    } rows[] = {
+        {"ines1", 0u, 0u, 16u, 32u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK},
+        {"nes2", 1u, 0u, 16u, 32u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_OK},
+        {"sub1", 1u, 1u, 16u, 32u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER},
+        {"prg-128k", 0u, 0u, 8u, 32u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE},
+        {"prg-512k", 0u, 0u, 32u, 32u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE},
+        {"chr-128k", 0u, 0u, 16u, 16u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE},
+        {"chr-512k", 0u, 0u, 16u, 64u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE},
+        {"chr-ram", 0u, 0u, 16u, 0u, 0u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM},
+        {"battery", 0u, 0u, 16u, 32u, 1u, 0u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_BATTERY},
+        {"work-ram", 1u, 0u, 16u, 32u, 0u, 7u, 0u, 0u, NESTURBATOR_CART_CHECK_PROFILE_RAM},
+        {"nvram", 1u, 0u, 16u, 32u, 0u, 0u, 7u, 0u, NESTURBATOR_CART_CHECK_PROFILE_RAM},
+        {"trainer", 0u, 0u, 16u, 32u, 0u, 0u, 0u, 1u, NESTURBATOR_CART_CHECK_TRAINER},
+    };
+    nesturbator_config cfg;
+    nesturbator *inst = NULL;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.size = (uint32_t)sizeof cfg;
+    cfg.abi = NESTURBATOR_ABI_VERSION;
+    CHECK_EQ_U64(nesturbator_create(&cfg, &inst), NESTURBATOR_OK);
+    if (inst == NULL)
+        return;
+    for (size_t i = 0u; i < sizeof rows / sizeof rows[0]; ++i) {
+        const struct ines_spec spec = {
+            .mapper = mapper,
+            .nes2 = rows[i].nes2,
+            .submapper = rows[i].submapper,
+            .prg_16k = rows[i].prg_16k,
+            .chr_8k = rows[i].chr_8k,
+            .battery = rows[i].battery,
+            .prg_ram_shift = rows[i].work_ram,
+            .prg_nvram_shift = rows[i].nv_ram,
+            .trainer = rows[i].has_trainer != 0u ? trainer : NULL,
+            .reset_vector = 0x8000u,
+        };
+        const size_t size = ines_build(image, sizeof image, &spec);
+        CHECK(size != 0u);
+        for (int pal = 0; pal < 2; ++pal) {
+            /* A NES 2.0 header declares its timing, so a PAL row declares PAL. */
+            if (rows[i].nes2 != 0u)
+                image[12] = (uint8_t)pal;
+            const enum nesturbator_region_preference preference =
+                pal != 0 ? NESTURBATOR_REGION_PREFERENCE_PAL : NESTURBATOR_REGION_PREFERENCE_AUTO;
+            /* The board's own checks come before the PAL list. */
+            const enum nesturbator_cartridge_check want =
+                rows[i].want == NESTURBATOR_CART_CHECK_OK && pal != 0 && !pal_admitted
+                    ? NESTURBATOR_CART_CHECK_PAL_BOARD
+                    : rows[i].want;
+            const int ok = want == NESTURBATOR_CART_CHECK_OK;
+            nesturbator_cartridge_check_info info = {.size = (uint32_t)sizeof info};
+            CHECK_EQ_U64(nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_DEFAULT,
+                                                           preference,
+                                                           NESTURBATOR_LOAD_MODE_REGIONAL, &info),
+                         NESTURBATOR_OK);
+            if (info.check != (uint32_t)want)
+                fprintf(stderr, "mapper %u row %s pal=%d: check %u\n", (unsigned)mapper,
+                        rows[i].label, pal, (unsigned)info.check);
+            CHECK_EQ_U64(info.check, want);
+            CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, image, size, preference),
+                         ok ? NESTURBATOR_OK : NESTURBATOR_ERR_CARTRIDGE);
+            if (ok) {
+                CHECK_EQ_U64(nesturbator_get_region(inst),
+                             pal != 0 ? NESTURBATOR_REGION_PAL : NESTURBATOR_REGION_NTSC);
+                CHECK_EQ_U64(inst->cart.prg_ram_size, 0u);
+                CHECK_EQ_U64(inst->cart.save_size, 0u);
+            }
+        }
+    }
+    nesturbator_destroy(inst);
+}
+
+/* Mapper 119, TQROM: CHR ROM of 8 to 64 KiB and 8 KiB of CHR RAM beside it,
+   PRG of 32 to 512 KiB, submapper 0, no PRG RAM, battery or trainer, at both
+   timings. An iNES 1 header implies the CHR RAM; a NES 2.0 header declares it. */
+static void test_m119_admission(void)
+{
+    static uint8_t image[16u + INES_TRAINER_SIZE + 64u * INES_PRG_BANK + 16u * INES_CHR_BANK];
+    static const uint8_t trainer[INES_TRAINER_SIZE] = {0x6du};
+    static const struct {
+        const char *label;
+        uint8_t nes2, submapper, prg_16k, chr_8k, chr_ram, chr_nv, battery, work_ram, nv_ram;
+        uint8_t has_trainer;
+        enum nesturbator_cartridge_check want;
+    } rows[] = {
+        {"ines1", 0, 0, 8, 8, 0, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_OK},
+        {"nes2", 1, 0, 8, 8, 7, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_OK},
+        {"prg-32k-chr-8k", 0, 0, 2, 1, 0, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_OK},
+        {"prg-512k", 1, 0, 32, 8, 7, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_OK},
+        {"nes2-no-chr-ram", 1, 0, 8, 8, 0, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM},
+        {"chr-ram-4k", 1, 0, 8, 8, 6, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_CHR_RAM_SHAPE},
+        {"chr-ram-16k", 1, 0, 8, 8, 8, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_CHR_RAM_SHAPE},
+        {"chr-nvram", 1, 0, 8, 8, 7, 7, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_PROFILE_RAM},
+        {"sub1", 1, 1, 8, 8, 7, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER},
+        {"trainer", 0, 0, 8, 8, 0, 0, 0, 0, 0, 1, NESTURBATOR_CART_CHECK_TRAINER},
+        {"battery", 0, 0, 8, 8, 0, 0, 1, 0, 0, 0, NESTURBATOR_CART_CHECK_PROFILE_BATTERY},
+        {"work-ram", 1, 0, 8, 8, 7, 0, 0, 7, 0, 0, NESTURBATOR_CART_CHECK_PROFILE_RAM},
+        {"nvram", 1, 0, 8, 8, 7, 0, 0, 0, 7, 0, NESTURBATOR_CART_CHECK_PROFILE_RAM},
+        {"prg-16k", 0, 0, 1, 8, 0, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE},
+        {"prg-96k", 0, 0, 6, 8, 0, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE},
+        {"prg-1m", 0, 0, 64, 8, 0, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE},
+        {"chr-128k", 0, 0, 8, 16, 0, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE},
+        {"chr-24k", 0, 0, 8, 3, 0, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE},
+        {"no-chr-rom", 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE},
+        /* The fuzz corpus image mapper-119: the size is named before the CHR RAM. */
+        {"corpus", 1, 0, 8, 16, 0, 0, 0, 0, 0, 0, NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE},
+    };
+    nesturbator_config cfg;
+    nesturbator *inst = NULL;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.size = (uint32_t)sizeof cfg;
+    cfg.abi = NESTURBATOR_ABI_VERSION;
+    CHECK_EQ_U64(nesturbator_create(&cfg, &inst), NESTURBATOR_OK);
+    if (inst == NULL)
+        return;
+    for (size_t i = 0u; i < sizeof rows / sizeof rows[0]; ++i) {
+        const struct ines_spec spec = {
+            .mapper = 119u,
+            .nes2 = rows[i].nes2,
+            .submapper = rows[i].submapper,
+            .prg_16k = rows[i].prg_16k,
+            .chr_8k = rows[i].chr_8k,
+            .battery = rows[i].battery,
+            .prg_ram_shift = rows[i].work_ram,
+            .prg_nvram_shift = rows[i].nv_ram,
+            .chr_ram_shift = rows[i].chr_ram,
+            .chr_nvram_shift = rows[i].chr_nv,
+            .trainer = rows[i].has_trainer != 0u ? trainer : NULL,
+            .reset_vector = 0x8000u,
+        };
+        const size_t size = ines_build(image, sizeof image, &spec);
+        CHECK(size != 0u);
+        for (int pal = 0; pal < 2; ++pal) {
+            /* A NES 2.0 header declares its timing, so a PAL row declares PAL. */
+            if (rows[i].nes2 != 0u)
+                image[12] = (uint8_t)pal;
+            const enum nesturbator_region_preference preference =
+                pal != 0 ? NESTURBATOR_REGION_PREFERENCE_PAL : NESTURBATOR_REGION_PREFERENCE_AUTO;
+            const int ok = rows[i].want == NESTURBATOR_CART_CHECK_OK;
+            nesturbator_cartridge_check_info info = {.size = (uint32_t)sizeof info};
+            CHECK_EQ_U64(nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_DEFAULT,
+                                                           preference,
+                                                           NESTURBATOR_LOAD_MODE_REGIONAL, &info),
+                         NESTURBATOR_OK);
+            if (info.check != (uint32_t)rows[i].want)
+                fprintf(stderr, "mapper 119 row %s pal=%d: check %u\n", rows[i].label, pal,
+                        (unsigned)info.check);
+            CHECK_EQ_U64(info.check, rows[i].want);
+            CHECK_EQ_U64(nesturbator_load_cartridge_region(inst, image, size, preference),
+                         ok ? NESTURBATOR_OK : NESTURBATOR_ERR_CARTRIDGE);
+            if (ok) {
+                CHECK_EQ_U64(nesturbator_get_region(inst),
+                             pal != 0 ? NESTURBATOR_REGION_PAL : NESTURBATOR_REGION_NTSC);
+                CHECK_EQ_U64(inst->cart.chr_size, (size_t)rows[i].chr_8k * INES_CHR_BANK);
+                CHECK_EQ_U64(inst->cart.chr_ram_size, 8192u);
+                CHECK_EQ_U64(inst->cart.chr_is_ram, 0u);
+                CHECK_EQ_U64(inst->cart.prg_ram_size, 0u);
+                CHECK_EQ_U64(inst->cart.save_size, 0u);
+            }
+        }
+    }
+    /* CHR RAM beside CHR ROM stays refused on every other board. */
+    {
+        const struct ines_spec spec = {.mapper = 4u,
+                                       .nes2 = 1u,
+                                       .prg_16k = 8u,
+                                       .chr_8k = 8u,
+                                       .chr_ram_shift = 7u,
+                                       .reset_vector = 0x8000u};
+        const size_t size = ines_build(image, sizeof image, &spec);
+        nesturbator_cartridge_check_info info = {.size = (uint32_t)sizeof info};
+        CHECK_EQ_U64(nesturbator_check_cartridge_image(image, size, NESTURBATOR_BOARD_DEFAULT,
+                                                       NESTURBATOR_REGION_PREFERENCE_AUTO,
+                                                       NESTURBATOR_LOAD_MODE_REGIONAL, &info),
+                     NESTURBATOR_OK);
+        CHECK_EQ_U64(info.check, NESTURBATOR_CART_CHECK_CHR_RAM_SHAPE);
+    }
+    nesturbator_destroy(inst);
+}
+
 int main(void)
 {
     test_formats_and_lifetime();
@@ -1449,5 +1977,11 @@ int main(void)
     test_unload_equals_fresh();
     test_fcgmk_explicit_admission();
     test_nes2_byte15_is_ignored();
+    test_m71_admission();
+    test_m118_admission();
+    test_multicart_admission(37u, 1);
+    test_multicart_admission(47u, 0);
+    test_m119_admission();
+    test_m69_admission();
     CHECK_DONE();
 }

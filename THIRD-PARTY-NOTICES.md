@@ -79,7 +79,7 @@ SOFTWARE.
 
 ## Holy Mapperel
 
-Test ROMs for the mapper 1, 2, 3, 4 and 7 boards, unmodified, under `tests/roms/hm/`.
+Test ROMs for the mapper 1, 2, 3, 4, 7, 11, 66, 69 and 118 boards, unmodified, under `tests/roms/hm/`.
 
 - Upstream: https://github.com/pinobatch/holy-mapperel (c) Damian Yerrick
 - Release: v0.02, asset `holy-mapperel-bin-0.02.7z`, 17964 bytes
@@ -98,6 +98,9 @@ Test ROMs for the mapper 1, 2, 3, 4 and 7 boards, unmodified, under `tests/roms/
   - `M1_P512K_CR8K_S8K.nes` SHA-256 c3f239ea8f2fa1023a272b5e1b5add884b583e79ffd6487771cc53a1f4566b5c
   - `M4_P128K_CR8K.nes` SHA-256 edb301630dae50a8470c1fb914f436434a150c886d9537d072275b751a9b4125
   - `M4_P256K_C256K.nes` SHA-256 278041824af3a0530d6a1367fa1a1d3bb544d2dd1e97ad8372673f7fe0379b17
+  - `M118_P128K_C64K.nes` SHA-256 a8439589f83ae14c66c53dbfea3b139c6b9dd7f22b44ec24108b0655e0979cfd
+  - `M69_P128K_C64K_W8K.nes` SHA-256 212497a73e3164d27b7b43227bc71abb529c07dae09602068761f983e9696f5b
+  - `M69_P128K_C64K_S8K.nes` SHA-256 c913e1e1c27df0f2cff0d31a1b4310626a77894bb2fdb1e8623f35827ecd153c
 
 The test decoder in `tests/holymapperel/` carries the ROM's 8x8 font as a
 table (tiles $30-$39 and $01-$06); the font is Holy Mapperel's.

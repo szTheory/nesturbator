@@ -1,9 +1,9 @@
 # Registered CTest inventory, generated from ctest --show-only=json-v1.
 # Do not edit by hand. Regenerate with:
-#   cmake --preset ci && cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=844 -DOPTIONAL_NAMES=phase2.outcomes.self_test -DMODE=update -P tests/cmake/test_inventory.cmake
-# Cap: 844
-# Live count at generation: 839
-# Headroom: 5
+#   cmake --preset ci && cmake -DCTEST=$(command -v ctest) -DBUILD=build/ci -DINVENTORY=tests/cmake/test-inventory.txt -DCAP=907 -DOPTIONAL_NAMES=phase2.outcomes.self_test -DMODE=update -P tests/cmake/test_inventory.cmake
+# Cap: 907
+# Live count at generation: 904
+# Headroom: 3
 # Shrink trigger: at milestone close, lower CAP to the live count plus 5 and regenerate this file.
 accuracy.scoreboard
 accuracy.scoreboard.ci_empty_baseline_rejected
@@ -30,6 +30,12 @@ accuracycoin.report_fresh
 accuracycoin.report_scratch
 accuracycoin.tracer
 accuracycoin.v5_targets
+boards.negative.m118
+boards.negative.m119
+boards.negative.m37
+boards.negative.m47
+boards.negative.m69
+boards.negative.m71
 bus.unit
 ci.session_inventory
 ci.session_shards.self_test
@@ -48,6 +54,7 @@ core.interrupt_entry
 core.interrupt_state
 core.irq_poll
 core.mapper
+core.mapper_boards
 core.mapper_discrete
 core.mapper_japanese
 core.mapper_latch
@@ -71,6 +78,8 @@ core.state_fork.M4_P256K_C256K
 core.state_fork.M7_P128K_CR8K
 core.state_fork.dabg
 core.state_fork.entry
+core.state_fork.m119
+core.state_fork.m69
 core.state_fork.mmc5
 core.state_fork.nmi
 core.state_fork.runner
@@ -367,6 +376,12 @@ holymapperel.glyphs
 holymapperel.m11.decode
 holymapperel.m11.dump
 holymapperel.m11.prgram
+holymapperel.m118hm.decode
+holymapperel.m118hm.dump
+holymapperel.m118hm.mapper
+holymapperel.m118hm.prgram
+holymapperel.m118m4.dump
+holymapperel.m118m4.mapper
 holymapperel.m1sgrom.decode
 holymapperel.m1sgrom.dump
 holymapperel.m1sgrom.prgram
@@ -414,6 +429,19 @@ holymapperel.m4w8k.prgram
 holymapperel.m66.decode
 holymapperel.m66.dump
 holymapperel.m66.prgram
+holymapperel.m69s8k.mapper
+holymapperel.m69s8k.run1.decode
+holymapperel.m69s8k.run1.dump
+holymapperel.m69s8k.run1.prgram
+holymapperel.m69s8k.run1.sav
+holymapperel.m69s8k.run1.sav_copy
+holymapperel.m69s8k.run2.decode
+holymapperel.m69s8k.run2.dump
+holymapperel.m69s8k.run2.prgram
+holymapperel.m69w8k.decode
+holymapperel.m69w8k.dump
+holymapperel.m69w8k.mapper
+holymapperel.m69w8k.prgram
 holymapperel.m7.decode
 holymapperel.m7.dump
 holymapperel.m7.prgram
@@ -429,8 +457,14 @@ latch.claims
 latch.claims.self_test
 latch.fixture_identity
 latch.fixture_identity.j87
+latch.fixture_identity.m118
+latch.fixture_identity.m119
 latch.fixture_identity.m23
 latch.fixture_identity.m33
+latch.fixture_identity.m37
+latch.fixture_identity.m47
+latch.fixture_identity.m69
+latch.fixture_identity.m71
 latch.negative.admission
 latch.negative.m11
 latch.negative.m23
@@ -454,6 +488,11 @@ libretro.no_quirks
 libretro.parity.dabg
 libretro.parity.j87
 libretro.parity.m11
+libretro.parity.m118
+libretro.parity.m118.pal
+libretro.parity.m118hm
+libretro.parity.m119
+libretro.parity.m119.pal
 libretro.parity.m1sgrom
 libretro.parity.m1sjrom
 libretro.parity.m1skrom
@@ -464,13 +503,23 @@ libretro.parity.m2
 libretro.parity.m23
 libretro.parity.m3
 libretro.parity.m33
+libretro.parity.m37
+libretro.parity.m37.pal
+libretro.parity.m47
 libretro.parity.m4tkrom.run1
 libretro.parity.m4tkrom.run2
 libretro.parity.m4tnrom
 libretro.parity.m4txrom
 libretro.parity.m4w8k
 libretro.parity.m66
+libretro.parity.m69
+libretro.parity.m69.pal
+libretro.parity.m69s8k.run1
+libretro.parity.m69s8k.run2
+libretro.parity.m69w8k
 libretro.parity.m7
+libretro.parity.m71
+libretro.parity.m71.pal
 libretro.parity.mmc5
 libretro.parity.mmc5.pal
 libretro.parity.nesrunner.boot
@@ -538,6 +587,8 @@ policy.no-skip
 policy.no-skip.self_test
 policy.rom_hash_coverage
 policy.rom_hash_coverage.self_test
+ppu.backdrop_override
+ppu.backdrop_override.negative
 ppu.dataport
 ppu.fetch
 ppu.irq_split
@@ -623,8 +674,19 @@ runner.boot_to_play
 runner.dump
 runner.dump.dabg
 runner.dump.j87
+runner.dump.m118
+runner.dump.m118.pal
+runner.dump.m119
+runner.dump.m119.pal
 runner.dump.m23
 runner.dump.m33
+runner.dump.m37
+runner.dump.m37.pal
+runner.dump.m47
+runner.dump.m69
+runner.dump.m69.pal
+runner.dump.m71
+runner.dump.m71.pal
 runner.dump.mmc5
 runner.dump.mmc5.pal
 runner.dump.nesrunner.boot
@@ -639,6 +701,8 @@ runner.exit.help
 runner.exit.table
 runner.exit.usage
 runner.fc_gmk.default
+runner.fc_gmk.europe
+runner.fc_gmk.pal
 runner.fc_gmk.refusal
 runner.fc_gmk.selection
 runner.fc_gmk.usage
@@ -666,6 +730,7 @@ runner.region.mmc5_pal_option
 runner.region.name_ntsc
 runner.region.name_pal
 runner.region.name_pal_m66
+runner.region.name_pal_m71
 runner.region.name_pal_mmc2
 runner.region.name_pal_mmc5
 runner.region.option_ntsc

@@ -28,15 +28,24 @@ See [archive contents and installation](#downloads-and-archives) and
 
 - **NTSC** supports bounded iNES 1.0 and NES 2.0 profiles for mappers
   0 (NROM), 1 (MMC1), 2 (UxROM), 3 (CNROM), 4 (MMC3), 5 (MMC5), 7 (AxROM),
-  9 (MMC2), 11 (Color Dreams), 66 (GxROM), 79 (NINA-003-006) and 87 (J87). In C, use `nesturbator_load_cartridge` for the
-  ordinary NTSC path. Check the [board and layout limits](#the-runner) for your image.
+  9 (MMC2), 11 (Color Dreams), 23 (VRC2/VRC4), 33 (TC0190), 37 and 47 (MMC3
+  multicarts), 66 (GxROM), 69 (Sunsoft FME-7), 71 (Camerica), 79 (NINA-003-006),
+  87 (J87), 118 (TxSROM) and 119 (TQROM). In C, use
+  `nesturbator_load_cartridge` for the ordinary NTSC path. Check the [board and layout limits](#the-runner) for your image.
+  Tests show that the boards for mappers 37, 47, 69, 71, 118 and 119 load and
+  follow their documented behaviour; no particular commercial game on them is
+  claimed to play until it has been measured.
 - **PAL** supports mapper/submapper pairs 0/0, 1/0, 2/0, 2/1, 3/0, 3/1,
-  4/0, 5/0, 7/0, 9/0, 11/0, 11/1, 11/2, 66/0, 79/0 and 87/0, subject to the same board and layout checks. In C, call
+  4/0, 5/0, 7/0, 9/0, 11/0, 11/1, 11/2, 37/0, 66/0, 69/0, 71/0, 71/1, 79/0, 87/0,
+  118/0 and 119/0,
+  subject to the same board and layout checks. In C, call
   `nesturbator_load_cartridge_region` with a PAL preference or Auto for an
   explicitly PAL image. See [regional cartridge admission](#regional-cartridge-admission)
   for metadata rules, preference conflicts, and Dendy refusal.
 - **Sunsoft 5B (FC-GMK)** is an explicit NTSC selection for the
-  [bounded mapper 69 cartridge profile](#sunsoft-5b-fc-gmk).
+  [bounded mapper 69 cartridge profile](#sunsoft-5b-fc-gmk), the one that plays
+  the 5B's sound. The other [mapper 69 cartridges](#sunsoft-fme-7-mapper-69)
+  load on the default board.
 
 The runner (`--region auto|ntsc|pal`) and RetroArch (**Region preference**)
 default to Auto. An explicit choice always wins. Otherwise Auto reads a
@@ -98,9 +107,9 @@ on standard error; in RetroArch it is one warning-level on-screen message.
 
 ## Save compatibility
 
-The current implementation uses ABI 1, behavior revision 31, and native snapshot state format 16.
+The current implementation uses ABI 1, behavior revision 32, and native snapshot state format 17.
 A snapshot must match the loaded ROM, mapper/submapper, selected board and resolved region.
-The core refuses formats 1 through 15 and provides no converter. A snapshot records the
+The core refuses formats 1 through 16 and provides no converter. A snapshot records the
 behavior revision that wrote it. A load requires the same state format but does not compare
 the behavior revision. Resume older formats with the version that wrote them and save in-game
 before upgrading, where the game supports battery saves.
@@ -172,7 +181,7 @@ comparison still see overflow clear. This is
 not full game compatibility: cartridges load through a per-board mapper
 interface (page tables, a four-entry nametable map, a CPU-cycle-stamped write
 hook, a mapper IRQ ORed with the APU's, and PPU A12 edges reported to the
-board), with NROM, MMC1, UxROM, CNROM, MMC3, MMC5, AxROM and the bounded MMC2 profile. Revision 23 changed rendering-time `$2007` reads to use the delayed buffer load described below. Revision 22 draws sprites with eight output units whose counters keep counting while rendering is off, whose pattern bits (and the background shift registers) hold while rendering is off, and which re-arm at dot 339 only while rendering is on, which AccuracyCoin's Stale Sprite Shift Regs and Stale BG Shift Registers rows check. The pre-render line neither clears nor evaluates secondary OAM: its sprite fetch loads whatever secondary OAM holds, range-testing it on the low eight bits of the line without wrapping, so line 0 can show a stale sprite but not a hidden Y=$FF one, and dot 65 of every rendering line clears the sprite-zero flag so a stale flag cannot make a hit. Secondary OAM powers on holding `$FF` (the real power-on contents are undocumented, so this follows what the clear writes), which means rendering first enabled during the first vblank draws nothing on line 0 and, in 8x16 mode, fetches tile `$FF` on the first pre-render line, so an MMC3 sees the A12 rise there. A `$2004` read on dots 65-256 of the pre-render line returns the secondary-OAM byte at the counter, a model choice because no source states it. On an odd frame the skipped dot 340 leaves every unit drawing at dot 1 of line 0, so each unit's first pixel is drawn at x=0 and its other seven pixels stay in place (NESdev forum t=26291); the AccuracyCoin ROM comment says they shift left by one pixel, the two sources disagree, no AccuracyCoin row tells them apart, and the forum's hardware analysis is followed, which is a residual uncertainty. Turning rendering off on a visible line or the pre-render line leaves a pending OAM corruption: on the first rendering dot after it is back on, OAM row 0 (bytes 0-7) is copied over OAM row `seed` and secondary-OAM byte 0 over byte `seed`, once. The seed is the secondary-OAM address counter when the delayed $2001 change lands, counting the landing dot's own step (alignments 1 and 2, with the three-dot delay: a write on dot 7 lands on dot 10 and corrupts row 5, and AccuracyCoin lists rows 3, 4 and 5 for landing dots 7, 9 and 10). In dots 1-64 it is the clear's address (0 on dot 1, one more on each even dot); in dots 65-256 that address rounded up to a multiple of 4 (a copy on the landing dot itself is not counted, an inference with no source); in dots 257-320 the fetch loop's address; in dots 321-340 and 0 the plain address, which is 0, so nothing changes (recalled on NESdev forum t=24239, low-medium confidence). The source row is row 0 in every band, as the AccuracyCoin comment says; the NESdev Errata says "OAM1ADDR row", which differs only past row 0 in dots 65-256, and no row asserts it. A change in vblank, a change that is undone inside the three-dot delay, and the instant of the disable corrupt nothing, and a soft reset clears a pending corruption. OAMADDR and palette memory are not changed by it, and no $2003-write corruption is modelled. AccuracyCoin's OAM Corruption reports 0x01, but the ROM exercises only landing dots 7, 9 and 10, so every other landing dot, the rest of the dots 1-64 band and all of the later bands included, rests on the notes above and is an inference. The owned tests compare the core with a model written from the same notes, so they catch a slip in the code and cannot tell a wrong inference from a right one. Revision 21: sprite evaluation keeps walking primary OAM after all 64 entries, reading secondary OAM and writing nothing; secondary OAM is cleared one byte at a time on dots 1-64; a missed Y is left in secondary OAM; the ninth-sprite search advances the sprite index and byte offset together without carry and realigns after its third overflow read when that byte is out of range (an assumption); attribute bytes lose bits 2-4 on their way into secondary OAM; and a line with rendering disabled sets no sprite overflow flag. Revision 21 also changes what a `$2004` read returns while rendering, on visible lines and the pre-render line: `$FF` on dots 1-64, the byte on the sprite evaluation bus on dots 65-256, the secondary-OAM byte of the sprite being fetched on dots 257-320 (Y, tile, attributes, then X for five dots), and the byte at the secondary-OAM address on dots 321-340 and dot 0. With rendering off, and on lines 240-260, it returns primary OAM at OAMADDR with attribute bits 2-4 zero. A `$2004` write while rendering, from the CPU or from OAM DMA, stores nothing and sets OAMADDR to `(OAMADDR + 4) & 0xFC`. Sprite evaluation takes OAMADDR once, at dot 65: a later change does not move the walk, and OAMADDR does not follow it, which is a limit of this model. The sprite fetch range-tests whatever secondary OAM holds, so if rendering goes off during the clear, the secondary-OAM bytes it had not reached are range-tested and drawn (revision 22; source NESdev forum t=26291; no console test of a partial clear is known, and revision 21 had dropped those sprites as a model choice). An empty sprite slot still makes its dummy pattern fetch, with the row taken from secondary OAM, where the first empty slot holds sprite 63's Y; in 8x16 mode the fetch can read tile `$FE`, which switches the MMC2's `$1000` bank. Revision 21 came with state format 9, so save states from earlier releases do not load. Revision 20: the five unstable `SH*` stores drop the `reg & (H + 1)` AND when DMC DMA or an aborted halt stalls the dummy read, storing the register value while the page-cross high byte stays `reg & (H + 1)`, and the halt is recorded in the serialized `halted_in_read` field. Revision 19: the internal data-bus latch sits beside the external open-bus latch, `$4015` reads use the internal latch and do not drive the external bus, CPU reads and writes update both latches, an OAM DMA source read updates both latches while a DMC memory get updates the external latch only (the DMC internal latch keeps the parked read's value), the OAM and DMC activation decode uses the parked CPU address high bits with the source address low five bits, and the controller latches on the `$4016` bit-0-high write on the PUT phase. Revision 18: iNES 1 mapper 4 images keep their 8 KiB PRG RAM enabled and writable regardless of $A001. Revision 17: the corrected primary OAM address walk re-tests the copied X byte and applies the exact full-OAM2 carry, a five-bit secondary-OAM address counter and overflow latch freeze fetches on OAM2[0], a rendering-active `$2004` read during dots 321-340 returns that secondary-OAM byte, and a `$2001` rendering-enable change takes effect after the documented three-dot delay. Revision 16: the DMC reader stop one CPU clock before the reload boundary pre-arms the ordinary four-cycle PUT reload instead of cancelling it, and only a write whose own cycle is the abort's halt clock suppresses the two-or-three-clock aborted halt. Revision 15: the OAM DMA arbiter takes its source and destination slots from the global APU get/put phase, removing a locally started alternation and a tick-parity alignment that could shift a transfer by a half cycle. Revision 14 makes the DMC output unit clock continuous silent eight-bit cycles when the sample buffer is empty, so silence gates the DAC and not the bit counter, and a byte fetched by a DMC memory get is not visible to the immediately following output edge; a non-looping last byte then takes the same one-shot aborted halt as an explicit stop, fetches no phantom second byte and keeps the DMC IRQ, with the early-G ordering keeping the pinned Loop3 offsets 8/9 at 0. Revision 13 makes a DMC sample fetch use the split register decode, so a fetch ending `$15`-`$17` hits `$4015`-`$4017` while the CPU is parked in `$4000`-`$401F`. Reading `$4015` clears the frame IRQ without driving the external bus; `$4016`/`$4017` clock one controller and merge the fetched byte's D5-D7 into the open bus. Revision 12 adds the DMC reader stop two or three CPU clocks before the reload boundary, leaving one halted read with no sample fetch that a CPU write suppresses. Revision 11 makes DMC DMA during OAM DMA take an OAM get slot and cost two cycles in the interior (one or three at the end) instead of a full independent steal, while every OAM byte still transfers once and in order. Revision 10 adds a watched MMC2 pattern read that returns the selected byte before switching its CHR latch. Revision 9 retains accepted IRQs at the instruction poll; revision 8 captures rising edges on the derived PPU NMI line, and instruction-specific poll cycles decide when a captured request is serviced. A captured request survives later line deassertion. `$2002` samples bit 7 at M2 rise and the remaining status bits at M2 fall. Revision 7 clears OAMADDR during sprite tile loading
+board), with the boards listed under [Load a cartridge](#load-a-cartridge). Revision 23 changed rendering-time `$2007` reads to use the delayed buffer load described below. Revision 22 draws sprites with eight output units whose counters keep counting while rendering is off, whose pattern bits (and the background shift registers) hold while rendering is off, and which re-arm at dot 339 only while rendering is on, which AccuracyCoin's Stale Sprite Shift Regs and Stale BG Shift Registers rows check. The pre-render line neither clears nor evaluates secondary OAM: its sprite fetch loads whatever secondary OAM holds, range-testing it on the low eight bits of the line without wrapping, so line 0 can show a stale sprite but not a hidden Y=$FF one, and dot 65 of every rendering line clears the sprite-zero flag so a stale flag cannot make a hit. Secondary OAM powers on holding `$FF` (the real power-on contents are undocumented, so this follows what the clear writes), which means rendering first enabled during the first vblank draws nothing on line 0 and, in 8x16 mode, fetches tile `$FF` on the first pre-render line, so an MMC3 sees the A12 rise there. A `$2004` read on dots 65-256 of the pre-render line returns the secondary-OAM byte at the counter, a model choice because no source states it. On an odd frame the skipped dot 340 leaves every unit drawing at dot 1 of line 0, so each unit's first pixel is drawn at x=0 and its other seven pixels stay in place (NESdev forum t=26291); the AccuracyCoin ROM comment says they shift left by one pixel, the two sources disagree, no AccuracyCoin row tells them apart, and the forum's hardware analysis is followed, which is a residual uncertainty. Turning rendering off on a visible line or the pre-render line leaves a pending OAM corruption: on the first rendering dot after it is back on, OAM row 0 (bytes 0-7) is copied over OAM row `seed` and secondary-OAM byte 0 over byte `seed`, once. The seed is the secondary-OAM address counter when the delayed $2001 change lands, counting the landing dot's own step (alignments 1 and 2, with the three-dot delay: a write on dot 7 lands on dot 10 and corrupts row 5, and AccuracyCoin lists rows 3, 4 and 5 for landing dots 7, 9 and 10). In dots 1-64 it is the clear's address (0 on dot 1, one more on each even dot); in dots 65-256 that address rounded up to a multiple of 4 (a copy on the landing dot itself is not counted, an inference with no source); in dots 257-320 the fetch loop's address; in dots 321-340 and 0 the plain address, which is 0, so nothing changes (recalled on NESdev forum t=24239, low-medium confidence). The source row is row 0 in every band, as the AccuracyCoin comment says; the NESdev Errata says "OAM1ADDR row", which differs only past row 0 in dots 65-256, and no row asserts it. A change in vblank, a change that is undone inside the three-dot delay, and the instant of the disable corrupt nothing, and a soft reset clears a pending corruption. OAMADDR and palette memory are not changed by it, and no $2003-write corruption is modelled. AccuracyCoin's OAM Corruption reports 0x01, but the ROM exercises only landing dots 7, 9 and 10, so every other landing dot, the rest of the dots 1-64 band and all of the later bands included, rests on the notes above and is an inference. The owned tests compare the core with a model written from the same notes, so they catch a slip in the code and cannot tell a wrong inference from a right one. Revision 21: sprite evaluation keeps walking primary OAM after all 64 entries, reading secondary OAM and writing nothing; secondary OAM is cleared one byte at a time on dots 1-64; a missed Y is left in secondary OAM; the ninth-sprite search advances the sprite index and byte offset together without carry and realigns after its third overflow read when that byte is out of range (an assumption); attribute bytes lose bits 2-4 on their way into secondary OAM; and a line with rendering disabled sets no sprite overflow flag. Revision 21 also changes what a `$2004` read returns while rendering, on visible lines and the pre-render line: `$FF` on dots 1-64, the byte on the sprite evaluation bus on dots 65-256, the secondary-OAM byte of the sprite being fetched on dots 257-320 (Y, tile, attributes, then X for five dots), and the byte at the secondary-OAM address on dots 321-340 and dot 0. With rendering off, and on lines 240-260, it returns primary OAM at OAMADDR with attribute bits 2-4 zero. A `$2004` write while rendering, from the CPU or from OAM DMA, stores nothing and sets OAMADDR to `(OAMADDR + 4) & 0xFC`. Sprite evaluation takes OAMADDR once, at dot 65: a later change does not move the walk, and OAMADDR does not follow it, which is a limit of this model. The sprite fetch range-tests whatever secondary OAM holds, so if rendering goes off during the clear, the secondary-OAM bytes it had not reached are range-tested and drawn (revision 22; source NESdev forum t=26291; no console test of a partial clear is known, and revision 21 had dropped those sprites as a model choice). An empty sprite slot still makes its dummy pattern fetch, with the row taken from secondary OAM, where the first empty slot holds sprite 63's Y; in 8x16 mode the fetch can read tile `$FE`, which switches the MMC2's `$1000` bank. Revision 21 came with state format 9, so save states from earlier releases do not load. Revision 20: the five unstable `SH*` stores drop the `reg & (H + 1)` AND when DMC DMA or an aborted halt stalls the dummy read, storing the register value while the page-cross high byte stays `reg & (H + 1)`, and the halt is recorded in the serialized `halted_in_read` field. Revision 19: the internal data-bus latch sits beside the external open-bus latch, `$4015` reads use the internal latch and do not drive the external bus, CPU reads and writes update both latches, an OAM DMA source read updates both latches while a DMC memory get updates the external latch only (the DMC internal latch keeps the parked read's value), the OAM and DMC activation decode uses the parked CPU address high bits with the source address low five bits, and the controller latches on the `$4016` bit-0-high write on the PUT phase. Revision 18: iNES 1 mapper 4 images keep their 8 KiB PRG RAM enabled and writable regardless of $A001. Revision 17: the corrected primary OAM address walk re-tests the copied X byte and applies the exact full-OAM2 carry, a five-bit secondary-OAM address counter and overflow latch freeze fetches on OAM2[0], a rendering-active `$2004` read during dots 321-340 returns that secondary-OAM byte, and a `$2001` rendering-enable change takes effect after the documented three-dot delay. Revision 16: the DMC reader stop one CPU clock before the reload boundary pre-arms the ordinary four-cycle PUT reload instead of cancelling it, and only a write whose own cycle is the abort's halt clock suppresses the two-or-three-clock aborted halt. Revision 15: the OAM DMA arbiter takes its source and destination slots from the global APU get/put phase, removing a locally started alternation and a tick-parity alignment that could shift a transfer by a half cycle. Revision 14 makes the DMC output unit clock continuous silent eight-bit cycles when the sample buffer is empty, so silence gates the DAC and not the bit counter, and a byte fetched by a DMC memory get is not visible to the immediately following output edge; a non-looping last byte then takes the same one-shot aborted halt as an explicit stop, fetches no phantom second byte and keeps the DMC IRQ, with the early-G ordering keeping the pinned Loop3 offsets 8/9 at 0. Revision 13 makes a DMC sample fetch use the split register decode, so a fetch ending `$15`-`$17` hits `$4015`-`$4017` while the CPU is parked in `$4000`-`$401F`. Reading `$4015` clears the frame IRQ without driving the external bus; `$4016`/`$4017` clock one controller and merge the fetched byte's D5-D7 into the open bus. Revision 12 adds the DMC reader stop two or three CPU clocks before the reload boundary, leaving one halted read with no sample fetch that a CPU write suppresses. Revision 11 makes DMC DMA during OAM DMA take an OAM get slot and cost two cycles in the interior (one or three at the end) instead of a full independent steal, while every OAM byte still transfers once and in order. Revision 10 adds a watched MMC2 pattern read that returns the selected byte before switching its CHR latch. Revision 9 retains accepted IRQs at the instruction poll; revision 8 captures rising edges on the derived PPU NMI line, and instruction-specific poll cycles decide when a captured request is serviced. A captured request survives later line deassertion. `$2002` samples bit 7 at M2 rise and the remaining status bits at M2 fall. Revision 7 clears OAMADDR during sprite tile loading
 (dots 257-320 while rendering) and sprite evaluation starts at OAMADDR, so the first sprite
 evaluated acts as sprite 0 wherever it sits in OAM; this changes the frames of programs that
 leave OAMADDR nonzero while rendering. Revision 6's PPUCTRL NMI edge
@@ -197,12 +206,14 @@ nesturbator-run --frames 1 --rom game.nes --hash-frame 1 --dump-frame 1:frame.pp
 
 The CI suite pins three redistributable mapper-0 games: MIT-licensed
 Nesteroids, zlib-licensed Double Action Blaster Guys, and all-permissive RHDE.
-It also runs Holy Mapperel's mapper 1, 2, 3, 4 and 7 test ROMs (zlib), among them the
+It also runs Holy Mapperel's mapper 1, 2, 3, 4, 7, 11, 66, 69 and 118 test ROMs
+(zlib), among them the
 mapper 4 ROMs `M4_P128K_CR8K` (TNROM-like) and `M4_P256K_C256K` (TxROM-like),
 and requires each to report the result code 0000 with `PRG RAM MISSING`. Two derived
 copies of `M4_P128K_CR8K` (header byte 10 patched, plus the battery bit for the second)
 prove the MMC3 `$A001` PRG RAM enable and write protect: they report `8K PRG RAM OK`,
-the battery copy also `+ BATTERY` on its second run. The derived files are built at
+the battery copy also `+ BATTERY` on its second run. The two mapper 69 images
+report `8K PRG RAM OK` the same way, `M69_P128K_C64K_S8K` with its battery. The derived files are built at
 build time from the committed ROM after its sha256 is checked, and are never committed. Their boot hashes and scripted DABG two-port movie hashes are checked against
 `tests/runner/hashes.txt` on every platform; the hashes use native pixels
 before display-palette conversion. RHDE's iNES header declares zero CHR-ROM
@@ -575,7 +586,13 @@ Visible native pixels are written to the caller's frame buffer as PPU dots advan
 background is fetched from `v` two dots per access (nametable, attribute, pattern
 low and high) on the documented dots 1-256 and 321-336, through pattern and
 attribute shifters, so the selected pattern table, nametable attributes,
-fine X and the universal backdrop colour apply as on the console. Scroll
+fine X and the universal backdrop colour apply as on the console. With the
+background and sprites both off and the PPU address (`v`) in palette memory
+(`$3F00-$3FFF`), the picture shows the palette entry at that address instead
+of the backdrop entry, with the palette mirrors, greyscale and emphasis
+applied; with either layer on, or `v` elsewhere, the picture is unchanged
+(NESdev "PPU palettes", Backdrop override). The core does not claim the exact
+dot at which a `$2006` or `$2007` change shows. Scroll
 writes take effect at the dot-257 horizontal copy and the pre-render dots
 280-304 vertical copies, relative to the fetch pipeline. While rendering,
 a `$2007` read returns the old buffer immediately outside palette space.
@@ -855,7 +872,7 @@ brightness never falls down a column.
 configure-time guard that rejects unregistered or disabled tests and a
 self-test that exercises dropped, renamed and disabled controls.
 `runner.write_hashes` runs each pinned game (Nesteroids, DABG, RHDE and
-nes-runner) and the owned MMC5, NINA and J87 hash fixtures, the three scripted DABG two-port
+nes-runner) and the owned MMC5, NINA, J87 and mapper 23, 33, 37, 47, 71, 118 and 119 hash fixtures, the three scripted DABG two-port
 movies, the scripted nes-runner play movie and every Holy Mapperel ROM. It
 writes ordered native hashes at frames 1, 30, 60, 120 and 180 plus transition
 and PCM hashes for each game's boot run, nes-runner play frames 1, 30, 60, 120,
@@ -864,15 +881,16 @@ the result-screen frame and both audio hashes from the same run. It fails if
 any requested frame or audio hash is missing or duplicated, and unless the keys
 it generated equal the expected list exactly, naming the missing and the extra
 keys.
-`runner.write_hashes.content` requires all 176 sorted keys to equal
+`runner.write_hashes.content` requires all 248 sorted keys to equal
 `tests/runner/hashes.txt` byte for byte, with LF line endings only.
-The 176 keys are 63 boot keys (nine fixtures and games, with five frames and two audio keys
+The 248 keys are 105 boot keys (fifteen fixtures and games, with five frames and two audio keys
 each), 15 DABG movie keys, 10 nes-runner play keys, and for Holy Mapperel one
 `holymapperel/<key>/frame N` key plus two `holymapperel/<key>/audio/...` keys
-per ROM (fourteen) and per second run (`<key>.saved` for `m1sxrom`, `m4tkrom`),
-which is 16 frame keys and 32 audio keys, plus 40 state keys: the
-`state_format` row, and for `dabg`, `j87`, `m11`, `m23`, `m33`, `mmc5`, `m1sxrom`,
-`m2`, `m3`, `m4tkrom`, `m66`, `m7` and `nina` the state hash at frames 0 and 60
+per ROM (seventeen) and per second run (`<key>.saved` for `m1sxrom`, `m4tkrom`, `m69s8k`),
+which is 20 frame keys and 40 audio keys, plus 58 state keys: the
+`state_format` row, and for `dabg`, `j87`, `m11`, `m23`, `m33`, `m37`, `m47`, `m69`,
+`m71`, `m118`, `m119`, `mmc5`, `m1sxrom`, `m2`, `m3`, `m4tkrom`, `m66`, `m7` and
+`nina` the state hash at frames 0 and 60
 (`state/<board> N ticks T sha256
 H`, from `--hash-state`) and the state size (`state/<board>/size S`). The state
 pins make a change to the saved state's bytes, size or format version show as a
@@ -899,13 +917,13 @@ empty, and `policy.rom_hash_coverage.self_test` proves both rejections.
 AccuracyCoin is exempt by fixture filename: its NROM board is hashed through
 three games and the canonical scoreboard plus comparison tracer run in normal
 CI.
-Every other committed ROM (Holy Mapperel's ten files and two derived copies,
+Every other committed ROM (Holy Mapperel's fifteen files and two derived copies,
 Nesteroids, DABG, RHDE and nes-runner) has frame and audio rows that must be
 byte-identical on six platforms. `libretro.parity.<key>` runs each of them
 through the libretro adapter and requires its last frame to equal the runner's,
-for nes-runner both the boot and its played movie. For the two battery boards,
-`libretro.parity.m1sxrom.run1`, `.run2`, `libretro.parity.m4tkrom.run1` and
-`.run2` also round-trip the save: run 1's save span must equal the runner's
+for nes-runner both the boot and its played movie. For the three battery boards,
+`libretro.parity.m1sxrom.run1`, `.run2`, `libretro.parity.m4tkrom.run1`,
+`.run2`, `libretro.parity.m69s8k.run1` and `.run2` also round-trip the save: run 1's save span must equal the runner's
 `.sav`, and run 2 loads that file into the span before its first frame and
 must end with the span the runner's second run saved. The fuzz seeds are exempt
 because they are crash inputs, not pinned pictures, and AccuracyCoin is exempt
@@ -939,6 +957,12 @@ screen, a digit cannot be read, or the file is not a 256x240 P6 image.
 `holymapperel.glyphs` checks the decoder's font against the M3 ROM's CHR, and
 `holymapperel.decode.testcard`, `.early` and `.badsize` check that the test
 card, frame 1 and a wrong-size file exit 2.
+`holymapperel-decode --mapper NNN` reads the three-digit mapper number on the
+first line of the result screen: exit 0 when it equals `NNN`, 1 when it differs
+and 2 when the number cannot be read. The mapper 118 ROM `M118_P128K_C64K`
+reads code 0000 whether it loads as mapper 118 or as mapper 4, so
+`holymapperel.m118hm.mapper` requires `118`, and `holymapperel.m118m4.mapper`
+requires `004` from a derived copy of the same image whose header says mapper 4.
 The five MMC1 ROMs are `M1_P128K_CR8K` (SGROM, `PRG RAM MISSING`),
 `M1_P128K_C32K_W8K` (SJROM) and `M1_P128K_C128K_S8K` (SKROM) and
 `M1_P512K_CR8K_S8K` (SUROM), all `8K PRG RAM OK`, and `M1_P512K_CR8K_S32K`
@@ -1514,9 +1538,14 @@ header and payload-size checks; the regional route does not relax them.
 | 7/0 | AxROM: 32-256 KiB PRG in 32 KiB banks and declared 8 KiB CHR RAM |
 | 9/0 | MMC2: 128 KiB PRG and 128 KiB CHR ROM in 8 and 16 KiB banks; no trainer or RAM |
 | 11/0, 11/1, 11/2 | Color Dreams: 32-128 KiB PRG in 32 KiB banks, 8-128 KiB CHR ROM, no RAM or battery |
+| 37/0 | Mapper 37 multicart: exactly 256 KiB PRG and 256 KiB CHR ROM, no RAM, battery or trainer |
 | 66/0 | GxROM: exactly 32, 64 or 128 KiB PRG in 32 KiB banks, 8-32 KiB CHR ROM, no RAM or battery, submapper 0 |
+| 69/0 | Sunsoft FME-7 (default board): a power-of-two 32-512 KiB PRG and 8-256 KiB CHR ROM, 0 or 8 KiB PRG RAM, work or battery-backed, no trainer |
+| 71/0, 71/1 | Camerica: a power-of-two 32-256 KiB PRG and declared 8 KiB CHR RAM; no trainer, RAM or battery |
 | 79/0 | NINA-003-006: 32-64 KiB PRG in 32 KiB banks, 8-64 KiB CHR ROM, no RAM or battery |
 | 87/0 | J87: 16 or 32 KiB PRG, 16 or 32 KiB CHR ROM, no RAM or battery, no trainer |
+| 118/0 | TxSROM: a power-of-two 32-512 KiB PRG and 8-128 KiB CHR ROM, the MMC3 0/8 KiB PRG RAM profiles, no trainer |
+| 119/0 | TQROM: a power-of-two 32-512 KiB PRG and 8-64 KiB CHR ROM with 8 KiB CHR RAM beside it; no PRG RAM, battery or trainer |
 
 Applicable legacy iNES forms use submapper zero and the same board geometry.
 Legacy latch-board images can use a PAL preference under the same geometry.
@@ -1567,7 +1596,11 @@ between frames. It keeps CPU RAM and cartridge RAM (PRG RAM and CHR RAM), so
 saves survive, and keeps A, X, Y and the host's input state. The controller
 strobe and shift registers and a pending OAM DMA are cleared. Mapper registers
 are kept, so the reset vector is read through the board's current banks. The
-CPU sets the I flag, lowers S by 3 and takes the reset vector in 7 CPU cycles, which count
+exception is the block register of the mapper 37 and 47 multicarts, which
+returns to block 0, so the cartridge's menu runs again; their MMC3 registers are
+kept. The console's reset line clears mapper 37's register; for mapper 47 this is
+an owned choice.
+The CPU sets the I flag, lowers S by 3 and takes the reset vector in 7 CPU cycles, which count
 in `ticks`. The PPU restarts at the top of the picture and ignores writes to
 `$2000`, `$2001`, `$2005` and `$2006` until the end of the next vblank, 29,667
 CPU cycles from the reset (the NESdev Wiki documents about 29,658); it keeps
@@ -1613,6 +1646,8 @@ header gives the sizes:
 | iNES 1, mapper 1, PRG above 256 KiB, battery | 0 | 32 KiB | 32 KiB |
 | iNES 1, mapper 4, no battery | 8 KiB | 0 | none |
 | iNES 1, mapper 4, battery | 0 | 8 KiB | 8 KiB |
+| iNES 1, mapper 69, no battery | 8 KiB | 0 | none |
+| iNES 1, mapper 69, battery | 0 | 8 KiB | 8 KiB |
 | NES 2.0 | byte 10 low nibble | byte 10 high nibble | N bytes at offset V |
 
 With V = N = 0, `$6000-$7FFF` reads as open bus. A trainer on a mapper 1
@@ -1628,6 +1663,10 @@ Mapper 4 (MMC3) takes the same layout with one rule: V and N are each 0 or
 iNES 1 MMC3 image always gets 8 KiB of RAM, so games that expect no RAM at
 all, such as Low G Man, need a NES 2.0 header with V = N = 0.
 
+Mapper 118 (TxSROM) has mapper 4's RAM and save, iNES 1 forms included. The
+default mapper 69 board takes one rule of the same kind: PRG RAM is none, 8 KiB
+work or 8 KiB NVRAM. Mappers 37, 47, 71 and 119 have no PRG RAM and no save.
+
 ### Save states
 
 A state is an exact snapshot of the whole machine at a frame boundary. It is
@@ -1636,14 +1675,16 @@ every platform. The bytes do not depend on pointer width, so 32-bit and 64-bit
 builds read each other's states. The library does no file I/O and never
 allocates for a state; the host owns the buffer and decides where states live.
 
-The current state format is 16 and the behavior revision is 31. Format 16 adds the
+The current state format is 17 and the behavior revision is 32. Format 17 adds the
+registers of the boards for mappers 37, 47, 71 and the default mapper 69 board, and
+mapper 119's 8 KiB of CHR RAM; mapper 118 has the mapper 4 layout. Format 16 adds the
 mapper 23 and mapper 33 registers. Format 15 adds the
 latch register for mappers 11, 66, 79 and 87. Format 14 adds the
 bounded MMC5 register block, its scanline-detector transient state and the 1 KiB
 ExRAM. Format 13
 binds explicit board identity and stores the FC-GMK mapper registers, pending
 IRQ and full PSG state. Format 12 added PAL region identity and queued PCM in
-playback order. The library refuses formats 1 through 15. Format 11 added the pending
+playback order. The library refuses formats 1 through 16. Format 11 added the pending
 `$2007` countdown and last fetch byte. Format 10 replaced
 the per-slot sprite arrays with eight packed sprite output units and adds the two
 fields `spr_skip` (the dot-340 skip pixel pending on line 0) and `corrupt` (the pending
@@ -1915,8 +1956,8 @@ at `build/ci/runner/nesturbator-run`. The public header is
 
 ## The runner
 
-`nesturbator-run` runs the core without a window and accepts mapper 0, 1, 2, 3, 4, 5, 7, 11, 23, 33, 66, 79
-or 87 images, or the bounded mapper 9/submapper 0 profile, with `--rom FILE`; mapper 5 admits
+`nesturbator-run` runs the core without a window and accepts mapper 0, 1, 2, 3, 4, 5, 7, 11, 23, 33, 37, 47,
+66, 69, 71, 79, 87, 118 or 119 images, or the bounded mapper 9/submapper 0 profile, with `--rom FILE`; mapper 5 admits
 submapper 0 only.
 The loader validates the entire image before allocating
 cartridge state. It rejects unsupported mapper, console, region, RAM and ROM
@@ -1931,7 +1972,7 @@ the sentence a player should read:
 | `header` | not an iNES image: the file is shorter than 16 bytes, above 64 MiB, or lacks the NES magic |
 | `flags7` | unrecognised header format in flags 7 |
 | `four-screen` | four-screen cartridges are not supported |
-| `mapper-range` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 66, 79 and 87 |
+| `mapper-range` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 37, 47, 66, 69, 71, 79, 87, 118 and 119 |
 | `nes2-reserved` | NES 2.0 header reserved bytes are not zero |
 | `nes2-timing-strict` | the strict loader requires NES 2.0 timing byte 12 to be zero |
 | `dendy` | Dendy timing is not supported |
@@ -1941,7 +1982,7 @@ the sentence a player should read:
 | `ines1-dirty` | iNES 1 header sets console type or reserved bytes |
 | `fc-gmk-header`, `fc-gmk-mapper` | the FC-GMK board's own sentence, described below |
 | `trainer` | mapper N trainer is not supported |
-| `profile-mapper` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 66, 79 and 87 |
+| `profile-mapper` | mapper N is not supported; supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 37, 47, 66, 69, 71, 79, 87, 118 and 119 |
 | `profile-submapper` | mapper N submapper S is not supported, or MMC6 (mapper 4, submapper 1) is not supported |
 | `profile-chr-ram` | mapper N CHR RAM is not supported, or mapper N needs CHR RAM |
 | `profile-chr-size` | mapper N CHR size S is not supported |
@@ -1952,12 +1993,20 @@ the sentence a player should read:
 | `file-length` | file length does not match the header sizes |
 | `mapper-unsupported` | defensive; no current image reaches it |
 
-A mapper 69 image is reported as needing the opt-in FC-GMK board:
-`mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk` on the
-runner, and the same advice about the Cartridge board option in the libretro adapter. The generic
+One mapper 69 shape is refused on the default board at NTSC: 256 KiB of PRG, 128 KiB of CHR
+and no battery, the cartridge whose sound needs FC-GMK. The `mapper-range` line then reads
+`this mapper 69 layout needs FC-GMK for its sound at NTSC (--board fc-gmk); a European release plays with Region set to PAL (--region pal)`
+on the runner, and the libretro adapter names the **Cartridge board** and **Region preference**
+options instead. A NES 2.0 header that also declares PRG RAM for that shape fits neither board
+at NTSC, because the FC-GMK board has no cartridge RAM. Both boards then give one reason:
+`this mapper 69 header declares PRG RAM, which the FC-GMK board lacks, so no --board or --region choice loads it at NTSC; correct the header`
+(the libretro adapter names the **Cartridge board** and **Region** options and asks for a
+reload). The generic
 fallback sentence is a defensive default that no reachable refusal produces; every loader check
 has a named token and its own sentence. With `--board fc-gmk` a refused cartridge gets the
-[FC-GMK profile](#sunsoft-5b-fc-gmk) line, whichever check refused it. A load that fails for a
+[FC-GMK profile](#sunsoft-5b-fc-gmk) line, whichever check refused it, except for that
+declared-RAM case and a refused NES 2.0 header (`fc-gmk-header`), whose line says which header
+bytes and timing FC-GMK needs, so that the two boards do not only point at each other. A load that fails for a
 reason other than the cartridge prints `nesturbator-run: cannot load cartridge (status N)`.
 
 The sweep recognises a refusal by this token, so a title refused by a new check cannot silently
@@ -2108,7 +2157,8 @@ nesturbator-run --version
   KiB in total (work plus battery), and more than 8 KiB only with 8 KiB CHR.
   The battery bit must be set exactly when battery RAM is declared. CHR NVRAM,
   other submappers, mapper 155 and a 24 KiB or 64 KiB total are refused.
-  Mappers 0, 2, 3, 7, 9, 11, 66, 79 and 87 refuse the battery bit and every RAM size.
+  Mappers 0, 2, 3, 7, 9, 11, 33, 37, 47, 66, 71, 79, 87 and 119 refuse the
+  battery bit and every RAM size.
   The board is the MMC1B chip: five writes to `$8000-$FFFF` fill the serial
   port, and a write on the CPU cycle right after another write is ignored
   unless its bit 7 is set, which always resets the port (this is what makes
@@ -2145,6 +2195,80 @@ one half each. This profile supports 16 or 32 KiB CHR ROM, submapper 0,
 without bus conflicts. It refuses a trainer because the trainer address
 is in the latch window. Source: [NESdev J87](https://www.nesdev.org/wiki/INES_Mapper_087).
 
+For mapper 71 (Camerica and Codemasters), a write to `$C000-$FFFF` selects the
+16 KiB PRG bank at `$8000` from its low four bits, and the last bank stays at
+`$C000`. There are no bus conflicts. This profile is iNES 1 or NES 2.0
+submapper 0 or 1, a power-of-two 32 to 256 KiB of PRG, 8 KiB of CHR RAM, and no
+trainer, RAM or battery, at NTSC or PAL. Mirroring depends on the header:
+
+- NES 2.0 submapper 0 keeps the header mirroring.
+- NES 2.0 submapper 1 (the Fire Hawk board) starts on one-screen page 0, and
+  bit 4 of a write to `$8000-$9FFF` picks the page. A save state that puts it
+  back on header mirroring is refused as invalid.
+- An iNES 1 header cannot name the board. It keeps the header mirroring until a
+  write to `$9000-$9FFF`, then follows bit 4 of writes in that range. This is a
+  heuristic for Fire Hawk, not hardware behaviour.
+
+The power-on bank and page are zero, an owned choice, and a soft reset keeps
+them. Source: [NESdev mapper 71](https://www.nesdev.org/wiki/INES_Mapper_071).
+
+Mapper 37 is the European multicart of Super Mario Bros., Tetris and Nintendo
+World Cup. It is an MMC3 with no PRG RAM and a three-bit block register at
+`$6000-$7FFF` in its place:
+
+| Value | PRG ROM block | CHR ROM half |
+| --- | --- | --- |
+| 0, 1, 2 | `$00000-$0FFFF` (64 KiB) | first 128 KiB |
+| 3 | `$10000-$1FFFF` (64 KiB) | first 128 KiB |
+| 4, 5, 6 | `$20000-$3FFFF` (128 KiB) | second 128 KiB |
+| 7 | `$30000-$3FFFF` (64 KiB) | second 128 KiB |
+
+Every MMC3 bank number, the two fixed banks included, stays inside the block.
+The MMC3 takes a write to the register for a RAM write, so it lands only while
+`$A001` leaves PRG RAM enabled and unprotected, for iNES 1 images too; reads
+there are open bus. Reset returns the register to 0. Its power-on value is zero
+and it is writable before the first `$A001` write, both owned choices. This
+profile is iNES 1 or NES 2.0 submapper 0 with exactly 256 KiB of PRG and 256 KiB
+of CHR ROM and no RAM, battery or trainer, at NTSC or PAL. Source: [NESdev
+mapper 37](https://www.nesdev.org/wiki/INES_Mapper_037).
+
+Mapper 47 is the multicart of Super Spike V'Ball and Nintendo World Cup. It is
+the same kind of board with one register bit: 0 selects the first 128 KiB of PRG
+and of CHR ROM and 1 the second, fixed banks included. The write rule, open-bus
+reads, power-on zero and image shape are mapper 37's. Reset returns it to block
+0. The NESdev page does not say what reset does, so this is an owned choice that
+brings the menu back. Mapper 47 runs at NTSC only; no European release is known.
+Source: [NESdev mapper 47](https://www.nesdev.org/wiki/INES_Mapper_047).
+
+For mapper 118 (TxSROM), the board is the MMC3 with the nametables wired to the
+CHR bank registers: bit 7 of the register that covers a slot picks its CIRAM
+page. With the CHR mode bit (`$8000` bit 7) clear, R0 sets `$2000` and `$2400`
+and R1 sets `$2800` and `$2C00`; with it set, R2 to R5 set `$2000`, `$2400`,
+`$2800` and `$2C00`. A write to `$A000` changes nothing. Through `$2007`,
+`$3000-$3EFF` uses the `$2000-$2EFF` pages; on the board PPU A12 is 1 there, so
+the `$1000` registers would pick the page, and this is not modelled. PRG
+banking, CHR banking, the scanline IRQ and PRG RAM are mapper 4's, including the
+`$A001` rule for iNES 1 images below. This profile is iNES 1 or NES 2.0 submapper 0, a
+power-of-two 32 to 512 KiB of PRG, a power-of-two 8 to 128 KiB of CHR ROM and
+mapper 4's RAM and battery shapes, at NTSC or PAL. CHR RAM, a trainer, more
+than 128 KiB of CHR ROM and another submapper are refused. Source: [NESdev
+mapper 118](https://www.nesdev.org/wiki/INES_Mapper_118).
+
+Mapper 119 (TQROM) is the MMC3 with 8 KiB of CHR RAM beside its CHR ROM. Bit 6
+of a CHR bank value selects the chip. With the bit clear, the low six bits pick a
+1 KiB page of CHR ROM, which is read only; with it set, the low three bits pick a
+page of CHR RAM, which is writable. A 2 KiB register covers two consecutive pages
+of one chip. CHR RAM starts zeroed, is kept through `nesturbator_reset` and is
+part of a saved state; it is not battery saved and not part of the ROM CRC. PRG
+banking, mirroring through `$A000` and the scanline IRQ are mapper 4's. This
+profile is iNES 1 or NES 2.0 submapper 0, a power-of-two 32 to 512 KiB of PRG
+and a power-of-two 8 to 64 KiB of CHR ROM, at NTSC or PAL. An iNES 1 image gets
+the 8 KiB of CHR RAM, and a NES 2.0 image must declare exactly 8 KiB. PRG RAM, a
+battery, a trainer, another CHR RAM size, more than 64 KiB of CHR ROM and
+another submapper are refused. The two games made on this board use at most
+128 KiB of PRG. Source: [NESdev mapper
+119](https://www.nesdev.org/wiki/INES_Mapper_119).
+
 Supported NTSC MMC2: mapper 9, iNES 1 or NES 2.0 submapper 0; exactly 128 KiB PRG and CHR ROM; no trainer, RAM or four-screen.
 
 - Mapper 9 (MMC2) uses one switchable 8 KiB PRG bank and three fixed final banks, four 4 KiB CHR selectors, and switchable horizontal/vertical mirroring. PPU reads in the selected FD/FE trigger rows return the old-bank byte before updating that half's latch. The initial FE latch and header-derived mirroring are deterministic project policy. The adopted full-row latch behavior is supported by a secondary reference; it is not silicon validation or a broad mapper/title claim.
@@ -2178,7 +2302,7 @@ Supported NTSC MMC3: mapper 4, submappers 0/4; MMC6=no; four-screen=no.
   8 KiB of RAM, and PRG RAM is none, 8 KiB of work RAM or 8 KiB of battery
   RAM (the battery bit must match). Refused: MMC6 (submapper 1), submappers
   2, 3, 5 and 6 to 15, four-screen images, CHR NVRAM, other RAM sizes, and
-  mappers 118, 119, 206 and 249. Registers decode by `addr & $E001`: `$8000`
+  mappers 206 and 249. Registers decode by `addr & $E001`: `$8000`
   selects a bank register, the PRG mode and the CHR inversion, `$8001`
   writes it, `$A000` picks the mirroring (bit 0 clear is vertical), and
   `$A001` enables (bit 7) and write-protects (bit 6) the RAM at
@@ -2394,6 +2518,42 @@ exits 0. A bad command line prints the same text to standard error and exits 2.
 
 3 and 77 are reserved; the runner never returns them.
 
+### Sunsoft FME-7 (mapper 69)
+
+On the default board mapper 69 is the Sunsoft FME-7 without the 5B's sound. A
+write to `$8000-$9FFF` selects a command and a write to `$A000-$BFFF` gives it a
+value:
+
+- Commands `$0` to `$7` pick the eight 1 KiB CHR ROM banks.
+- Command `$8` controls `$6000-$7FFF`. With bit 6 clear it shows the PRG ROM
+  bank in bits 0-5, read only. With bit 6 set it is the PRG RAM when bit 7
+  enables it, and open bus when bit 7 is clear or there is no RAM.
+- Commands `$9`, `$A` and `$B` pick the 8 KiB PRG banks at `$8000`, `$A000` and
+  `$C000` with six bits; `$E000-$FFFF` is the last bank.
+- Command `$C` picks vertical, horizontal, one-screen page 0 or one-screen
+  page 1 mirroring.
+- Command `$D` bit 7 makes a 16-bit counter count down once per CPU cycle, and
+  bit 0 raises the IRQ when it wraps from `$0000` to `$FFFF`. Every write to
+  `$D` acknowledges the IRQ. Commands `$E` and `$F` set the counter's low and
+  high bytes.
+
+Writes to `$C000-$FFFF`, the 5B's ports, do nothing. There are no bus conflicts,
+`nesturbator_reset` keeps the registers, and every register powers on as zero,
+an owned choice.
+
+This profile is iNES 1 or NES 2.0 submapper 0, a power-of-two 32 to 512 KiB of
+PRG and a power-of-two 8 to 256 KiB of CHR ROM, at NTSC or PAL. CHR RAM and a
+trainer are refused. PRG RAM is none or 8 KiB, and battery RAM must be declared
+with the battery bit; an iNES 1 image gets 8 KiB, battery-backed when flag 6
+bit 1 is set.
+
+At NTSC, an image with 256 KiB of PRG, 128 KiB of CHR ROM and no battery is
+refused, because that cartridge's sound needs the
+[FC-GMK board](#sunsoft-5b-fc-gmk). A European release of the same shape loads
+at PAL, from its header, its name or a forced PAL. Forcing PAL is your override:
+it also loads the Japanese Gimmick!, at PAL timing and without the 5B's sound.
+Source: [NESdev Sunsoft FME-7](https://www.nesdev.org/wiki/Sunsoft_FME-7).
+
 ### Sunsoft 5B (FC-GMK)
 
 Supported NTSC FC-GMK requires explicit selection, mapper 69, clean iNES 1
@@ -2402,9 +2562,10 @@ and no trainer, battery, cartridge RAM or four-screen storage.
 
 Use `nesturbator_load_cartridge_board` with `NESTURBATOR_BOARD_FC_GMK` in C,
 `--board fc-gmk` in the runner, or set the **Cartridge board** core option to
-**FC-GMK** in RetroArch before loading content. The default loaders refuse
-mapper 69. For dual-region NES 2.0 images, also select NTSC explicitly. A failed
-load preserves the current cartridge.
+**FC-GMK** in RetroArch before loading content. The default loaders give mapper
+69 the [FME-7 board](#sunsoft-fme-7-mapper-69) without this sound, and refuse
+this shape at NTSC. For dual-region NES 2.0 images, also select NTSC explicitly.
+A failed load preserves the current cartridge.
 
 The **Cartridge board** option applies to every game loaded while it is set,
 and frontends often remember it per core. Set it back to **Default** before
@@ -2412,8 +2573,11 @@ loading other games: with **FC-GMK** selected, any other cartridge is refused.
 Every refused load gives its reason, as described under
 [the libretro core](#the-libretro-core). With **FC-GMK** selected the reason
 names this option (a refused mapper 69 load also names the profile limits and
-the Region preference), and with **Default** a mapper 69 header gets a hint to
-try **FC-GMK**. A successful load logs nothing.
+the Region preference, and sends other mapper 69 games to **Default**), and with
+**Default** the refused FC-GMK shape gets a hint to try **FC-GMK** or PAL. A
+NES 2.0 header that declares PRG RAM on that shape is refused at NTSC with
+either option, and the reason names the declared RAM. A successful load logs
+nothing.
 
 FC-GMK has three switchable 8 KiB PRG windows and a fixed final bank at
 `$E000-$FFFF`. The `$6000-$7FFF` window supplies read-only PRG when ROM is
@@ -2528,7 +2692,9 @@ Limits:
 - Outside Windows, `RUNNER`, `LIBRARY` and `OUT` may not contain a backslash. File names under
   `LIBRARY` may.
 - Symbolic links to folders are not followed.
-- Only the default board is used, so mapper 69 titles are counted as refused.
+- Only the default board is used. Mapper 69 images run on it, except the one shape whose
+  sound needs FC-GMK (256 KiB of PRG, 128 KiB of CHR ROM, no battery): it is counted as
+  refused at NTSC, and a European-named one runs at PAL without the 5B's sound.
 - Old-format (iNES 1) images run with NTSC timing.
 - On Windows, a title whose name is outside the ANSI code page may be counted as failed.
 
@@ -3077,8 +3243,8 @@ This repository contains no commercial ROM or BIOS data and never will. You
 supply your own legally obtained game images. See
 [ASSET_POLICY.md](ASSET_POLICY.md).
 
-Holy Mapperel's mapper 1, 2, 3, 4 and 7 test ROMs under `tests/roms/hm/` are zlib
-licensed, byte-identical to the v0.02 release, and listed in
+Holy Mapperel's mapper 1, 2, 3, 4, 7, 11, 66, 69 and 118 test ROMs under
+`tests/roms/hm/` are zlib licensed, byte-identical to the v0.02 release, and listed in
 `tests/roms/manifest.txt`; their licence is in
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 

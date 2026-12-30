@@ -119,7 +119,7 @@ set_tests_properties(runner.exit.done runner.exit.failure runner.exit.usage
 
 # MAP-03 / D-15: a refused cartridge gets one named reason on stderr and exit 1.
 set(NESTURBATOR_REJECT_SEEDS ${PROJECT_SOURCE_DIR}/tests/fuzz/corpus)
-set(NESTURBATOR_MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 66, 79 and 87")
+set(NESTURBATOR_MAPPER_LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 37, 47, 66, 69, 71, 79, 87, 118 and 119")
 nesturbator_runner_test(NAME runner.reject.four_screen
   ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/mmc3-four-screen --frames 1
   EXIT 1 IGNORE_STDOUT
@@ -129,9 +129,9 @@ nesturbator_runner_test(NAME runner.reject.mmc6
   EXIT 1 IGNORE_STDOUT
   EXPECT_ERR "nesturbator-run: cause=profile-submapper MMC6 (mapper 4, submapper 1) is not supported")
 nesturbator_runner_test(NAME runner.reject.mapper
-  ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/mapper-118 --frames 1
+  ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/mapper-206 --frames 1
   EXIT 1 IGNORE_STDOUT
-  EXPECT_ERR "nesturbator-run: cause=mapper-range mapper 118 is not supported; ${NESTURBATOR_MAPPER_LIST}")
+  EXPECT_ERR "nesturbator-run: cause=mapper-range mapper 206 is not supported; ${NESTURBATOR_MAPPER_LIST}")
 nesturbator_runner_test(NAME runner.reject.generic
   ARGS --rom ${NESTURBATOR_REJECT_SEEDS}/mmc3-prg-8k --frames 1
   EXIT 1 IGNORE_STDOUT
@@ -421,7 +421,7 @@ set(fc_gmk_rom ${fc_gmk_work}/fixture.nes)
 file(MAKE_DIRECTORY "${fc_gmk_work}")
 add_test(NAME runner.fc_gmk_fixture COMMAND runner.fc_gmk_fixture write "${fc_gmk_rom}")
 set_tests_properties(runner.fc_gmk_fixture PROPERTIES FIXTURES_SETUP runner_fc_gmk TIMEOUT 30)
-foreach(case selection default usage refusal)
+foreach(case selection default usage refusal europe pal)
   add_test(NAME runner.fc_gmk.${case}
     COMMAND ${CMAKE_COMMAND}
       "-DRUNNER=$<TARGET_FILE:nesturbator-run>"
@@ -516,6 +516,11 @@ nesturbator_runner_test(NAME runner.region.name_pal_m66
   ARGS --frames 1 --rom "${region_work}/Game (Europe) GxROM Name.nes" --info
   EXIT 0
   EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=66 submapper=0"
+  FIXTURES_REQUIRED runner_region)
+nesturbator_runner_test(NAME runner.region.name_pal_m71
+  ARGS --frames 1 --rom "${region_work}/Game (Europe) Camerica.nes" --info
+  EXIT 0
+  EXPECT "info region=pal fps=322445/6448 sample_rate=48000/1 source=name mapper=71 submapper=0"
   FIXTURES_REQUIRED runner_region)
 nesturbator_runner_test(NAME runner.region.name_pal_mmc2
   ARGS --frames 1 --rom "${region_work}/Game (Europe) MMC2.nes" --info
@@ -882,6 +887,38 @@ foreach(entry IN LISTS NESTURBATOR_HOLYMAPPEREL_ROMS)
   endif()
 endforeach()
 
+# Holy Mapperel's M118 image reads code 0000 whether it loads as mapper 118 or
+# as mapper 4, so the detected mapper number shows which board ran (D-13): 118
+# from the committed image, and 004, not 118, from a copy whose header says
+# mapper 4.
+add_test(NAME holymapperel.m118hm.mapper
+  COMMAND holymapperel-decode --mapper 118 ${NESTURBATOR_HM_DIR}/m118hm.ppm)
+set_tests_properties(holymapperel.m118hm.mapper PROPERTIES
+  FIXTURES_REQUIRED holymapperel_m118hm)
+nesturbator_runner_test(NAME holymapperel.m118m4.dump
+  ARGS --rom ${NESTURBATOR_HM_DIR}/derived/m118m4.nes --frames 100
+    --dump-frame "100:${NESTURBATOR_HM_DIR}/m118m4.ppm"
+  EXIT 0 IGNORE_STDOUT)
+set_tests_properties(holymapperel.m118m4.dump PROPERTIES
+  FIXTURES_SETUP holymapperel_m118m4 TIMEOUT 120)
+add_test(NAME holymapperel.m118m4.mapper
+  COMMAND holymapperel-decode --mapper 004 ${NESTURBATOR_HM_DIR}/m118m4.ppm)
+set_tests_properties(holymapperel.m118m4.mapper PROPERTIES
+  FIXTURES_REQUIRED holymapperel_m118m4)
+
+# The Sunsoft FME-7 images read the mapper number of the board that ran (D-13).
+foreach(hm_ppm m69w8k m69s8k-run1)
+  string(REPLACE "-run1" "" hm_key ${hm_ppm})
+  set(hm_fixture holymapperel_${hm_key})
+  if(NOT hm_ppm STREQUAL hm_key)
+    set(hm_fixture holymapperel_${hm_key}_run1)
+  endif()
+  add_test(NAME holymapperel.${hm_key}.mapper
+    COMMAND holymapperel-decode --mapper 069 ${NESTURBATOR_HM_DIR}/${hm_ppm}.ppm)
+  set_tests_properties(holymapperel.${hm_key}.mapper PROPERTIES
+    FIXTURES_REQUIRED ${hm_fixture})
+endforeach()
+
 # The decoder's unit cases and font table, and the branches that must exit 2:
 # the test card, a frame taken before the result screen exists, and a file that
 # is not a 256x240 P6 image.
@@ -1237,6 +1274,13 @@ set_tests_properties(core.mapper_latch PROPERTIES TIMEOUT 30)
 nesturbator_core_test(core.mapper_japanese core/test_mapper_japanese.c)
 target_include_directories(core.mapper_japanese PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_tests_properties(core.mapper_japanese PROPERTIES TIMEOUT 30)
+nesturbator_core_test(core.mapper_boards core/test_mapper_boards.c)
+target_include_directories(core.mapper_boards PRIVATE ${PROJECT_SOURCE_DIR}/src)
+set_tests_properties(core.mapper_boards PROPERTIES TIMEOUT 30)
+foreach(board m71 m118 m37 m47 m119 m69)
+  add_test(NAME boards.negative.${board} COMMAND core.mapper_boards --negative ${board})
+  set_tests_properties(boards.negative.${board} PROPERTIES TIMEOUT 30)
+endforeach()
 # BOARD-02 (D-10, D-14 to D-17): the MMC1 board on synthetic images.
 nesturbator_core_test(core.mapper_mmc1 core/test_mapper_mmc1.c)
 target_include_directories(core.mapper_mmc1 PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -1322,7 +1366,12 @@ if(NESTURBATOR_SHORT_RUNS)
 endif()
 list(GET FORK_ROMS 0 FORK_OTHER)
 list(SUBLIST FORK_ROMS 1 -1 FORK_GAMES)
-foreach(rom IN LISTS FORK_GAMES)
+# The forks also run the mapper 119 fixture, whose CHR RAM sits beside CHR ROM, and the
+# mapper 69 one, whose IRQ counter and PRG RAM are saved. They are listed here only, so
+# core.state_reject is not lengthened.
+set(FORK_ONLY_ROMS ${PROJECT_SOURCE_DIR}/tests/roms/m119.nes
+  ${PROJECT_SOURCE_DIR}/tests/roms/m69.nes)
+foreach(rom IN LISTS FORK_GAMES FORK_ONLY_ROMS)
   get_filename_component(rom_name ${rom} NAME_WE)
   add_test(NAME core.state_fork.${rom_name} COMMAND core.state_fork ${FORK_MODE} ${FORK_OTHER} ${rom})
   set_tests_properties(core.state_fork.${rom_name} PROPERTIES TIMEOUT 300 COST 20)
@@ -1449,6 +1498,13 @@ target_link_libraries(ppu.mmc3 PRIVATE nesturbator::nesturbator)
 target_include_directories(ppu.mmc3 PRIVATE ${PROJECT_SOURCE_DIR}/src)
 nesturbator_warnings(ppu.mmc3)
 add_test(NAME ppu.mmc3 COMMAND ppu.mmc3)
+# PIC-01, D-11: with rendering off and v in palette memory, the picture shows the entry at v.
+add_executable(ppu.backdrop_override ppu/test_backdrop_override.c)
+target_link_libraries(ppu.backdrop_override PRIVATE nesturbator::nesturbator)
+target_include_directories(ppu.backdrop_override PRIVATE ${PROJECT_SOURCE_DIR}/src)
+nesturbator_warnings(ppu.backdrop_override)
+add_test(NAME ppu.backdrop_override COMMAND ppu.backdrop_override)
+add_test(NAME ppu.backdrop_override.negative COMMAND ppu.backdrop_override --negative)
 # RENDER-01: an MMC3 CPU IRQ through a real handler to a rendered $2005 split,
 # with hand-derived rows and a wrong-timing control.
 add_executable(ppu.irq_split ppu/test_irq_split.c)
@@ -2367,6 +2423,23 @@ add_test(NAME libretro.parity.mmc5.pal
 set_tests_properties(libretro.parity.mmc5.pal PROPERTIES
   FIXTURES_REQUIRED "rundump_mmc5.pal;testframe_ppm" TIMEOUT 120)
 
+# The boards admitted at PAL: the same pair for each owned fixture.
+foreach(pal_key m71 m118 m37 m119 m69)
+  nesturbator_runner_test(NAME runner.dump.${pal_key}.pal
+    ARGS --rom ${PROJECT_SOURCE_DIR}/tests/roms/${pal_key}.nes --region pal --frames 180
+      --dump-frame "180:${NESTURBATOR_PARITY_DIR}/${pal_key}.pal.ppm"
+    EXIT 0 IGNORE_STDOUT)
+  set_tests_properties(runner.dump.${pal_key}.pal PROPERTIES
+    FIXTURES_SETUP rundump_${pal_key}.pal)
+  add_test(NAME libretro.parity.${pal_key}.pal
+    COMMAND libretro.host --rom-parity $<TARGET_FILE:nesturbator_libretro>
+      ${PROJECT_SOURCE_DIR}/tests/roms/${pal_key}.nes 180
+      ${NESTURBATOR_PARITY_DIR}/${pal_key}.pal.ppm --region pal
+      --testcard ${NESTURBATOR_TESTFRAME_PPM})
+  set_tests_properties(libretro.parity.${pal_key}.pal PROPERTIES
+    FIXTURES_REQUIRED "rundump_${pal_key}.pal;testframe_ppm" TIMEOUT 120)
+endforeach()
+
 # D-14: palgen regenerates src/palette_ntsc.c byte for byte, ignoring line
 # endings.
 add_test(NAME palette.regen
@@ -2432,9 +2505,11 @@ add_executable(bus.unit cpu/test_bus.c
   ${PROJECT_SOURCE_DIR}/src/mapper_mmc2.c
   ${PROJECT_SOURCE_DIR}/src/mapper_mmc5.c
   ${PROJECT_SOURCE_DIR}/src/mapper_fc_gmk.c
+  ${PROJECT_SOURCE_DIR}/src/mapper_fme7.c
   ${PROJECT_SOURCE_DIR}/src/mapper_gxrom.c
   ${PROJECT_SOURCE_DIR}/src/mapper_j87.c
   ${PROJECT_SOURCE_DIR}/src/mapper_nina.c
+  ${PROJECT_SOURCE_DIR}/src/mapper_camerica.c
   ${PROJECT_SOURCE_DIR}/src/mapper_colordreams.c
   ${PROJECT_SOURCE_DIR}/src/mapper_tc0190.c
   ${PROJECT_SOURCE_DIR}/src/mapper_vrc.c
@@ -2976,14 +3051,12 @@ target_include_directories(latch_fixture_gen PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 target_compile_definitions(latch_fixture_gen PRIVATE
   $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
 nesturbator_warnings(latch_fixture_gen)
-foreach(board nina j87 m33 m23)
-  set(identity latch.fixture_identity)
-  if(board STREQUAL "j87")
-    set(identity latch.fixture_identity.j87)
-  elseif(board STREQUAL "m33")
-    set(identity latch.fixture_identity.m33)
-  elseif(board STREQUAL "m23")
-    set(identity latch.fixture_identity.m23)
+# The first fixture keeps the unsuffixed name; every later board is named by key.
+foreach(board nina j87 m33 m23 m71 m118 m37 m47 m119 m69)
+  if(board STREQUAL "nina")
+    set(identity latch.fixture_identity)
+  else()
+    set(identity latch.fixture_identity.${board})
   endif()
   add_test(NAME ${identity}
     COMMAND ${CMAKE_COMMAND}

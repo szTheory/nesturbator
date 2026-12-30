@@ -8,7 +8,9 @@
 #include "nesturbator.h"
 #include "reject.h"
 
-#define LIST "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 66, 79 and 87"
+#define LIST                                                                                       \
+    "supported mappers are 0, 1, 2, 3, 4, 5, 7, 9, 11, 23, 33, 37, 47, 66, 69, 71, 79, 87, 118 "   \
+    "and 119"
 #define GENERIC "malformed or unsupported cartridge (status 7); " LIST
 #define FLAGS7 "unrecognised header format in flags 7"
 #define DENDY "Dendy timing is not supported"
@@ -23,13 +25,35 @@
 #define SIZE_FIELD "the NES 2.0 size fields are out of range"
 #define CHR_SHAPE "the NES 2.0 CHR RAM field is not supported"
 #define M69_RUNNER                                                                                 \
-    "mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk"
+    "this mapper 69 layout needs FC-GMK for its sound at NTSC (--board fc-gmk); a European "       \
+    "release plays with Region set to PAL (--region pal)"
+#define M69_LIBRETRO                                                                               \
+    "this mapper 69 layout needs the core option Cartridge board set to FC-GMK for its NTSC "      \
+    "sound (change it and reload); a European release plays with Region preference set to PAL"
+#define M69_RAM_RUNNER                                                                             \
+    "this mapper 69 header declares PRG RAM, which the FC-GMK board lacks, so no --board or "      \
+    "--region choice loads it at NTSC; correct the header"
+#define M69_RAM_LIBRETRO                                                                           \
+    "this mapper 69 header declares PRG RAM, which the FC-GMK board lacks, so no Cartridge "       \
+    "board or Region choice loads it at NTSC; correct the header and reload"
 #define GMK_RUNNER                                                                                 \
     "FC-GMK profile refused (status 7); expected NTSC mapper 69/submapper 0, 256 KiB PRG, "        \
     "128 KiB CHR, and no trainer, battery, four-screen or cartridge RAM"
+#define GMK_RUNNER_69                                                                              \
+    "FC-GMK profile refused (status 7); it needs NTSC 256 KiB PRG, 128 KiB CHR and no RAM or "     \
+    "trainer; use the Default board (omit --board) for other mapper 69 games"
 #define GMK_69                                                                                     \
     "this mapper 69 load does not fit the FC-GMK profile (256 KiB PRG ROM, 128 KiB CHR ROM, no "   \
-    "RAM, NTSC); check the cartridge and the Region preference"
+    "RAM, NTSC); check the Region preference, or set Cartridge board to Default for other "        \
+    "mapper 69 games"
+#define GMK_HDR_RUNNER                                                                             \
+    "FC-GMK profile refused (status 7); it needs NES 2.0 header bytes 9 and 15 zero and NTSC "     \
+    "timing (--region ntsc for a dual-region header); correct the header, or omit --board for "    \
+    "another mapper 69 game"
+#define GMK_HDR_LIBRETRO                                                                           \
+    "this mapper 69 header does not fit FC-GMK: it needs NES 2.0 header bytes 9 and 15 zero and "  \
+    "Region preference NTSC for a dual-region header; correct it, or set Cartridge board to "      \
+    "Default for another game, and reload"
 #define GMK_OTHER                                                                                  \
     "the Cartridge board option FC-GMK accepts only the NTSC FC-GMK profile (mapper 69); set it "  \
     "to Default for other games"
@@ -38,7 +62,7 @@
 #define NTSC NESTURBATOR_REGION_PREFERENCE_NTSC
 #define PAL NESTURBATOR_REGION_PREFERENCE_PAL
 
-static uint8_t image[16u + INES_TRAINER_SIZE + 16u * INES_PRG_BANK + 16u * INES_CHR_BANK + 1u];
+static uint8_t image[16u + INES_TRAINER_SIZE + 16u * INES_PRG_BANK + 32u * INES_CHR_BANK + 1u];
 static nesturbator *inst;
 
 static void row(int line, size_t size, enum nesturbator_board board,
@@ -72,6 +96,15 @@ static void row(int line, size_t size, enum nesturbator_board board,
             expected);                                                                             \
         row(__LINE__, size, NESTURBATOR_BOARD_DEFAULT, preference, NESTURBATOR_HOST_LIBRETRO,      \
             expected);                                                                             \
+    } while (0)
+
+/* A default-board row whose two fronts name their own controls. */
+#define SPLIT_ROW(size, preference, runner, libretro)                                              \
+    do {                                                                                           \
+        row(__LINE__, size, NESTURBATOR_BOARD_DEFAULT, preference, NESTURBATOR_HOST_RUNNER,        \
+            runner);                                                                               \
+        row(__LINE__, size, NESTURBATOR_BOARD_DEFAULT, preference, NESTURBATOR_HOST_LIBRETRO,      \
+            libretro);                                                                             \
     } while (0)
 
 /* A positive row: the image loads through the real loader. */
@@ -114,10 +147,8 @@ static size_t nrom(uint8_t nes2)
 
 /* Distinct refusal causes seen by the cause table. MAPPER_UNSUPPORTED is
    defensive: board_profile_ok admits only mappers 0, 1, 2, 3, 4, 5, 7, 9, 11,
-   23, 33, 66, 69, 79 and 87, and nesturbator__mapper_ops_for handles every one
-   of those (mapper 69 on
-   the default board is refused earlier as MAPPER_RANGE, and the FC-GMK board
-   handles 69), so no image reaches the probe failure. */
+   23, 33, 37, 47, 66, 69, 71, 79, 87, 118 and 119, and nesturbator__mapper_ops_for handles every
+   one of those (the FC-GMK board handles only 69), so no image reaches the probe failure. */
 static int seen[NESTURBATOR_CART_CHECK_MAPPER_UNSUPPORTED + 1];
 
 /* Asserts one image's exact diagnostic check, that the matching loader
@@ -188,13 +219,14 @@ static void check_causes(void)
     CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
               NESTURBATOR_CART_CHECK_FOUR_SCREEN, "four-screen cartridges are not supported");
 
-    /* MAPPER_RANGE: mapper 69 and mapper 118 on the default board. */
+    /* MAPPER_RANGE: the mapper 69 shape that needs FC-GMK at NTSC, and mapper
+       206, on the default board. */
     size = build(69u, 16u, 16u, 0u);
     CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
               NESTURBATOR_CART_CHECK_MAPPER_RANGE, M69_RUNNER);
-    size = build(118u, 1u, 1u, 0u);
+    size = build(206u, 1u, 1u, 0u);
     CAUSE_ROW(size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
-              NESTURBATOR_CART_CHECK_MAPPER_RANGE, "mapper 118 is not supported; " LIST);
+              NESTURBATOR_CART_CHECK_MAPPER_RANGE, "mapper 206 is not supported; " LIST);
 
     /* NES2_RESERVED: byte 13 and, for the regional loader, byte 12 bits 2-7. */
     size = nrom(1u);
@@ -254,7 +286,7 @@ static void check_causes(void)
     size = build(69u, 16u, 16u, 1u);
     image[15] = 1u;
     CAUSE_ROW(size, NESTURBATOR_BOARD_FC_GMK, AUTO, NESTURBATOR_LOAD_MODE_REGIONAL,
-              NESTURBATOR_CART_CHECK_FC_GMK_HEADER, GMK_RUNNER);
+              NESTURBATOR_CART_CHECK_FC_GMK_HEADER, GMK_HDR_RUNNER);
 
     /* FC_GMK_MAPPER: NROM on the FC-GMK board. */
     size = nrom(0u);
@@ -449,12 +481,36 @@ static void check_boards(void)
     size = build(4u, 2u, 1u, 1u);
     image[8] = 0x10u;
     ROW(size, AUTO, "MMC6 (mapper 4, submapper 1) is not supported");
+    /* Mapper 69 on the default board: 256 KiB PRG, 128 KiB CHR and no battery
+       is refused at NTSC only, and both hints name the Region choice (D-01). */
     size = build(69u, 16u, 16u, 0u);
-    row(__LINE__, size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_HOST_RUNNER,
-        "mapper 69 is not supported by default; for the NTSC FC-GMK profile use --board fc-gmk");
-    row(__LINE__, size, NESTURBATOR_BOARD_DEFAULT, AUTO, NESTURBATOR_HOST_LIBRETRO,
-        "this is mapper 69; it may load with the core option Cartridge board set to FC-GMK; change "
-        "it and reload");
+    SPLIT_ROW(size, AUTO, M69_RUNNER, M69_LIBRETRO);
+    SPLIT_ROW(size, NTSC, M69_RUNNER, M69_LIBRETRO);
+    expect_load(size, PAL);
+    size = build(69u, 16u, 16u, 1u);
+    SPLIT_ROW(size, AUTO, M69_RUNNER, M69_LIBRETRO);
+    image[12] = 1u;
+    expect_load(size, AUTO);
+    /* A NES 2.0 header that declares work RAM on that shape fits neither board at NTSC, so
+       neither board's refusal may send the player to the other. */
+    size = build(69u, 16u, 16u, 1u);
+    image[10] = 0x07u; /* 8 KiB of work RAM */
+    SPLIT_ROW(size, AUTO, M69_RAM_RUNNER, M69_RAM_LIBRETRO);
+    SPLIT_ROW(size, NTSC, M69_RAM_RUNNER, M69_RAM_LIBRETRO);
+    GMK_ROW(size, AUTO, M69_RAM_RUNNER, M69_RAM_LIBRETRO);
+    GMK_ROW(size, NTSC, M69_RAM_RUNNER, M69_RAM_LIBRETRO);
+    /* Any other shape with work RAM is still sent to the Default board, which loads it. */
+    size = build(69u, 8u, 16u, 1u);
+    image[10] = 0x07u;
+    GMK_ROW(size, AUTO, GMK_RUNNER_69, GMK_69);
+    expect_load(size, AUTO);
+    size = build(69u, 8u, 16u, 0u);
+    expect_load(size, AUTO);
+    size = build(69u, 8u, 32u, 0u);
+    expect_load(size, AUTO);
+    size = build(69u, 8u, 16u, 1u);
+    image[10] = 0x08u; /* 16 KiB of work RAM */
+    ROW(size, AUTO, "mapper 69 cartridge RAM shape is not supported");
 
     /* Mapper 5: the bounded MMC5 profile. Both header forms load; every named
        refusal the header alone can establish has its own sentence. */
@@ -509,6 +565,112 @@ static void check_boards(void)
     image[12] = 2u;
     ROW(size, PAL, "mapper 5 submapper 1 is not supported");
 
+    /* Mapper 118 takes the MMC3 shapes up to 128 KiB of CHR ROM, submapper 0;
+       CHR RAM, more CHR, a trainer and another submapper are each named. */
+    size = build(118u, 8u, 16u, 0u);
+    expect_load(size, AUTO);
+    expect_load(size, PAL);
+    size = build(118u, 8u, 32u, 0u);
+    ROW(size, AUTO, "mapper 118 CHR size 262144 is not supported");
+    size = build(118u, 8u, 0u, 0u);
+    ROW(size, AUTO, "mapper 118 CHR RAM is not supported");
+    size = build(118u, 8u, 16u, 1u);
+    image[8] = 0x40u; /* submapper 4 */
+    ROW(size, AUTO, "mapper 118 submapper 4 is not supported");
+    {
+        static const uint8_t trainer[INES_TRAINER_SIZE] = {0};
+        struct ines_spec spec118 = {0};
+        spec118.mapper = 118u;
+        spec118.prg_16k = 8u;
+        spec118.chr_8k = 16u;
+        spec118.trainer = trainer;
+        size = ines_build(image, sizeof image, &spec118);
+        CHECK(size != 0u);
+    }
+    ROW(size, AUTO, "mapper 118 trainer is not supported");
+
+    /* Mapper 119 takes CHR ROM of up to 64 KiB with CHR RAM beside it, which a
+       NES 2.0 header must declare as 8 KiB. */
+    size = build(119u, 8u, 8u, 0u);
+    expect_load(size, AUTO);
+    expect_load(size, PAL);
+    size = build(119u, 8u, 8u, 1u);
+    image[11] = 0x07u; /* 8 KiB of CHR RAM */
+    expect_load(size, AUTO);
+    size = build(119u, 8u, 8u, 1u);
+    ROW(size, AUTO, "mapper 119 needs CHR RAM");
+    image[11] = 0x08u; /* 16 KiB */
+    ROW(size, AUTO, "the NES 2.0 CHR RAM field is not supported");
+    size = build(119u, 8u, 16u, 0u);
+    ROW(size, AUTO, "mapper 119 CHR size 131072 is not supported");
+    size = build(119u, 8u, 0u, 0u);
+    ROW(size, AUTO, "mapper 119 CHR size 0 is not supported");
+    size = build(119u, 1u, 8u, 0u);
+    ROW(size, AUTO, "mapper 119 PRG size 16384 is not supported");
+    size = build(119u, 8u, 8u, 0u);
+    image[6] |= 0x02u;
+    ROW(size, AUTO, "mapper 119 battery-backed RAM is not supported");
+    size = build(119u, 8u, 8u, 1u);
+    image[11] = 0x07u;
+    image[10] = 0x07u; /* 8 KiB of work RAM */
+    ROW(size, AUTO, "mapper 119 cartridge RAM shape is not supported");
+    size = build(119u, 8u, 8u, 1u);
+    image[11] = 0x07u;
+    image[8] = 0x10u; /* submapper 1 */
+    ROW(size, AUTO, "mapper 119 submapper 1 is not supported");
+    {
+        static const uint8_t trainer[INES_TRAINER_SIZE] = {0};
+        struct ines_spec spec119 = {0};
+        spec119.mapper = 119u;
+        spec119.prg_16k = 8u;
+        spec119.chr_8k = 8u;
+        spec119.trainer = trainer;
+        size = ines_build(image, sizeof image, &spec119);
+        CHECK(size != 0u);
+    }
+    ROW(size, AUTO, "mapper 119 trainer is not supported");
+
+    /* Mapper 37 takes one shape, 256 KiB of PRG and of CHR ROM, at both timings;
+       everything else is named. */
+    size = build(37u, 16u, 32u, 0u);
+    expect_load(size, AUTO);
+    expect_load(size, PAL);
+    size = build(37u, 8u, 32u, 0u);
+    ROW(size, AUTO, "mapper 37 PRG size 131072 is not supported");
+    size = build(37u, 16u, 16u, 0u);
+    ROW(size, AUTO, "mapper 37 CHR size 131072 is not supported");
+    size = build(37u, 16u, 0u, 0u);
+    ROW(size, AUTO, "mapper 37 CHR RAM is not supported");
+    size = build(37u, 16u, 32u, 0u);
+    image[6] |= 0x02u;
+    ROW(size, AUTO, "mapper 37 battery-backed RAM is not supported");
+    size = build(37u, 16u, 32u, 1u);
+    image[10] = 0x07u; /* 8 KiB of work RAM */
+    ROW(size, AUTO, "mapper 37 cartridge RAM shape is not supported");
+    size = build(37u, 16u, 32u, 1u);
+    image[8] = 0x10u; /* submapper 1 */
+    ROW(size, AUTO, "mapper 37 submapper 1 is not supported");
+    {
+        static const uint8_t trainer[INES_TRAINER_SIZE] = {0};
+        struct ines_spec spec37 = {0};
+        spec37.mapper = 37u;
+        spec37.prg_16k = 16u;
+        spec37.chr_8k = 32u;
+        spec37.trainer = trainer;
+        size = ines_build(image, sizeof image, &spec37);
+        CHECK(size != 0u);
+    }
+    ROW(size, AUTO, "mapper 37 trainer is not supported");
+
+    /* Mapper 47 takes the same shape, at NTSC only. */
+    size = build(47u, 16u, 32u, 0u);
+    expect_load(size, AUTO);
+    ROW(size, PAL, "mapper 47 is not supported with PAL timing");
+    size = build(47u, 8u, 32u, 0u);
+    ROW(size, AUTO, "mapper 47 PRG size 131072 is not supported");
+    size = build(47u, 16u, 16u, 0u);
+    ROW(size, AUTO, "mapper 47 CHR size 131072 is not supported");
+
     /* A listed mapper with a layout its board refuses names the battery rule. */
     size = nrom(0u);
     image[6] |= 0x02u;
@@ -523,7 +685,8 @@ static void check_boards(void)
         size = ines_build(image, sizeof image, &spec);
     }
     CHECK(size != 0u);
-    GMK_ROW(size, AUTO, GMK_RUNNER, GMK_69);
+    GMK_ROW(size, AUTO, GMK_RUNNER_69, GMK_69);
+    ROW(size, AUTO, "mapper 69 trainer is not supported");
     size = nrom(0u);
     GMK_ROW(size, AUTO, GMK_RUNNER, GMK_OTHER);
 }

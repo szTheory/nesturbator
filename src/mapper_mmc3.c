@@ -41,7 +41,35 @@ static void map_prg_window(struct nesturbator *nes, uint32_t window, uint32_t ba
     }
 }
 
-static void mmc3_rebuild(struct nesturbator *nes)
+/* The part of the ROM that the MMC3's bank numbers reach: each number, the two
+   fixed banks included, is ANDed with the mask and ORed with the base. A CHR
+   number with the chr_ram bit set reaches CHR RAM instead. */
+struct mmc3_window {
+    uint32_t prg_and, prg_or; /* 8 KiB banks */
+    uint32_t chr_and, chr_or; /* 1 KiB banks */
+    uint32_t chr_ram;         /* the bank bit that selects CHR RAM, or 0 */
+};
+
+static void mmc3_prg(struct nesturbator *nes, const struct mmc3_window *w, uint32_t window,
+                     uint32_t bank_8k)
+{
+    map_prg_window(nes, window, (bank_8k & w->prg_and) | w->prg_or);
+}
+
+static void mmc3_chr(struct nesturbator *nes, const struct mmc3_window *w, uint32_t page,
+                     uint32_t bank_1k)
+{
+    if ((bank_1k & w->chr_ram) != 0u) {
+        /* The low three bits reach all of the 8 KiB, whatever the value. */
+        uint8_t *ram = nes->cart.chr_ram + (size_t)(bank_1k & 7u) * 1024u;
+        nes->map.chr_r[page] = ram;
+        nes->map.chr_w[page] = ram;
+        return;
+    }
+    map_chr_1k(nes, page, (bank_1k & w->chr_and) | w->chr_or);
+}
+
+static void mmc3_rebuild_window(struct nesturbator *nes, const struct mmc3_window *w)
 {
     const struct nesturbator__mapper *m = &nes->mapper;
     struct nesturbator__map *map = &nes->map;
@@ -53,14 +81,14 @@ static void mmc3_rebuild(struct nesturbator *nes)
     /* PRG mode (select bit 6): 0 puts R6 at $8000 and the second-last bank at
        $C000; 1 swaps them. R7 at $A000 and the last bank at $E000 never move. */
     if ((m->reg.mmc3.select & 0x40u) == 0u) {
-        map_prg_window(nes, 0u, r6);
-        map_prg_window(nes, 2u, second_last);
+        mmc3_prg(nes, w, 0u, r6);
+        mmc3_prg(nes, w, 2u, second_last);
     } else {
-        map_prg_window(nes, 0u, second_last);
-        map_prg_window(nes, 2u, r6);
+        mmc3_prg(nes, w, 0u, second_last);
+        mmc3_prg(nes, w, 2u, r6);
     }
-    map_prg_window(nes, 1u, r7);
-    map_prg_window(nes, 3u, last);
+    mmc3_prg(nes, w, 1u, r7);
+    mmc3_prg(nes, w, 3u, last);
     /* CHR (select bit 7): the two 2 KiB banks R0, R1 sit in the lower half
        ($0000) and the four 1 KiB banks R2-R5 in the upper half; inversion swaps
        the halves. */
@@ -69,12 +97,12 @@ static void mmc3_rebuild(struct nesturbator *nes)
         const uint32_t one_kib = (m->reg.mmc3.select & 0x80u) != 0u ? 0u : 4u;
         const uint32_t r0 = (uint32_t)(m->reg.mmc3.r[0] & 0xfeu);
         const uint32_t r1 = (uint32_t)(m->reg.mmc3.r[1] & 0xfeu);
-        map_chr_1k(nes, two_kib + 0u, r0);
-        map_chr_1k(nes, two_kib + 1u, r0 | 1u);
-        map_chr_1k(nes, two_kib + 2u, r1);
-        map_chr_1k(nes, two_kib + 3u, r1 | 1u);
+        mmc3_chr(nes, w, two_kib + 0u, r0);
+        mmc3_chr(nes, w, two_kib + 1u, r0 | 1u);
+        mmc3_chr(nes, w, two_kib + 2u, r1);
+        mmc3_chr(nes, w, two_kib + 3u, r1 | 1u);
         for (uint32_t i = 0u; i < 4u; ++i)
-            map_chr_1k(nes, one_kib + i, m->reg.mmc3.r[2u + i]);
+            mmc3_chr(nes, w, one_kib + i, m->reg.mmc3.r[2u + i]);
     }
     /* $A000 bit 0 clear is vertical mirroring: a vertical arrangement of
        screens sharing columns, so nametables 0,1,0,1 (NESdev Wiki "Mirroring").
@@ -114,6 +142,12 @@ static void mmc3_rebuild(struct nesturbator *nes)
                 map->cpu_w[i] = NULL;
         }
     }
+}
+
+static void mmc3_rebuild(struct nesturbator *nes)
+{
+    static const struct mmc3_window all = {UINT32_MAX, 0u, UINT32_MAX, 0u, 0u};
+    mmc3_rebuild_window(nes, &all);
 }
 
 static void mmc3_cpu_write(struct nesturbator *nes, uint16_t addr, uint8_t value,
@@ -223,6 +257,95 @@ static void mmc3_state(struct nesturbator__mapper *m, struct nesturbator__sio *i
     nesturbator__sio_u64(io, &m->reg.mmc3.low_cycle);
 }
 
+/* Mapper 118, TxSROM: an MMC3 whose CHR A17 output drives CIRAM A10, so the
+   CHR bank register that covers a nametable slot picks its CIRAM page with bit 7
+   and $A000 is not connected (NESdev Wiki "INES Mapper 118"). The MMC3 sees PPU
+   A12 as 0 at $2000-$2FFF, so the registers of the $0000-$0FFF half cover the
+   slots: R0 for $2000 and $2400 and R1 for $2800 and $2C00, or with the CHR
+   mode bit set R2 to R5 for one slot each. Through $2007, $3000-$3EFF has A12
+   set, so by that wiring the board would take the $1000 registers there; the
+   core keeps the $2000 map, which is not modelled further. */
+static void txsrom_rebuild(struct nesturbator *nes)
+{
+    const struct nesturbator__mapper *m = &nes->mapper;
+    const int inverted = (m->reg.mmc3.select & 0x80u) != 0u;
+    mmc3_rebuild(nes);
+    for (uint32_t slot = 0u; slot < 4u; ++slot) {
+        const uint8_t bank = inverted ? m->reg.mmc3.r[2u + slot] : m->reg.mmc3.r[slot >> 1u];
+        nes->map.nt[slot] = (uint8_t)(bank >> 7u);
+    }
+}
+
+/* Mapper 119, TQROM: an MMC3 with CHR ROM and 8 KiB of CHR RAM. Bit 6 of a CHR
+   bank value is the chip select, 1 for CHR RAM; the other bits are the bank, so
+   CHR ROM is at most 64 KiB (NESdev Wiki "INES Mapper 119"). */
+static void tqrom_rebuild(struct nesturbator *nes)
+{
+    static const struct mmc3_window chips = {UINT32_MAX, 0u, 0x3fu, 0u, 0x40u};
+    mmc3_rebuild_window(nes, &chips);
+}
+
+/* The multicarts, mappers 37 and 47: an MMC3 without PRG RAM, and a block
+   register in its place at $6000-$7FFF. The MMC3 takes a write there for a RAM
+   write, so the register hears it only while $A001 leaves RAM enabled and
+   unprotected; reads are open bus (NESdev Wiki "INES Mapper 037" and "INES
+   Mapper 047"). The console's reset line clears mapper 37's register, which
+   brings the menu back (mapper 037 page). The mapper 047 page does not say what
+   reset does, so clearing it there is an owned choice (D-02). The power-on value
+   is zero, and the register is writable before any $A001 write; both are owned
+   choices. */
+static uint8_t multicart_bits(const struct nesturbator__mapper *m)
+{
+    return m->id == 47u ? 1u : 7u; /* mapper 37 wires three bits, mapper 47 one */
+}
+
+static void multicart_cpu_write(struct nesturbator *nes, uint16_t addr, uint8_t value,
+                                uint64_t cpu_cycle)
+{
+    struct nesturbator__mapper *m = &nes->mapper;
+    /* a001_x holds the byte XOR $80, so both bits clear is enabled and unprotected. This is the
+       written value for both header forms: the iNES 1 rule that keeps RAM open in mmc3_rebuild
+       does not reach the register. */
+    if (addr >= 0x6000u && addr < 0x8000u && (m->reg.mmc3.a001_x & 0xc0u) == 0u) {
+        m->reg.mmc3.outer = (uint8_t)(value & multicart_bits(m));
+        nes->map.ops.rebuild(nes);
+        return;
+    }
+    mmc3_cpu_write(nes, addr, value, cpu_cycle);
+}
+
+static void multicart_reset(struct nesturbator *nes)
+{
+    nes->mapper.reg.mmc3.outer = 0u;
+}
+
+/* The MMC3's fields, then the block register. */
+static void multicart_state(struct nesturbator__mapper *m, struct nesturbator__sio *io)
+{
+    mmc3_state(m, io);
+    nesturbator__sio_u8(io, &m->reg.mmc3.outer, multicart_bits(m));
+}
+
+/* Value 0-2 is the first 64 KiB of PRG, 3 the second, 4-6 the 128 KiB from
+   $20000 and 7 the last 64 KiB; 4-7 take the upper 128 KiB of CHR ROM. */
+static void m37_rebuild(struct nesturbator *nes)
+{
+    static const struct mmc3_window blocks[8] = {
+        {7u, 0u, 127u, 0u, 0u},     {7u, 0u, 127u, 0u, 0u},     {7u, 0u, 127u, 0u, 0u},
+        {7u, 8u, 127u, 0u, 0u},     {15u, 16u, 127u, 128u, 0u}, {15u, 16u, 127u, 128u, 0u},
+        {15u, 16u, 127u, 128u, 0u}, {7u, 24u, 127u, 128u, 0u},
+    };
+    mmc3_rebuild_window(nes, &blocks[nes->mapper.reg.mmc3.outer & 7u]);
+}
+
+/* Bit 0 picks a 128 KiB half of PRG and of CHR ROM. */
+static void m47_rebuild(struct nesturbator *nes)
+{
+    const uint32_t half = nes->mapper.reg.mmc3.outer & 1u;
+    const struct mmc3_window block = {15u, half * 16u, 127u, half * 128u, 0u};
+    mmc3_rebuild_window(nes, &block);
+}
+
 void nesturbator__mapper_mmc3_ops(struct nesturbator__mapper_ops *out)
 {
     out->init = mmc3_init;
@@ -231,4 +354,34 @@ void nesturbator__mapper_mmc3_ops(struct nesturbator__mapper_ops *out)
     out->ppu_a12 = mmc3_ppu_a12;
     out->ppu_read = NULL;
     out->state = mmc3_state;
+}
+
+/* Every other member is the MMC3's, so the state bytes have the mapper 4 layout. */
+void nesturbator__mapper_txsrom_ops(struct nesturbator__mapper_ops *out)
+{
+    nesturbator__mapper_mmc3_ops(out);
+    out->rebuild = txsrom_rebuild;
+}
+
+void nesturbator__mapper_tqrom_ops(struct nesturbator__mapper_ops *out)
+{
+    nesturbator__mapper_mmc3_ops(out);
+    out->rebuild = tqrom_rebuild;
+}
+
+/* The IRQ and A12 members are the MMC3's; the two boards differ in rebuild
+   and in multicart_bits. */
+void nesturbator__mapper_m37_ops(struct nesturbator__mapper_ops *out)
+{
+    nesturbator__mapper_mmc3_ops(out);
+    out->rebuild = m37_rebuild;
+    out->cpu_write = multicart_cpu_write;
+    out->state = multicart_state;
+    out->reset = multicart_reset;
+}
+
+void nesturbator__mapper_m47_ops(struct nesturbator__mapper_ops *out)
+{
+    nesturbator__mapper_m37_ops(out);
+    out->rebuild = m47_rebuild;
 }

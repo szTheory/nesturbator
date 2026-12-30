@@ -23,6 +23,7 @@ struct cartridge_layout {
     size_t ram_work; /* volatile PRG RAM, V */
     size_t ram_nv;   /* battery PRG RAM, N */
     size_t chr_nv;
+    size_t chr_ram; /* volatile CHR RAM: a CHR RAM board's, or beside CHR ROM */
     int battery;
     int chr_is_ram;
     int four_screen;
@@ -48,15 +49,20 @@ static int pal_board_allowed(uint16_t mapper, uint8_t submapper)
     case 5u:
     case 7u:
     case 9u:
+    case 37u: /* Mapper 37 is a European cartridge. */
     /* The latch boards use the same register behavior in both regions. */
     case 66u:
+    case 69u: /* The default board; FC-GMK is refused at PAL before this gate. */
     case 79u:
     case 87u:
+    case 118u:
+    case 119u:
         return submapper == 0u;
     case 11u: /* Color Dreams admits the three specified conflict profiles. */
         return submapper <= 2u;
     case 2u:
     case 3u:
+    case 71u:
         return submapper <= 1u;
     default:
         return 0;
@@ -113,15 +119,19 @@ static int nes2_ram_size(uint8_t shift, size_t *out)
 /* The accepted shapes of each board (BOARD-01): submapper range, PRG size and
    CHR kind. Every other id has no row and is refused. Each refusal names the
    category it belongs to; no comparison or its order changes. */
-static enum nesturbator_cartridge_check board_profile_ok(uint16_t mapper, uint8_t submapper,
-                                                         size_t prg_size, size_t chr_size,
-                                                         int chr_is_ram, size_t ram_work,
+static enum nesturbator_cartridge_check board_profile_ok(uint16_t mapper, uint8_t board,
+                                                         uint8_t submapper, size_t prg_size,
+                                                         size_t chr_size, int chr_is_ram,
+                                                         size_t chr_ram, size_t ram_work,
                                                          size_t ram_nv, size_t chr_nv, int battery)
 {
     const int chr_8k_ok = chr_is_ram || chr_size == 8192u;
     const int no_ram = !battery && ram_work == 0u && ram_nv == 0u && chr_nv == 0u;
+    /* Mapper 69 is two boards with their own shapes; only the default one has RAM. */
+    const int fc_gmk = board == NESTURBATOR_BOARD_FC_GMK;
     /* Boards without RAM rows keep refusing the battery bit and every RAM size. */
-    if (mapper != 1u && mapper != 4u && mapper != 5u && mapper != 23u && !no_ram)
+    if (mapper != 1u && mapper != 4u && mapper != 5u && mapper != 23u && mapper != 118u &&
+        (mapper != 69u || fc_gmk) && !no_ram)
         return battery != 0 ? NESTURBATOR_CART_CHECK_PROFILE_BATTERY
                             : NESTURBATOR_CART_CHECK_PROFILE_RAM;
     switch (mapper) {
@@ -179,10 +189,26 @@ static enum nesturbator_cartridge_check board_profile_ok(uint16_t mapper, uint8_
             return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
         if (chr_is_ram)
             return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
-        if (prg_size != 262144u)
+        if (fc_gmk) {
+            if (prg_size != 262144u)
+                return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+            if (chr_size != 131072u)
+                return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+            return NESTURBATOR_CART_CHECK_OK;
+        }
+        /* The default board: PRG up to the 512 KiB its 6-bit bank registers
+           reach, CHR ROM up to the 256 KiB of its 8-bit ones, and no PRG RAM or
+           8 KiB, work or battery-backed. NESdev Wiki "Sunsoft FME-7". */
+        if (!is_pow2(prg_size) || prg_size < 32768u || prg_size > 524288u)
             return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
-        if (chr_size != 131072u)
+        if (!is_pow2(chr_size) || chr_size < 8192u || chr_size > 262144u)
             return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        if (chr_nv != 0u ||
+            !((ram_work == 0u && ram_nv == 0u) || (ram_work == 8192u && ram_nv == 0u) ||
+              (ram_work == 0u && ram_nv == 8192u)))
+            return NESTURBATOR_CART_CHECK_PROFILE_RAM;
+        if (battery != (ram_nv != 0u))
+            return NESTURBATOR_CART_CHECK_PROFILE_BATTERY;
         return NESTURBATOR_CART_CHECK_OK;
     case 1u: {
         /* MMC1: 32 to 512 KiB of PRG (512 KiB only with 8 KiB of CHR), 8 to
@@ -211,6 +237,19 @@ static enum nesturbator_cartridge_check board_profile_ok(uint16_t mapper, uint8_
             return NESTURBATOR_CART_CHECK_PROFILE_BATTERY;
         return NESTURBATOR_CART_CHECK_OK;
     }
+    case 118u:
+        /* TxSROM is an MMC3 whose CHR bank bit 7 drives CIRAM A10, so CHR is
+           ROM of at most 128 KiB; PRG starts at 32 KiB and the RAM and battery
+           rules are mapper 4's, which follow. NESdev Wiki "INES Mapper 118". */
+        if (chr_is_ram)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        if (submapper != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (prg_size < 32768u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        if (chr_size > 131072u)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        /* fall through */
     case 4u: {
         /* MMC3: Sharp (submapper 0) or NEC (submapper 4); 16 to 512 KiB of PRG,
            8 to 256 KiB of CHR ROM or 8 KiB of CHR RAM, and no PRG RAM or exactly
@@ -254,6 +293,33 @@ static enum nesturbator_cartridge_check board_profile_ok(uint16_t mapper, uint8_
             return NESTURBATOR_CART_CHECK_PROFILE_BATTERY;
         return NESTURBATOR_CART_CHECK_OK;
     }
+    case 119u:
+        /* TQROM is an MMC3 with CHR ROM of at most 64 KiB and 8 KiB of CHR RAM
+           beside it; it has no PRG RAM, so every RAM shape is refused above. The
+           CHR size is named before a NES 2 header's missing CHR RAM. NESdev
+           Wiki "INES Mapper 119". */
+        if (submapper != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (!is_pow2(prg_size) || prg_size < 32768u || prg_size > 524288u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        if (!is_pow2(chr_size) || chr_size < 8192u || chr_size > 65536u)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        if (chr_ram != 8192u)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        return NESTURBATOR_CART_CHECK_OK;
+    case 37u:
+    case 47u:
+        /* The multicarts: 256 KiB each of PRG and CHR ROM. They have no PRG RAM, so every
+           RAM shape is refused above. NESdev Wiki "INES Mapper 037" and "INES Mapper 047". */
+        if (submapper != 0u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (chr_is_ram)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        if (prg_size != 262144u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        if (chr_size != 262144u)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
+        return NESTURBATOR_CART_CHECK_OK;
     case 33u:
         /* Mapper 33 (Taito TC0190): iNES 1 or NES 2 format submapper 0; CHR
            ROM only; PRG a nonzero multiple of 8 KiB up to 512 KiB; CHR a
@@ -318,6 +384,17 @@ static enum nesturbator_cartridge_check board_profile_ok(uint16_t mapper, uint8_
         if (chr_size < 8192u || chr_size > 131072u || chr_size % 8192u != 0u)
             return NESTURBATOR_CART_CHECK_PROFILE_CHR_SIZE;
         return NESTURBATOR_CART_CHECK_OK;
+    case 71u:
+        /* Camerica: 32 to 256 KiB of PRG in 16 KiB banks and 8 KiB of CHR RAM;
+           no PRG RAM or battery (refused above). NESdev Wiki "INES Mapper
+           071". */
+        if (!chr_is_ram)
+            return NESTURBATOR_CART_CHECK_PROFILE_CHR_RAM;
+        if (submapper > 1u)
+            return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
+        if (!is_pow2(prg_size) || prg_size < 32768u || prg_size > 262144u)
+            return NESTURBATOR_CART_CHECK_PROFILE_PRG_SIZE;
+        return NESTURBATOR_CART_CHECK_OK;
     case 79u:
         if (submapper != 0u)
             return NESTURBATOR_CART_CHECK_PROFILE_SUBMAPPER;
@@ -377,8 +454,9 @@ static enum nesturbator_cartridge_check check_image(const uint8_t *image, size_t
     layout->four_screen = (image[6] & 0x08u) != 0u;
     if (layout->four_screen)
         return NESTURBATOR_CART_CHECK_FOUR_SCREEN;
-    if (!fc_gmk && (image[7] & 0xf0u) != 0u && mapper != 23u && mapper != 33u && mapper != 66u &&
-        mapper != 79u && mapper != 87u)
+    if (!fc_gmk && (image[7] & 0xf0u) != 0u && mapper != 23u && mapper != 33u && mapper != 37u &&
+        mapper != 47u && mapper != 66u && mapper != 69u && mapper != 71u && mapper != 79u &&
+        mapper != 87u && mapper != 118u && mapper != 119u)
         return NESTURBATOR_CART_CHECK_MAPPER_RANGE;
     layout->trainer_size = (image[6] & 4u) != 0u ? 512u : 0u;
     layout->chr_is_ram = 0;
@@ -425,8 +503,9 @@ static enum nesturbator_cartridge_check check_image(const uint8_t *image, size_t
         layout->chr_nv = chr_nvram;
         if (layout->chr_size == 0u && chr_ram == 8192u)
             layout->chr_is_ram = 1;
-        else if (chr_ram != 0u)
+        else if (chr_ram != 0u && !(mapper == 119u && chr_ram == 8192u))
             return NESTURBATOR_CART_CHECK_CHR_RAM_SHAPE;
+        layout->chr_ram = chr_ram;
     } else {
         if ((image[7] & 3u) != 0u)
             return NESTURBATOR_CART_CHECK_INES1_DIRTY;
@@ -438,6 +517,8 @@ static enum nesturbator_cartridge_check check_image(const uint8_t *image, size_t
             return NESTURBATOR_CART_CHECK_SIZE_FIELD;
         if (image[5] == 0u)
             layout->chr_is_ram = 1;
+        /* An iNES 1 header cannot declare CHR RAM beside CHR ROM; TQROM has 8 KiB. */
+        layout->chr_ram = layout->chr_is_ram != 0 || mapper == 119u ? 8192u : 0u;
         layout->region = regional ? requested : NESTURBATOR_REGION_NTSC;
         layout->region_known = 1;
         /* D-07: iNES 1 gives MMC1 8 KiB of RAM, or 32 KiB above 256 KiB of PRG,
@@ -449,8 +530,9 @@ static enum nesturbator_cartridge_check check_image(const uint8_t *image, size_t
             else
                 layout->ram_work = ram;
         }
-        /* D-12: iNES 1 gives MMC3 8 KiB of RAM, battery-backed with the battery bit. */
-        if (mapper == 4u) {
+        /* D-12: iNES 1 gives MMC3 8 KiB of RAM, battery-backed with the battery bit, and
+           the default mapper 69 board the same. */
+        if (mapper == 4u || mapper == 118u || (mapper == 69u && !fc_gmk)) {
             if ((image[6] & 2u) != 0u)
                 layout->ram_nv = 8192u;
             else
@@ -476,17 +558,25 @@ static enum nesturbator_cartridge_check check_image(const uint8_t *image, size_t
     layout->battery = (image[6] & 2u) != 0u;
     if (fc_gmk && (mapper != 69u || layout->region != NESTURBATOR_REGION_NTSC))
         return NESTURBATOR_CART_CHECK_FC_GMK_MAPPER;
-    if ((mapper == 5u || mapper == 9u || mapper == 23u || mapper == 33u || mapper == 69u ||
-         mapper == 87u) &&
+    if ((mapper == 5u || mapper == 9u || mapper == 23u || mapper == 33u || mapper == 37u ||
+         mapper == 47u || mapper == 69u || mapper == 71u || mapper == 87u || mapper == 118u ||
+         mapper == 119u) &&
         layout->trainer_size != 0u)
         return NESTURBATOR_CART_CHECK_TRAINER;
     {
-        const enum nesturbator_cartridge_check profile = board_profile_ok(
-            mapper, submapper, layout->prg_size, layout->chr_size, layout->chr_is_ram,
-            layout->ram_work, layout->ram_nv, layout->chr_nv, layout->battery);
+        const enum nesturbator_cartridge_check profile =
+            board_profile_ok(mapper, (uint8_t)board, submapper, layout->prg_size, layout->chr_size,
+                             layout->chr_is_ram, layout->chr_ram, layout->ram_work, layout->ram_nv,
+                             layout->chr_nv, layout->battery);
         if (profile != NESTURBATOR_CART_CHECK_OK)
             return profile;
     }
+    /* 256 KiB of PRG, 128 KiB of CHR and no battery is the FC-GMK cartridge, whose
+       music is the 5B's: at NTSC it takes that board. At PAL the same shape is a
+       European cartridge and loads here. */
+    if (mapper == 69u && !fc_gmk && layout->region == NESTURBATOR_REGION_NTSC &&
+        layout->prg_size == 262144u && layout->chr_size == 131072u && !layout->battery)
+        return NESTURBATOR_CART_CHECK_MAPPER_RANGE;
     if (layout->region == NESTURBATOR_REGION_PAL && !pal_board_allowed(mapper, submapper))
         return NESTURBATOR_CART_CHECK_PAL_BOARD;
     if (!checked_add(16u, layout->trainer_size, &total) ||
@@ -549,11 +639,29 @@ int nesturbator__mapper_ops_for(uint16_t id, uint8_t board, struct nesturbator__
     case 9u:
         nesturbator__mapper_mmc2_ops(out);
         return 1;
+    case 37u:
+        nesturbator__mapper_m37_ops(out);
+        return 1;
+    case 47u:
+        nesturbator__mapper_m47_ops(out);
+        return 1;
     case 66u:
         nesturbator__mapper_gxrom_ops(out);
         return 1;
+    case 69u:
+        nesturbator__mapper_fme7_ops(out);
+        return 1;
+    case 71u:
+        nesturbator__mapper_camerica_ops(out);
+        return 1;
     case 87u:
         nesturbator__mapper_j87_ops(out);
+        return 1;
+    case 118u:
+        nesturbator__mapper_txsrom_ops(out);
+        return 1;
+    case 119u:
+        nesturbator__mapper_tqrom_ops(out);
         return 1;
     case 79u:
         nesturbator__mapper_nina_ops(out);
@@ -613,7 +721,7 @@ static nesturbator_status load_cartridge(nesturbator *inst, const void *data, si
     if (!checked_add(allocation_size, ram_total, &allocation_size))
         return NESTURBATOR_ERR_CARTRIDGE;
     chr_ram_offset += ram_total;
-    if (layout.chr_is_ram && !checked_add(allocation_size, 8192u, &allocation_size))
+    if (!checked_add(allocation_size, layout.chr_ram, &allocation_size))
         return NESTURBATOR_ERR_CARTRIDGE;
     copy = (uint8_t *)inst->allocator.alloc(inst->allocator.user, allocation_size);
     if (copy == NULL) {
@@ -649,10 +757,13 @@ static nesturbator_status load_cartridge(nesturbator *inst, const void *data, si
     inst->cart.chr_is_ram = (uint8_t)layout.chr_is_ram;
     inst->cart.region = (uint8_t)layout.region;
     inst->cart.m2_delta = layout.region == NESTURBATOR_REGION_PAL ? 4u : 0u;
+    if (layout.chr_ram != 0u) {
+        inst->cart.chr_ram = copy + chr_ram_offset;
+        inst->cart.chr_ram_size = layout.chr_ram;
+        memset(inst->cart.chr_ram, 0, layout.chr_ram);
+    }
     if (layout.chr_is_ram)
-        inst->cart.chr = copy + chr_ram_offset;
-    if (layout.chr_is_ram)
-        memset(inst->cart.chr, 0, 8192u);
+        inst->cart.chr = inst->cart.chr_ram;
     memset(&inst->bus, 0, sizeof inst->bus);
     memset(&inst->apu, 0, sizeof inst->apu);
     inst->apu.dmc.buffer_empty = 1u;
@@ -695,6 +806,10 @@ static nesturbator_status load_cartridge(nesturbator *inst, const void *data, si
         inst->mapper.reg.mmc5_board.protect2 = 2u;
         inst->mapper.reg.mmc5_board.exram_mode = 3u;
         inst->mapper.reg.mmc5_board.prg[4] = 0xFFu; /* $5117: the last ROM bank */
+    } else if (inst->mapper.id == 71u && inst->mapper.submapper == 1u) {
+        /* Fire Hawk has no header arrangement: it starts on one-screen page 0
+           (an owned choice). Seeded here, never in init, like the rest. */
+        inst->mapper.reg.camerica.mirror = 1u;
     } else if (inst->mapper.id == 23u) {
         /* Power-on $9002 = 0 (presumed RAM disabled), deliberately the opposite
            of MMC3's RAM-enabled seed, so a VRC2b title that never writes $9002

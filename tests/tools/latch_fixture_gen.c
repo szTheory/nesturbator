@@ -15,10 +15,10 @@ struct board_builder {
 };
 
 static const struct board_builder boards[] = {
-    {"nina", latch_nina_build},
-    {"j87", latch_j87_build},
-    {"m33", latch_m33_build},
-    {"m23", latch_m23_build},
+    {"nina", latch_nina_build}, {"j87", latch_j87_build}, {"m33", latch_m33_build},
+    {"m23", latch_m23_build},   {"m71", latch_m71_build}, {"m118", latch_m118_build},
+    {"m37", latch_m37_build},   {"m47", latch_m47_build}, {"m119", latch_m119_build},
+    {"m69", latch_m69_build},
 };
 
 static const struct board_builder *find_board(const char *name)

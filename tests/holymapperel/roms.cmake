@@ -27,15 +27,21 @@ set(NESTURBATOR_HOLYMAPPEREL_ROMS
   "m1surom:M1_P512K_CR8K_S8K.nes:200:8K PRG RAM OK"
   "m1sxrom:M1_P512K_CR8K_S32K.nes:400:32K PRG RAM OK:save"
   "m4w8k:derived/m4w8k.nes:600:8K PRG RAM OK"
-  "m4tkrom:derived/m4tkrom.nes:600:8K PRG RAM OK:save:8192:0=b6")
+  "m4tkrom:derived/m4tkrom.nes:600:8K PRG RAM OK:save:8192:0=b6"
+  "m118hm:M118_P128K_C64K.nes:100:PRG RAM MISSING"
+  "m69w8k:M69_P128K_C64K_W8K.nes:100:8K PRG RAM OK"
+  "m69s8k:M69_P128K_C64K_S8K.nes:100:8K PRG RAM OK:save:8192")
 
 # Derived ROMs: <key>:<base file in tests/roms/hm>:<patch>[,<patch>]. A patch is
 # set@<offset>=<hh> or or@<offset>=<hh> on the iNES header (colons separate
 # list fields, so patches use @ and =). m4w8k sets byte 10 to 0x07 (8 KiB work
 # RAM) and m4tkrom also sets the battery bit in byte 6, both on M4_P128K_CR8K.
+# m118m4 is M118_P128K_C64K with its NES 2.0 header rewritten to mapper 4, the
+# control for the mapper number that holymapperel.m118hm.mapper reads.
 set(NESTURBATOR_HOLYMAPPEREL_DERIVED
   "m4w8k:M4_P128K_CR8K.nes:set@10=07"
-  "m4tkrom:M4_P128K_CR8K.nes:or@6=02,set@10=70")
+  "m4tkrom:M4_P128K_CR8K.nes:or@6=02,set@10=70"
+  "m118m4:M118_P128K_C64K.nes:set@6=40,set@7=08")
 
 # The manifest.txt line of each ROM, so write_hashes.cmake can check provenance.
 set(NESTURBATOR_HOLYMAPPEREL_MANIFEST
@@ -50,4 +56,7 @@ set(NESTURBATOR_HOLYMAPPEREL_MANIFEST
   "tests/roms/hm/M3_P32K_C32K_H.nes\thttps://github.com/pinobatch/holy-mapperel/releases/download/v0.02/holy-mapperel-bin-0.02.7z\tc022622274ca8b83d214dea97e4388a6b0e92d8a\tZlib\t499891c6d8c7a1e7631bdc601d9d624938842735f92fe1fda7b19ef9fae514b7"
   "tests/roms/hm/M7_P128K_CR8K.nes\thttps://github.com/pinobatch/holy-mapperel/releases/download/v0.02/holy-mapperel-bin-0.02.7z\tc022622274ca8b83d214dea97e4388a6b0e92d8a\tZlib\t4aa0050f36ae17e17701506821e5147df5b843bcdf2827468fa9c66e4b7ac1ba"
   "tests/roms/hm/M4_P128K_CR8K.nes\thttps://github.com/pinobatch/holy-mapperel/releases/download/v0.02/holy-mapperel-bin-0.02.7z\tc022622274ca8b83d214dea97e4388a6b0e92d8a\tZlib\tedb301630dae50a8470c1fb914f436434a150c886d9537d072275b751a9b4125"
-  "tests/roms/hm/M4_P256K_C256K.nes\thttps://github.com/pinobatch/holy-mapperel/releases/download/v0.02/holy-mapperel-bin-0.02.7z\tc022622274ca8b83d214dea97e4388a6b0e92d8a\tZlib\t278041824af3a0530d6a1367fa1a1d3bb544d2dd1e97ad8372673f7fe0379b17")
+  "tests/roms/hm/M4_P256K_C256K.nes\thttps://github.com/pinobatch/holy-mapperel/releases/download/v0.02/holy-mapperel-bin-0.02.7z\tc022622274ca8b83d214dea97e4388a6b0e92d8a\tZlib\t278041824af3a0530d6a1367fa1a1d3bb544d2dd1e97ad8372673f7fe0379b17"
+  "tests/roms/hm/M118_P128K_C64K.nes\thttps://github.com/pinobatch/holy-mapperel/releases/download/v0.02/holy-mapperel-bin-0.02.7z\tc022622274ca8b83d214dea97e4388a6b0e92d8a\tZlib\ta8439589f83ae14c66c53dbfea3b139c6b9dd7f22b44ec24108b0655e0979cfd"
+  "tests/roms/hm/M69_P128K_C64K_W8K.nes\thttps://github.com/pinobatch/holy-mapperel/releases/download/v0.02/holy-mapperel-bin-0.02.7z\tc022622274ca8b83d214dea97e4388a6b0e92d8a\tZlib\t212497a73e3164d27b7b43227bc71abb529c07dae09602068761f983e9696f5b"
+  "tests/roms/hm/M69_P128K_C64K_S8K.nes\thttps://github.com/pinobatch/holy-mapperel/releases/download/v0.02/holy-mapperel-bin-0.02.7z\tc022622274ca8b83d214dea97e4388a6b0e92d8a\tZlib\tc913e1e1c27df0f2cff0d31a1b4310626a77894bb2fdb1e8623f35827ecd153c")
