@@ -12,6 +12,8 @@ That makes route qualification a serious next-scope candidate alongside conditio
 
 ## Current Nesturbator state
 
+**2026-12-30, v34 closeout.** v0.1.56 adds mappers 37, 47, 69 (standard board), 71, 118 and 119, and shows the palette colour with rendering off. ABI stays 1; state format is 17 and behaviour revision 32, so format 16 states are refused. Battery saves are unchanged. LibFuturo at c4bf4345 ships v0.1.55 and owns any move. No provider gap. A known NTSC defect, where each frame call ends slightly later in the picture, is first for the next milestone, not yet opened; its fix will change NTSC picture and audio hashes.
+
 **2026-12-28, v33 closeout.** The PAL cutscene stall is explained in the README: it depends on the press frame and power-on state, which no console test has settled. No runtime, package, API or state-format change; v0.1.55 remains current. LibFuturo at c0e98f79 still lists it first for NES qualification and owns that work. No provider gap. The preferred next Nesturbator scope, not yet approved, is preparing the core for RetroArch's downloader.
 
 **2026-12-27, v33 opening.** Nesturbator is investigating the PAL cutscene timing difference. The released NTSC provider remains v0.1.55 with ABI 1 and state format 16. LibFuturo still lists it first for NES qualification. Its Node checks matched the supplied mapper 23 and 33 references and rejected formats 13 and 3. Browser 0.1.38 and native 0.1.12 remain pinned. LibFuturo owns application battery continuity, host qualification and pin selection. Reopen provider work on a reproducible contract failure.
