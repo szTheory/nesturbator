@@ -843,26 +843,6 @@ static void fetch_step(struct nesturbator *nes, uint16_t pre_render_line)
     }
 }
 
-/* Palette RAM has 32 bytes; $3F10/$14/$18/$1C mirror universal entries 0/4/8/12.
-   [NESdev Wiki, PPU palettes; HWP.07] */
-static uint8_t palette_read(const struct nesturbator__ppu *ppu, uint16_t addr)
-{
-    uint16_t index = (uint16_t)((addr - 0x3f00u) & 0x1fu);
-    if ((index & 0x13u) == 0x10u)
-        index &= 0x0fu;
-    return (uint8_t)(ppu->palette[index] & 0x3fu);
-}
-
-/* A palette byte as a native pixel: greyscale keeps the grey column and the $2001 emphasis
-   bits ride above the colour. */
-static uint16_t native_pixel(const struct nesturbator__ppu *ppu, uint8_t entry)
-{
-    uint8_t value = (uint8_t)(entry & 0x3fu);
-    if ((ppu->mask & 0x01u) != 0u)
-        value &= 0x30u;
-    return (uint16_t)(value | (uint16_t)((ppu->mask >> 5) & 7u) << 6);
-}
-
 /* The background colour comes from the shifters: pattern bit 15 - fine X and attribute bit
    7 - fine X. Colour zero aliases the universal backdrop for every subpalette. [HWP.07] */
 static uint16_t background_color(const struct nesturbator *nes, uint32_t x, uint8_t *opaque)
@@ -870,25 +850,21 @@ static uint16_t background_color(const struct nesturbator *nes, uint32_t x, uint
     const struct nesturbator__ppu *ppu = &nes->ppu;
     uint8_t color = 0u;
     uint8_t subpalette = 0u;
-    if ((ppu->mask & 0x08u) != 0u) {
-        if (x >= 8u || (ppu->mask & 0x02u) != 0u) {
-            unsigned pattern_bit = 15u - ppu->fine_x;
-            unsigned attribute_bit = 7u - ppu->fine_x;
-            color = (uint8_t)(((ppu->bg_shift_lo >> pattern_bit) & 1u) |
-                              (((ppu->bg_shift_hi >> pattern_bit) & 1u) << 1));
-            subpalette = (uint8_t)(((ppu->at_shift_lo >> attribute_bit) & 1u) |
-                                   (((ppu->at_shift_hi >> attribute_bit) & 1u) << 1));
-        }
-    } else if ((ppu->mask & 0x10u) == 0u && (ppu->v & 0x3f00u) == 0x3f00u) {
-        /* Backdrop override: with both layers off and v in $3F00-$3FFF, the chip shows the
-           entry at v in place of entry 0. [NESdev Wiki, PPU palettes, Backdrop override] */
-        *opaque = 0u;
-        return native_pixel(ppu, palette_read(ppu, ppu->v));
+    if ((ppu->mask & 0x08u) != 0u && (x >= 8u || (ppu->mask & 0x02u) != 0u)) {
+        unsigned pattern_bit = 15u - ppu->fine_x;
+        unsigned attribute_bit = 7u - ppu->fine_x;
+        color = (uint8_t)(((ppu->bg_shift_lo >> pattern_bit) & 1u) |
+                          (((ppu->bg_shift_hi >> pattern_bit) & 1u) << 1));
+        subpalette = (uint8_t)(((ppu->at_shift_lo >> attribute_bit) & 1u) |
+                               (((ppu->at_shift_hi >> attribute_bit) & 1u) << 1));
     }
 
     *opaque = color != 0u;
     uint8_t palette_index = color == 0u ? 0u : (uint8_t)(subpalette * 4u + color);
-    return native_pixel(ppu, ppu->palette[palette_index]);
+    uint8_t palette_value = (uint8_t)(ppu->palette[palette_index] & 0x3fu);
+    if ((ppu->mask & 0x01u) != 0u)
+        palette_value &= 0x30u;
+    return (uint16_t)(palette_value | (uint16_t)((ppu->mask >> 5) & 7u) << 6);
 }
 
 /* The collision circuit compares the current shifter outputs before this dot's shift. The
@@ -911,13 +887,34 @@ static void detect_sprite_zero_hit(struct nesturbator *nes, uint32_t x)
         ppu->status |= 0x40u;
 }
 
+/* Palette RAM has 32 bytes; $3F10/$14/$18/$1C mirror universal entries 0/4/8/12.
+   [NESdev Wiki, PPU palettes; HWP.07] */
+static uint8_t palette_read(struct nesturbator__ppu *ppu, uint16_t addr)
+{
+    uint16_t index = (uint16_t)((addr - 0x3f00u) & 0x1fu);
+    if ((index & 0x13u) == 0x10u)
+        index &= 0x0fu;
+    return (uint8_t)(ppu->palette[index] & 0x3fu);
+}
+
 static uint16_t compose_pixel(struct nesturbator *nes, uint32_t x)
 {
     uint8_t bg_opaque = 0u;
     uint16_t bg = background_color(nes, x, &bg_opaque);
     struct nesturbator__ppu *ppu = &nes->ppu;
-    if ((ppu->mask & 0x10u) == 0u || (x < 8u && (ppu->mask & 0x04u) == 0u))
+    if ((ppu->mask & 0x10u) == 0u || (x < 8u && (ppu->mask & 0x04u) == 0u)) {
+        /* Backdrop override: with both layers off and v in $3F00-$3FFF, the chip shows the
+           entry at v in place of entry 0, under the same greyscale and emphasis bits. The test
+           sits on this path so that a picture with sprites on does not pay for it.
+           [NESdev Wiki, PPU palettes, Backdrop override] */
+        if ((ppu->mask & 0x18u) == 0u && (ppu->v & 0x3f00u) == 0x3f00u) {
+            uint8_t value = palette_read(ppu, ppu->v);
+            if ((ppu->mask & 1u) != 0u)
+                value &= 0x30u;
+            return (uint16_t)(value | (uint16_t)((ppu->mask >> 5) & 7u) << 6);
+        }
         return bg;
+    }
     if (ppu->spr_live == 0u)
         return bg;
     uint64_t out = (ppu->spr_lo | ppu->spr_hi) & ppu->spr_halted;
@@ -930,7 +927,10 @@ static uint16_t compose_pixel(struct nesturbator *nes, uint32_t x)
     if (bg_opaque != 0u && (ppu->sprite_attr[lane] & 0x20u) != 0u)
         return bg;
     uint8_t palette = (uint8_t)(0x10u + (ppu->sprite_attr[lane] & 3u) * 4u + color);
-    return native_pixel(ppu, ppu->palette[palette]);
+    uint8_t value = (uint8_t)(ppu->palette[palette] & 0x3fu);
+    if ((ppu->mask & 1u) != 0u)
+        value &= 0x30u;
+    return (uint16_t)(value | (uint16_t)((ppu->mask >> 5) & 7u) << 6);
 }
 
 uint8_t nesturbator__ppu_fetch_slow(struct nesturbator *nes, uint16_t addr, uint8_t source,
